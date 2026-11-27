@@ -417,9 +417,16 @@ export function buildClub(scene, env) {
 
   // ---------- animation ----------
 
+  // Silence : après un court instant sans musique, plus personne ne danse et les platines s'arrêtent.
+  let quietFor = 0, silent = true, spin = 0;
+
   return {
     obstacles,
-    update({ t, dt, lvl, mode, ledColor }) {
+    update({ t, dt, beat, lvl, mode, ledColor }) {
+      quietFor = lvl < 0.03 ? quietFor + dt : 0;
+      if (quietFor > 0.6) silent = true;
+      if (lvl > 0.05) silent = false;
+      const kick = Math.exp(-(beat - Math.floor(beat)) * 5); // impulsion sur chaque temps
       const off = mode === 'off';
       for (const { m, k, hue } of leds) {
         if (mode === 'rainbow') m.color.setHSL((t * 0.08 + hue) % 1, 0.9, 0.5);
@@ -427,8 +434,9 @@ export function buildClub(scene, env) {
         else m.color.copy(ledColor);
         m.color.multiplyScalar(off ? 0.06 * k : (0.45 + lvl * 1.2) * k);
       }
-      for (const d of drivers) d.moving.position.z = lvl * d.throw * (0.55 + 0.45 * Math.sin(t * 26 + d.phase));
-      for (const s of spinners) s.rotation.y -= dt * 3.5;
+      for (const d of drivers) d.moving.position.z = lvl * d.throw * (0.35 + 0.65 * kick); // les membranes cognent sur le temps
+      spin += ((silent ? 0 : 3.5) - spin) * Math.min(1, dt * 2); // les disques ralentissent puis s'arrêtent
+      for (const s of spinners) s.rotation.y -= dt * spin;
       for (const v of vu) {
         const target = Math.min(1, lvl * (0.5 + 0.5 * Math.abs(Math.sin(t * v.f + v.p))) * 1.4) + 0.04;
         v.v += (target - v.v) * Math.min(1, dt * (target > v.v ? 25 : 6));
@@ -436,32 +444,35 @@ export function buildClub(scene, env) {
       }
       spark.scale.setScalar(0.75 + 0.25 * Math.sin(t * 9) * Math.sin(t * 5.3));
 
-      animate(dj, 'dj', { t, lvl });
+      animate(dj, silent ? 'idle' : 'dj', { t, beat, lvl });
 
       for (const b of barmen) {
         if (b.wait > 0) {
           b.wait -= dt;
           b.h.root.rotation.y = 0;
-          animate(b.h, 'bartender', { t, lvl });
+          animate(b.h, 'bartender', { t, beat, lvl });
           if (b.wait <= 0) b.target = -3.4 + rnd() * 6.8;
         } else {
           const dx = b.target - b.x;
           b.x += Math.sign(dx) * Math.min(Math.abs(dx), dt * 0.9);
           b.h.root.position.x = b.x;
           b.h.root.rotation.y = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
-          animate(b.h, 'walk', { t, lvl });
+          animate(b.h, 'walk', { t, beat, lvl });
           if (Math.abs(dx) < 0.02) b.wait = 1.5 + rnd() * 3;
         }
       }
 
       for (const p of poleDancers) {
-        const a = t * p.speed;
-        p.h.root.position.set(p.x + Math.cos(a) * 0.3, 0.28 + 0.15 + 0.9 * (0.5 + 0.5 * Math.sin(t * 0.55 + p.speed * 9)), p.z + Math.sin(a) * 0.3);
-        p.h.root.rotation.y = -a;
-        animate(p.h, 'pole', { t, lvl });
+        p.a = (p.a ?? 0) + (silent ? 0 : dt * p.speed);
+        const a = silent ? Math.PI / 2 : p.a; // au repos : debout devant la barre, côté salle
+        const y = silent ? 0.28 : 0.28 + 0.15 + 0.9 * (0.5 + 0.5 * Math.sin(t * 0.55 + p.speed * 9));
+        const pos = p.h.root.position, k = Math.min(1, dt * 3);
+        pos.set(pos.x + (p.x + Math.cos(a) * (silent ? 0.45 : 0.3) - pos.x) * k, pos.y + (y - pos.y) * k, pos.z + (p.z + Math.sin(a) * (silent ? 0.45 : 0.3) - pos.z) * k);
+        p.h.root.rotation.y = silent ? 0 : -a;
+        animate(p.h, silent ? 'idle' : 'pole', { t, beat, lvl });
       }
 
-      for (const c of crowd) animate(c.h, c.mode, { t, lvl, style: c.style, power: c.power, seatY: c.seatY });
+      for (const c of crowd) animate(c.h, silent && c.mode === 'dance' ? 'idle' : c.mode, { t, beat, lvl, style: c.style, power: c.power, seatY: c.seatY });
 
       for (const d of dancers) {
         if (d.wander) {
@@ -490,7 +501,7 @@ export function buildClub(scene, env) {
         if (!d.walking) d.heading = turn(d.heading, Math.atan2(-d.x, -d.z), Math.min(1, dt * 3)); // face au DJ
         d.h.root.position.set(d.x, 0, d.z);
         d.h.root.rotation.y = d.heading;
-        animate(d.h, d.walking ? 'walk' : 'dance', { t, lvl, style: d.style, power: d.power });
+        animate(d.h, d.walking ? 'walk' : silent ? 'idle' : 'dance', { t, beat, lvl, style: d.style, power: d.power });
       }
     },
   };

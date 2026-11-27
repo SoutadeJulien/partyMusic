@@ -177,3 +177,44 @@ details.note ol { padding-left: 20px; margin: 8px 0; }
 @media (max-width: 900px) {
   .lightbar.dancebar { bottom: auto; top: 56px; }
 }
+
+/* ----- micro ----- */
+.voicebar {
+  position: absolute; right: 16px; top: 16px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px;
+}
+.voicebar label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.voicebar input[type=range] { width: 110px; }
+.voicebar .by { font-size: 11px; }
+
+/* ----- indication près du tableau ----- */
+.hint {
+  position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%);
+  background: var(--panel); border: 1px solid var(--accent); color: var(--ink);
+  border-radius: 999px; padding: 8px 16px; font-weight: 600; pointer-events: none;
+}
+
+/* ----- tableau blanc (éditeur) ----- */
+.board-overlay {
+  position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.6);
+  display: grid; place-items: center; padding: 16px;
+}
+.board-panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px; width: min(1200px, 100%); max-height: 100%; overflow: auto;
+}
+.board-tools { gap: 6px; margin-bottom: 10px; }
+.board-tools button { padding: 5px 10px; font-size: 13px; }
+.board-tools button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.board-tools .swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
+.board-tools .swatch.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--panel) inset; }
+.board-wrap { position: relative; }
+.board-canvas {
+  display: block; width: 100%; aspect-ratio: 2048 / 922; touch-action: none;
+  border-radius: 6px; border: 6px solid #9aa0aa; background: #fbfbf8;
+}
+.board-text {
+  position: absolute; width: 260px !important; transform: translateY(-4px);
+  background: #fff !important; font-weight: 600;
+}

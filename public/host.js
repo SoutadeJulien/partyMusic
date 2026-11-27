@@ -2,6 +2,7 @@
 // et place l'hôte dans la salle comme les autres.
 import { $, post, tuneOpus } from '/common.js';
 import { createRoom } from '/room.js';
+import { createVoice } from '/voice.js';
 
 // ---------- graphe audio ----------
 // source -> mixer -> dest (flux WebRTC vers les collègues)
@@ -54,8 +55,11 @@ const room = createRoom({
   posUrl: '/api/host/pos',
   lightsUrl: '/api/host/lights',
   danceUrl: '/api/host/dance',
+  boardUrl: '/api/host/board',
+  seatUrl: '/api/host/seat',
   isActive: () => true,
   getLevel: () => Math.min(1, level() * 4),
+  getAnalyser: () => analyser,
   onFrame(vol, p) {
     spatialGain.gain.setTargetAtTime(vol, ctx.currentTime, 0.06);
     pan.pan.setTargetAtTime(p, ctx.currentTime, 0.06);
@@ -63,6 +67,19 @@ const room = createRoom({
   },
 });
 room.resize();
+
+let hostIp = '';
+const voice = createVoice({
+  ctx,
+  signalUrl: '/api/host/voice',
+  parent: $('#stage'),
+  myId: () => room.me.id,
+  myIp: () => hostIp,
+  getMe: () => room.me,
+  getPeer: (id) => room.getPeer(id),
+  onSpeaking: (ids) => room.setSpeaking(ids),
+  getYaw: () => room.getYaw(),
+});
 
 // ---------- UI : invitation ----------
 
@@ -77,7 +94,7 @@ fetch('/api/host/info').then((r) => r.json()).then((info) => {
 
 // ---------- sources ----------
 
-const HUD_MOVE = 'flèches, ZQSD/WASD ou clic pour se déplacer · molette : zoom';
+const HUD_MOVE = 'flèches, ZQSD/WASD ou clic pour se déplacer · clic droit glissé : caméra · molette : zoom · C : recentrer';
 
 function setNowPlaying(title, info) {
   $('#sourceInfo').textContent = info;
@@ -297,9 +314,18 @@ es.addEventListener('welcome', (e) => {
   Object.assign(room.me, { id: w.id, x: w.x, y: w.y });
   room.setLights(w.lights);
   room.setDance(w.dance);
+  room.setBoard(w.board);
+  room.setSeat(w.seat);
+  hostIp = w.ip;
 });
+es.addEventListener('board', (e) => room.boardRemote(JSON.parse(e.data)));
+es.addEventListener('vsignal', (e) => voice.onSignal(JSON.parse(e.data)));
 es.addEventListener('lights', (e) => room.setLights(JSON.parse(e.data)));
-es.addEventListener('peers', (e) => room.setOthers(JSON.parse(e.data)));
+es.addEventListener('peers', (e) => {
+  const list = JSON.parse(e.data);
+  room.setOthers(list);
+  voice.syncPeers(list.map((p) => p.id));
+});
 es.addEventListener('join', (e) => { const { id, name } = JSON.parse(e.data); createPeer(id, name); });
 es.addEventListener('leave', (e) => closePeer(JSON.parse(e.data).id));
 es.addEventListener('signal', (e) => onSignal(JSON.parse(e.data)));

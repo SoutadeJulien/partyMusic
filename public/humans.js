@@ -98,12 +98,12 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
  * Anime un personnage pour l'image courante.
  * @param {object} h      personnage (makeHuman)
  * @param {string} mode   'dance' | 'walk' | 'sit' | 'pole' | 'dj' | 'bartender' | 'idle'
- * @param {object} o      { t, lvl, style, power, seatY }
+ * @param {object} o      { t, beat, lvl, style, power, seatY } — beat : position en temps de la musique
  */
-export function animate(h, mode, { t, lvl, style = 'bounce', power = 1, seatY = 0.5 }) {
+export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power = 1, seatY = 0.5 }) {
   reset(h);
   const e = clamp((0.25 + lvl * 1.1) * POWER_K[power], 0, 2.2); // énergie : musique x intensité choisie
-  const b = t * Math.PI * 4 + h.phase; // 120 BPM
+  const b = beat * Math.PI * 2; // un cycle par temps : tout le monde danse sur le rythme
   const s = Math.sin(b), s2 = Math.sin(b / 2);
   const { fig, head, armL, armR, foreL, foreR, legL, legR } = h;
 
@@ -118,6 +118,19 @@ export function animate(h, mode, { t, lvl, style = 'bounce', power = 1, seatY = 
     return;
   }
 
+  if (mode === 'work') {
+    fig.position.y = seatY - 0.8;
+    legL.rotation.x = legR.rotation.x = -1.5;
+    legL.rotation.z = -0.06; legR.rotation.z = 0.06;
+    armL.rotation.x = armR.rotation.x = -0.55;
+    armL.rotation.z = 0.12; armR.rotation.z = -0.12;
+    foreL.rotation.x = -1.0 + Math.max(0, Math.sin(t * 17 + h.phase)) * 0.07; // frappe au clavier
+    foreR.rotation.x = -1.0 + Math.max(0, Math.sin(t * 15 + h.phase + 1)) * 0.07;
+    head.rotation.x = 0.12 + Math.sin(beat * Math.PI * 2) * 0.03 * Math.min(1, lvl * 3);
+    fig.rotation.x = 0.08;
+    return;
+  }
+
   if (mode === 'sit') {
     fig.position.y = seatY - 0.8;
     legL.rotation.x = legR.rotation.x = -1.45;
@@ -125,7 +138,7 @@ export function animate(h, mode, { t, lvl, style = 'bounce', power = 1, seatY = 
     head.rotation.x = s * 0.12 * e;
     armL.rotation.x = -0.5;
     foreL.rotation.x = -0.6;
-    const sip = Math.max(0, Math.sin(t * 0.6 + h.phase)) > 0.85; // une gorgée de temps en temps
+    const sip = Math.max(0, Math.sin(t * 0.6 + h.phase)) > 0.85; // une gorgée de temps en temps (hors rythme)
     armR.rotation.x = sip ? -1.3 : -0.6 + Math.max(0, s) * 0.15 * e;
     foreR.rotation.x = sip ? -1.6 : -0.9;
     fig.rotation.z = s2 * 0.04 * e;
@@ -175,15 +188,17 @@ export function animate(h, mode, { t, lvl, style = 'bounce', power = 1, seatY = 
   }
 
   switch (style) {
-    case 'bounce':
-      fig.position.y = Math.abs(s2) * 0.14 * e;
-      legL.rotation.x = s * 0.2 * e;
-      legR.rotation.x = -s * 0.2 * e;
+    case 'bounce': {
+      const k = 0.5 - 0.5 * Math.cos(b); // une flexion par temps
+      fig.position.y = -0.07 * e * k;
+      legL.rotation.x = legR.rotation.x = -0.22 * e * k;
+      legL.rotation.z = -0.04; legR.rotation.z = 0.04;
       armL.rotation.z = -(0.25 + 0.45 * e * Math.abs(s2));
       armR.rotation.z = 0.25 + 0.45 * e * Math.abs(s2);
       foreL.rotation.x = foreR.rotation.x = -0.7;
       head.rotation.x = s * 0.15 * e;
       break;
+    }
     case 'sway':
       fig.rotation.z = s2 * 0.16 * e;
       fig.position.x = s2 * 0.07 * e;

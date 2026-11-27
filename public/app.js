@@ -1,6 +1,7 @@
 // Page auditeur : connexion, réception WebRTC, et salle 2D partagée (room.js).
 import { $, post, tuneOpus } from '/common.js';
 import { createRoom } from '/room.js';
+import { createVoice } from '/voice.js';
 
 let ctx, gainNode, panNode, masterNode, speakerAnalyser, levels;
 let pc = null;
@@ -17,7 +18,10 @@ const room = createRoom({
   posUrl: '/api/pos',
   lightsUrl: '/api/lights',
   danceUrl: '/api/dance',
+  boardUrl: '/api/board',
+  seatUrl: '/api/seat',
   isActive: () => inRoom() && !!es,
+  getAnalyser: () => speakerAnalyser ?? null,
   getLevel() {
     if (!speakerAnalyser) return 0;
     speakerAnalyser.getFloatTimeDomainData(levels);
@@ -95,11 +99,20 @@ function enterRoom() {
     Object.assign(room.me, { id: w.id, x: w.x, y: w.y });
     room.setLights(w.lights);
     room.setDance(w.dance);
+    room.setBoard(w.board);
+    room.setSeat(w.seat);
+    myIp = w.ip;
     $('#nowplaying').textContent = w.nowPlaying || '—';
     showHost(w.host);
   });
   es.addEventListener('signal', (e) => onSignal(JSON.parse(e.data)));
-  es.addEventListener('peers', (e) => room.setOthers(JSON.parse(e.data)));
+  es.addEventListener('peers', (e) => {
+    const list = JSON.parse(e.data);
+    room.setOthers(list);
+    voice?.syncPeers(list.map((p) => p.id));
+  });
+  es.addEventListener('board', (e) => room.boardRemote(JSON.parse(e.data)));
+  es.addEventListener('vsignal', (e) => voice?.onSignal(JSON.parse(e.data)));
   es.addEventListener('lights', (e) => room.setLights(JSON.parse(e.data)));
   es.addEventListener('nowplaying', (e) => { $('#nowplaying').textContent = JSON.parse(e.data).title || '—'; });
   es.addEventListener('host', (e) => showHost(JSON.parse(e.data).online));
@@ -123,8 +136,22 @@ function setConn(cls, text) {
 
 // ---------- audio ----------
 
+let voice = null;
+let myIp = '';
+
 function setupAudio() {
   if (gainNode) return;
+  voice = createVoice({
+    ctx,
+    signalUrl: '/api/voice',
+    parent: $('#stage'),
+    myId: () => room.me.id,
+    myIp: () => myIp,
+    getMe: () => room.me,
+    getPeer: (id) => room.getPeer(id),
+    onSpeaking: (ids) => room.setSpeaking(ids),
+    getYaw: () => room.getYaw(),
+  });
   gainNode = ctx.createGain();
   gainNode.gain.value = 0;
   panNode = ctx.createStereoPanner();

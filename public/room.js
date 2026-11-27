@@ -7,9 +7,13 @@ import { RenderPass } from '/vendor/three/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '/vendor/three/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from '/vendor/three/postprocessing/OutputPass.js';
 import { RoomEnvironment } from '/vendor/three/environments/RoomEnvironment.js';
-import { post, volumeAt, WORLD, SPEAKER, R_FULL } from '/common.js';
+import { post, volumeAt, WORLD, SPEAKER, R_FULL, BOUNDS } from '/common.js';
 import { makeHuman, animate, DANCES, POWERS } from '/humans.js';
 import { buildClub } from '/club.js';
+import { buildOffice, DOOR } from '/office.js';
+import { createBoard, drawBoard } from '/board.js';
+import { createBeatTracker } from '/beat.js';
+import { createNavGrid } from '/pathfind.js';
 
 const SPEED = 260;     // unités salle par seconde
 const ME_RADIUS = 16;  // encombrement du joueur pour les collisions
@@ -37,18 +41,24 @@ const COLOR_ME = 0xff7a45, COLOR_PEER = 0x7aa5e8, COLOR_HOST = 0x4fc183;
  * @param {string} o.posUrl          route où envoyer sa position
  * @param {string} o.lightsUrl       route pour changer les lumières (pour tout le monde)
  * @param {string} o.danceUrl        route pour annoncer sa danse
+ * @param {string} o.boardUrl        route du tableau blanc
+ * @param {string} o.seatUrl         route pour s'installer à un poste / se lever
  * @param {() => boolean} o.isActive salle affichée ?
  * @param {() => number} o.getLevel  niveau de la musique 0..1
+ * @param {() => AnalyserNode|null} o.getAnalyser  analyse du son, pour suivre le tempo
  * @param {(vol: number, pan: number) => void} o.onFrame
  */
-export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getLevel, onFrame }) {
-  const me = { id: '', x: WORLD / 2, y: WORLD * 0.85, dance: { style: 'bounce', power: 1 } };
+export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, boardUrl, seatUrl, isActive, getLevel, getAnalyser = () => null, onFrame }) {
+  const me = { id: '', x: WORLD / 2, y: WORLD * 0.85, dance: { style: 'bounce', power: 1 }, seat: null };
   let others = new Map(); // id -> { name, host, x, y, avatar }
   let target = null;
   const keys = new Set();
   let lastSent = { x: -1, y: -1 };
   let lights = { mode: 'glow', color: '#ff7a45', by: '' };
   let zoom = 1;
+  // Caméra orbitale autour du joueur : yaw = rotation autour de lui (0 = vue depuis le sud), pitch = inclinaison.
+  const CAM_PITCH = Math.atan2(7.5, 9), CAM_DIST = Math.hypot(7.5, 9);
+  let yaw = 0, pitch = CAM_PITCH;
 
   const bar = buildLightBar(canvas.parentElement, (next) => {
     applyLights({ ...lights, ...next, by: '' });
@@ -108,11 +118,11 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
 
   // ----- sol -----
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(80, 80),
+    new THREE.PlaneGeometry(130, 80),
     new THREE.MeshStandardMaterial({ color: 0x0a090d, roughness: 0.9 }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.01;
+  ground.position.set(12, -0.01, 0);
   scene.add(ground);
 
   const floor = new THREE.Mesh(
@@ -150,7 +160,9 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
   // ----- bordure lumineuse (basse, pour que la caméra voie toujours par-dessus) -----
   const rimMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const rimBaseMat = new THREE.MeshStandardMaterial({ color: 0x0d0c12, roughness: 0.6, metalness: 0.5, envMap: env, envMapIntensity: 0.3 });
-  for (const [x, z, w, d] of [[0, -HALF, HALF * 2 + 0.3, 0.3], [0, HALF, HALF * 2 + 0.3, 0.3], [-HALF, 0, 0.3, HALF * 2], [HALF, 0, 0.3, HALF * 2]]) {
+  const rims = [[0, -HALF, HALF * 2 + 0.3, 0.3], [0, HALF, HALF * 2 + 0.3, 0.3], [-HALF, 0, 0.3, HALF * 2],
+    [HALF, (-HALF + DOOR.z0) / 2, 0.3, DOOR.z0 + HALF], [HALF, (DOOR.z1 + HALF) / 2, 0.3, HALF - DOOR.z1]]; // porte à l'est
+  for (const [x, z, w, d] of rims) {
     const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.45, d), rimBaseMat);
     base.position.set(x, 0.225, z);
     scene.add(base);
@@ -165,6 +177,61 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
 
   // ----- le club : DJ, enceintes, bar, VIP, pole dance, PNJ -----
   const club = buildClub(scene, env);
+  // ----- l'open space et son tableau blanc -----
+  const office = buildOffice(scene, env);
+  const obstacles = [...club.obstacles, ...office.obstacles];
+  const nav = createNavGrid(obstacles, BOUNDS, ME_RADIUS + 2, 10); // grille du calcul de chemin
+  let path = []; // points de passage restants après « target »
+  const marker = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.32, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xff7a45, transparent: true, opacity: 0.9 }));
+  marker.visible = false;
+  scene.add(marker);
+  const boardCtx = office.boardCanvas.getContext('2d');
+  const board = createBoard({
+    postUrl: boardUrl,
+    onChange(items) {
+      drawBoard(boardCtx, items);
+      office.boardTexture.needsUpdate = true;
+    },
+  });
+  board.setAll([]);
+  // ----- postes de travail : s'installer / se lever -----
+  const seats = office.seats;
+  const SEAT_REACH = 55; // distance max (unités salle) pour s'installer
+  const seatTaken = (id) => [...others.values()].some((o) => o.seat === id);
+  function nearSeat() {
+    let best = null, bestD = SEAT_REACH;
+    for (const st of seats) {
+      const d = Math.hypot(st.x - me.x, st.y - me.y);
+      if (d < bestD) { best = st; bestD = d; }
+    }
+    return best;
+  }
+  function sitDown(st) {
+    me.seat = st.id;
+    me.x = st.x; me.y = st.y;
+    target = null; path = []; keys.clear();
+    meAvatar.heading = st.heading;
+    post(seatUrl, { seat: st.id }).then((r) => {
+      if (r.status === 409 && me.seat === st.id) { standUp(false); flash('Poste déjà pris'); }
+    }).catch(() => {});
+  }
+  function standUp(notify = true) {
+    if (me.seat === null) return;
+    const st = seats[me.seat];
+    me.seat = null;
+    // on se relève en reculant d'un pas, côté allée
+    me.x = st.x - Math.sin(st.heading) * 18;
+    me.y = st.y - Math.cos(st.heading) * 18;
+    if (notify) post(seatUrl, { seat: null }).catch(() => {});
+  }
+  let flashUntil = 0, flashText = '';
+  function flash(text) { flashText = text; flashUntil = performance.now() + 2000; }
+
+  const hint = document.createElement('div');
+  hint.className = 'hint hidden';
+  hint.textContent = 'E : écrire au tableau';
+  canvas.parentElement.append(hint);
 
   // ----- boule à facettes -----
   const ball = new THREE.Mesh(
@@ -228,7 +295,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
     label.position.y = 2.2;
     group.add(blob, ring, h.root, label);
     scene.add(group);
-    return { group, h, label, heading: Math.PI };
+    return { group, h, label, ring, color: new THREE.Color(color), heading: Math.PI };
   }
 
   function makeLabel(text) {
@@ -265,24 +332,63 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
 
   // ---------- entrées ----------
 
+  const modalOpen = () => document.body.classList.contains('modal-open');
   addEventListener('keydown', (e) => {
-    if (!isActive() || !MOVE[e.code]) return;
+    if (!isActive() || modalOpen()) return;
+    if (e.code === 'KeyC' && !e.repeat) { yaw = 0; pitch = CAM_PITCH; zoom = 1; return; }
+    if (e.code === 'KeyE' && !e.repeat) {
+      if (me.seat !== null) { standUp(); return; }
+      if (office.nearBoard(me.x, me.y)) { keys.clear(); board.open(); return; }
+      const st = nearSeat();
+      if (st) { if (seatTaken(st.id)) flash('Poste occupé'); else sitDown(st); }
+      return;
+    }
+    if (!MOVE[e.code]) return;
     if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
     e.preventDefault();
+    standUp();
     keys.add(e.code);
     target = null;
+    path = [];
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
   const raycaster = new THREE.Raycaster();
   const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  // Clic au sol : meilleur chemin (contourne murs et meubles, passe par les portes).
+  function goTo(x, y) {
+    const route = nav.find(me.x, me.y, x, y);
+    path = route ? [...route] : [];
+    target = path.shift() ?? null; // inaccessible : on ne bouge pas
+    const end = route?.[route.length - 1];
+    marker.visible = !!end;
+    if (end) marker.position.set((end.x - WORLD / 2) * M, 0.02, (end.y - WORLD / 2) * M);
+    return route; // points de passage, ou null si inaccessible
+  }
+  let orbit = null; // glissé en cours (clic droit)
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointermove', (e) => {
+    if (!orbit) return;
+    yaw -= (e.clientX - orbit.x) * 0.006;
+    pitch = Math.min(1.35, Math.max(0.2, pitch + (e.clientY - orbit.y) * 0.004));
+    orbit = { x: e.clientX, y: e.clientY };
+  });
+  const endOrbit = () => { orbit = null; };
+  canvas.addEventListener('pointerup', endOrbit);
+  canvas.addEventListener('pointercancel', endOrbit);
   canvas.addEventListener('pointerdown', (e) => {
+    if (e.button === 2 || e.button === 1) { // clic droit (ou molette) maintenu : on tourne la caméra
+      e.preventDefault();
+      orbit = { x: e.clientX, y: e.clientY };
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+      return;
+    }
+    if (e.button !== 0) return;
     const r = canvas.getBoundingClientRect();
     raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-    if (raycaster.ray.intersectPlane(floorPlane, tmpVec)) {
-      target = { x: tmpVec.x / M + WORLD / 2, y: tmpVec.z / M + WORLD / 2 };
-    }
+    if (office.nearBoard(me.x, me.y) && raycaster.intersectObject(office.boardMesh).length) { board.open(); return; }
+    if (raycaster.ray.intersectPlane(floorPlane, tmpVec)) standUp(), goTo(tmpVec.x / M + WORLD / 2, tmpVec.z / M + WORLD / 2);
     canvas.focus();
   });
   canvas.addEventListener('wheel', (e) => {
@@ -293,13 +399,27 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
   // ---------- simulation ----------
 
   let moving = false;
+  let walking = false; // pour l'animation : vrai seulement si le personnage avance réellement
+  let stuck = 0; // temps passé à pousser contre un obstacle en allant vers un clic
   function step(dt) {
+    if (me.seat !== null) { moving = walking = false; return; }
+    const fromX = me.x, fromY = me.y, byClick = !keys.size && !!target;
     let dx = 0, dy = 0;
-    for (const k of keys) { dx += MOVE[k][0]; dy += MOVE[k][1]; }
+    {
+      let ix = 0, iy = 0;
+      for (const k of keys) { ix += MOVE[k][0]; iy += MOVE[k][1]; }
+      // « haut » = vers le fond de l'écran, quelle que soit l'orientation de la caméra
+      dx = ix * Math.cos(yaw) + iy * Math.sin(yaw);
+      dy = -ix * Math.sin(yaw) + iy * Math.cos(yaw);
+    }
     if (!dx && !dy && target) {
       dx = target.x - me.x;
       dy = target.y - me.y;
-      if (Math.hypot(dx, dy) < 4) { target = null; dx = dy = 0; }
+      if (Math.hypot(dx, dy) < 4) { // point de passage atteint : on enchaîne sur le suivant
+        target = path.shift() ?? null;
+        dx = target ? target.x - me.x : 0;
+        dy = target ? target.y - me.y : 0;
+      }
     }
     const len = Math.hypot(dx, dy);
     moving = len > 0;
@@ -308,10 +428,10 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
       me.y += (dy / len) * SPEED * dt;
       meAvatar.wantHeading = Math.atan2(dx, dy);
     }
-    me.x = Math.min(WORLD - 15, Math.max(15, me.x));
-    me.y = Math.min(WORLD - 15, Math.max(15, me.y));
+    me.x = Math.min(BOUNDS.x1 - 15, Math.max(BOUNDS.x0 + 15, me.x));
+    me.y = Math.min(BOUNDS.y1 - 15, Math.max(BOUNDS.y0 + 15, me.y));
     // collisions avec le décor : on repousse le joueur hors des obstacles
-    for (const o of club.obstacles) {
+    for (const o of obstacles) {
       if (o.r !== undefined) {
         const dx = me.x - o.x, dy = me.y - o.y, d = Math.hypot(dx, dy), min = o.r + ME_RADIUS;
         if (d < min) {
@@ -331,6 +451,13 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
         }
       }
     }
+    // destination inaccessible : si on n'avance presque plus, on s'arrête au lieu de piétiner
+    if (byClick && moving) {
+      const moved = Math.hypot(me.x - fromX, me.y - fromY);
+      stuck = moved < SPEED * dt * 0.3 ? stuck + dt : 0;
+      if (stuck > 0.25) { target = null; path = []; moving = false; stuck = 0; }
+    } else stuck = 0;
+    walking = moving && Math.hypot(me.x - fromX, me.y - fromY) > SPEED * dt * 0.25;
   }
 
   setInterval(() => {
@@ -342,13 +469,23 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
   function audioParams() {
     const d = Math.hypot(me.x - SPEAKER.x, me.y - SPEAKER.y);
     // enceinte à droite de soi (la caméra regarde vers le nord) -> son à droite
-    const pan = Math.max(-1, Math.min(1, (SPEAKER.x - me.x) / 250)) * 0.8 * Math.min(1, d / R_FULL);
+    const right = (SPEAKER.x - me.x) * Math.cos(yaw) - (SPEAKER.y - me.y) * Math.sin(yaw); // vers la droite de l'écran
+    const pan = Math.max(-1, Math.min(1, right / 250)) * 0.8 * Math.min(1, d / R_FULL);
     return [volumeAt(d), pan];
   }
 
   // ---------- animation ----------
 
-  function animateAvatar(av, x, y, isMoving, dance, lvl, t, dt) {
+  function animateAvatar(av, x, y, isMoving, dance, lvl, t, dt, beat, seat = null) {
+    const st = seat !== null && seat !== undefined ? seats[seat] : null;
+    if (st) {
+      const [px, pz] = to3(st.x, st.y);
+      av.group.position.set(px, 0, pz);
+      av.heading = st.heading;
+      av.h.root.rotation.y = st.heading;
+      animate(av.h, 'work', { t, beat, lvl, seatY: 0.52 });
+      return;
+    }
     const [px, pz] = to3(x, y);
     av.group.position.set(px, 0, pz);
     if (av.wantHeading !== undefined && isMoving) {
@@ -357,12 +494,14 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
       av.heading += diff * Math.min(1, dt * 12);
     }
     av.h.root.rotation.y = av.heading;
-    animate(av.h, isMoving ? 'walk' : 'dance', { t, lvl, style: dance?.style, power: dance?.power ?? 1 });
+    const heard = lvl * volumeAt(Math.hypot(x - SPEAKER.x, y - SPEAKER.y)); // musique perçue à cet endroit
+    const mode = isMoving ? 'walk' : heard > 0.03 ? 'dance' : 'idle';
+    animate(av.h, mode, { t, beat, lvl: heard, style: dance?.style, power: dance?.power ?? 1 });
   }
 
   function hsl(h, s, l) { return tmpColor.setHSL(((h % 1) + 1) % 1, s, l); }
 
-  function updateLights(lvl, t) {
+  function updateLights(lvl, t, beat) {
     const mode = lights.mode;
     const hsl0 = {};
     lightColor.getHSL(hsl0);
@@ -407,7 +546,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
     });
 
     // dalles de la piste
-    const step15 = Math.floor(t * 1.5); // changements lents : pas d'effet stroboscopique
+    const step15 = Math.floor(beat / 2); // la piste change toutes les 2 temps (lent : pas d'effet stroboscopique)
     for (let k = 0; k < tileInfo.length; k++) {
       const { d, a, seed } = tileInfo[k];
       let b = 0;
@@ -442,6 +581,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
   new ResizeObserver(resize).observe(canvas);
 
   let smoothLevel = 0;
+  const tracker = createBeatTracker();
   const camTarget = new THREE.Vector3();
   const camPos = new THREE.Vector3();
   let last = performance.now();
@@ -454,9 +594,10 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
       if (renderer) {
         const t = now / 1000;
         smoothLevel += (getLevel() - smoothLevel) * 0.3;
-        updateLights(smoothLevel, t);
-        club.update({ t, dt, lvl: smoothLevel, mode: lights.mode, ledColor: lightColor });
-        animateAvatar(meAvatar, me.x, me.y, moving, me.dance, smoothLevel, t, dt);
+        const beat = tracker.update(t, getAnalyser());
+        updateLights(smoothLevel, t, beat);
+        club.update({ t, dt, beat, lvl: smoothLevel, mode: lights.mode, ledColor: lightColor });
+        animateAvatar(meAvatar, me.x, me.y, walking, me.dance, smoothLevel, t, dt, beat, me.seat);
         for (const p of others.values()) {
           // interpolation : les positions arrivent 10 fois par seconde
           const k = Math.min(1, dt * 10);
@@ -464,13 +605,25 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
           const mv = Math.hypot(nx - p.dx, ny - p.dy) > 0.3;
           if (mv) p.avatar.wantHeading = Math.atan2(nx - p.dx, ny - p.dy);
           p.dx = nx; p.dy = ny;
-          animateAvatar(p.avatar, nx, ny, mv, p.dance, smoothLevel, t, dt);
+          animateAvatar(p.avatar, nx, ny, mv && p.seat == null, p.dance, smoothLevel, t, dt, beat, p.seat);
         }
         // caméra à la troisième personne, derrière (au sud) et au-dessus
         const [mx, mz] = to3(me.x, me.y);
-        camTarget.set(mx * 0.85, 0.6, mz * 0.85);
+        camTarget.set(mx, 0.6, mz);
         const far = zoom * Math.max(1, 1 / Math.sqrt(camera.aspect)); // écran en portrait : reculer
-        camPos.set(mx * 0.85, 7.5 * far, mz * 0.85 + 9 * far);
+        const dist = CAM_DIST * far;
+        camPos.set(mx + Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist, mz + Math.cos(yaw) * Math.cos(pitch) * dist);
+        {
+          let text = '';
+          if (performance.now() < flashUntil) text = flashText;
+          else if (me.seat !== null) text = `E ou flèches : se lever (salle ${seats[me.seat].room})`;
+          else if (office.nearBoard(me.x, me.y)) text = 'E : écrire au tableau';
+          else { const st = nearSeat(); if (st) text = seatTaken(st.id) ? 'Poste occupé' : `E : s’installer au poste (salle ${st.room})`; }
+          hint.textContent = text;
+          hint.classList.toggle('hidden', !text || board.isOpen());
+        }
+        if (!target) marker.visible = false;
+        marker.scale.setScalar(1 + 0.15 * Math.sin(t * 6));
         camera.position.lerp(camPos, 1 - Math.exp(-dt * 4));
         camera.lookAt(camTarget);
         renderer.info.reset();
@@ -487,6 +640,23 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
     setLights: applyLights,
     stats: () => renderer?.info.render, // diagnostic (nombre d'appels de dessin)
     setDance(d) { if (d) { Object.assign(me.dance, d); danceBar.update(me.dance); } },
+    /** Poste occupé au retour d'une reconnexion. */
+    setSeat(id) { if (Number.isInteger(id) && seats[id]) { me.seat = id; me.x = seats[id].x; me.y = seats[id].y; } else me.seat = null; },
+    setBoard: (items) => board.setAll(items),
+    goTo,
+    getYaw: () => yaw,
+    boardRemote: (msg) => board.remote(msg),
+    /** Position (unités salle) d'un autre participant, telle qu'affichée. */
+    getPeer(id) { const o = others.get(id); return o && { x: o.dx, y: o.dy }; },
+    /** Met en valeur l'anneau des personnes qui parlent. */
+    setSpeaking(ids) {
+      const mark = (av, on) => {
+        av.ring.material.color.set(on ? 0x5cff9d : av.color).multiplyScalar(on ? 1.6 : 1);
+        av.ring.scale.setScalar(on ? 1.25 : 1);
+      };
+      mark(meAvatar, ids.has(me.id));
+      for (const [id, o] of others) mark(o.avatar, ids.has(id));
+    },
     setOthers(list) {
       const seen = new Set();
       for (const p of list) {
@@ -500,6 +670,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, isActive, getL
         }
         o.x = p.x; o.y = p.y;
         o.dance = p.dance;
+        o.seat = Number.isInteger(p.seat) && seats[p.seat] ? p.seat : null;
       }
       for (const [id, o] of others) if (!seen.has(id)) { disposeAvatar(o.avatar); others.delete(id); }
     },
@@ -577,6 +748,7 @@ function buildDanceBar(parent, onChange) {
   el.addEventListener('click', () => document.activeElement?.blur());
   addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
+    if (document.body.classList.contains('modal-open')) return;
     const n = /^Digit([1-8])$/.exec(e.code);
     if (n && el.offsetParent) onChange({ style: DANCES[+n[1] - 1][0] });
   });

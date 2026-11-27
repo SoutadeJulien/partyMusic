@@ -21,7 +21,10 @@ const CERT_DIR = path.join(ROOT, 'certs');
 const PORT = Number(process.env.PORT) || 8443;
 const ACCESS_CODE = normalizeCode(process.env.PARTY_CODE || makeCode());
 const MAX_LISTENERS = 50;
-const WORLD = 1000; // la salle fait WORLD x WORLD unités
+const WORLD = 1000;  // le club fait WORLD x WORLD unités
+const MAX_X = 2750;  // + l'open space à l'est
+const BOARD_COLORS = ['#111111', '#e63946', '#1d4ed8', '#15803d', '#f59e0b', '#fbfbf8'];
+const BOARD_MAX_ITEMS = 4000;
 
 // ---------- utilitaires ----------
 
@@ -109,7 +112,7 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), display-capture=(self)',
+  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(), display-capture=(self)',
   'Cache-Control': 'no-store',
 };
 
@@ -173,6 +176,11 @@ const STATIC = {
   '/room.js': { file: 'room.js', type: 'text/javascript' },
   '/club.js': { file: 'club.js', type: 'text/javascript' },
   '/humans.js': { file: 'humans.js', type: 'text/javascript' },
+  '/office.js': { file: 'office.js', type: 'text/javascript' },
+  '/board.js': { file: 'board.js', type: 'text/javascript' },
+  '/voice.js': { file: 'voice.js', type: 'text/javascript' },
+  '/beat.js': { file: 'beat.js', type: 'text/javascript' },
+  '/pathfind.js': { file: 'pathfind.js', type: 'text/javascript' },
   '/style.css': { file: 'style.css', type: 'text/css' },
   '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
   '/host': { file: 'host.html', type: 'text/html', hostOnly: true },
@@ -198,6 +206,25 @@ let hostSse = null;
 const hostPos = { x: WORLD / 2, y: WORLD * 0.75 };
 const DANCE_STYLES = ['none', 'bounce', 'sway', 'handsup', 'robot', 'chicken', 'disco', 'helico'];
 const hostDance = { style: 'bounce', power: 1 };
+const MAX_SEATS = 50;
+let hostSeat = null;
+
+// Un poste ne peut être occupé que par une personne connectée à la fois.
+function seatOwner(seat) {
+  if (hostSse && hostSeat === seat) return 'host';
+  return onlineListeners().find((l) => l.seat === seat)?.id ?? null;
+}
+// Renvoie 204 si accepté, 400 si invalide, 409 si déjà pris par quelqu'un d'autre.
+function takeSeat(body, who, set) {
+  const seat = body?.seat;
+  if (seat === null) { set(null); peersDirty = true; return 204; }
+  if (!Number.isInteger(seat) || seat < 0 || seat >= MAX_SEATS) return 400;
+  const owner = seatOwner(seat);
+  if (owner && owner !== who) return 409;
+  set(seat);
+  peersDirty = true;
+  return 204;
+}
 
 // Valide un choix de danse ; renvoie null si invalide.
 function validDance(body) {
@@ -223,6 +250,62 @@ function setLights(body, who, id) {
   return true;
 }
 let nowPlaying = '';
+let board = [];
+const lastBoardOp = new Map(); // id -> timestamp (anti-spam)
+
+// Valide un élément du tableau blanc ; renvoie une copie propre ou null.
+function validBoardItem(it) {
+  if (!it || typeof it !== 'object' || !BOARD_COLORS.includes(it.c)) return null;
+  const n01 = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+  if (it.t === 'line') {
+    const p = it.p;
+    if (![3, 6, 12, 40].includes(it.w) || !Array.isArray(p) || p.length < 2 || p.length > 1000 || p.length % 2) return null;
+    if (!p.every(n01)) return null;
+    return { t: 'line', c: it.c, w: it.w, p: p.map((v) => Math.round(v * 10000) / 10000) };
+  }
+  if (it.t === 'text') {
+    if (![28, 44, 72].includes(it.s) || !n01(it.x) || !n01(it.y) || typeof it.text !== 'string') return null;
+    const text = it.text.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120);
+    return text ? { t: 'text', c: it.c, s: it.s, x: it.x, y: it.y, text } : null;
+  }
+  return null;
+}
+
+// Applique une opération sur le tableau et la diffuse à tous sauf à son auteur.
+function boardOp(body, authorId) {
+  const now = Date.now();
+  if (now - (lastBoardOp.get(authorId) ?? 0) < 40) return 429;
+  lastBoardOp.set(authorId, now);
+  let msg;
+  if (body?.op === 'clear') {
+    board = [];
+    msg = { op: 'clear' };
+  } else if (body?.op === 'add') {
+    const item = validBoardItem(body.item);
+    if (!item) return 400;
+    board.push(item);
+    if (board.length > BOARD_MAX_ITEMS) board.splice(0, board.length - BOARD_MAX_ITEMS);
+    // au plus ~300 000 coordonnées au total : les plus anciens traits disparaissent d'abord
+    let total = board.reduce((n, b) => n + (b.p ? b.p.length : 2), 0);
+    while (total > 300_000 && board.length > 1) total -= board.shift().p?.length ?? 2;
+    msg = { op: 'add', item };
+  } else return 400;
+  for (const l of onlineListeners()) if (l.id !== authorId) emit(l.sse, 'board', msg);
+  if (authorId !== 'host') emit(hostSse, 'board', msg);
+  return 204;
+}
+
+// Relaie un message WebRTC « voix » d'un participant à un autre (hôte = 'host').
+function voiceRelay(from, body) {
+  const data = validSignal(body?.data, ['offer', 'answer', 'candidate']);
+  const to = body?.to;
+  const target = to === 'host' ? hostSse : listeners.get(to)?.sse;
+  if (!data || !target || to === from) return 400;
+  emit(target, 'vsignal', { from, data });
+  return 204;
+}
+
+const plainIp = (a) => String(a || '').replace(/^::ffff:/, '');
 let peersDirty = false;
 const failedJoins = new Map(); // ip -> { count, until }
 
@@ -242,6 +325,7 @@ function broadcast(event, data) {
 function removeListener(l) {
   listeners.delete(l.id);
   lastLightChange.delete(l.id);
+  lastBoardOp.delete(l.id);
   byToken.delete(l.token);
   if (l.sse) l.sse.end();
   emit(hostSse, 'leave', { id: l.id });
@@ -316,7 +400,7 @@ async function handle(req, res, tls) {
       openSse(res);
       hostSse = res;
       for (const l of onlineListeners()) emit(res, 'join', { id: l.id, name: l.name });
-      emit(res, 'welcome', { id: 'host', x: hostPos.x, y: hostPos.y, lights, dance: hostDance });
+      emit(res, 'welcome', { id: 'host', x: hostPos.x, y: hostPos.y, lights, dance: hostDance, board, seat: hostSeat, ip: plainIp(req.socket.localAddress) });
       broadcast('host', { online: true });
       peersDirty = true;
       req.on('close', () => {
@@ -341,10 +425,25 @@ async function handle(req, res, tls) {
       const body = await readJson(req, 256);
       const x = Number(body?.x), y = Number(body?.y);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return send(res, 400, { error: 'bad pos' });
-      hostPos.x = Math.min(WORLD, Math.max(0, x));
+      hostPos.x = Math.min(MAX_X, Math.max(0, x));
       hostPos.y = Math.min(WORLD, Math.max(0, y));
       peersDirty = true;
       return send(res, 204, '');
+    }
+
+    if (req.method === 'POST' && route === '/api/host/seat') {
+      const code = takeSeat(await readJson(req, 256), 'host', (v) => { hostSeat = v; });
+      return code === 204 ? send(res, 204, '') : send(res, code, { error: 'seat' });
+    }
+
+    if (req.method === 'POST' && route === '/api/host/voice') {
+      const code = voiceRelay('host', await readJson(req));
+      return code === 204 ? send(res, 204, '') : send(res, code, { error: 'bad voice signal' });
+    }
+
+    if (req.method === 'POST' && route === '/api/host/board') {
+      const code = boardOp(await readJson(req, 64 * 1024), 'host');
+      return code === 204 ? send(res, 204, '') : send(res, code, { error: 'bad board op' });
     }
 
     if (req.method === 'POST' && route === '/api/host/dance') {
@@ -399,6 +498,7 @@ async function handle(req, res, tls) {
       sse: null,
       offlineSince: Date.now(),
       dance: { style: 'bounce', power: 1 },
+      seat: null,
     };
     listeners.set(l.id, l);
     byToken.set(l.token, l);
@@ -420,7 +520,7 @@ async function handle(req, res, tls) {
     openSse(res);
     me.sse = res;
     me.offlineSince = 0;
-    emit(res, 'welcome', { id: me.id, name: me.name, x: me.x, y: me.y, host: !!hostSse, nowPlaying, lights, dance: me.dance });
+    emit(res, 'welcome', { id: me.id, name: me.name, x: me.x, y: me.y, host: !!hostSse, nowPlaying, lights, dance: me.dance, board, seat: me.seat, ip: plainIp(req.socket.remoteAddress) });
     emit(hostSse, 'join', { id: me.id, name: me.name });
     peersDirty = true;
     req.on('close', () => {
@@ -446,10 +546,25 @@ async function handle(req, res, tls) {
     const body = await readJson(req, 256);
     const x = Number(body?.x), y = Number(body?.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return send(res, 400, { error: 'bad pos' });
-    me.x = Math.min(WORLD, Math.max(0, x));
+    me.x = Math.min(MAX_X, Math.max(0, x));
     me.y = Math.min(WORLD, Math.max(0, y));
     peersDirty = true;
     return send(res, 204, '');
+  }
+
+  if (req.method === 'POST' && route === '/api/seat') {
+    const code = takeSeat(await readJson(req, 256), me.id, (v) => { me.seat = v; });
+    return code === 204 ? send(res, 204, '') : send(res, code, { error: 'seat' });
+  }
+
+  if (req.method === 'POST' && route === '/api/voice') {
+    const code = voiceRelay(me.id, await readJson(req));
+    return code === 204 ? send(res, 204, '') : send(res, code, { error: 'bad voice signal' });
+  }
+
+  if (req.method === 'POST' && route === '/api/board') {
+    const code = boardOp(await readJson(req, 64 * 1024), me.id);
+    return code === 204 ? send(res, 204, '') : send(res, code, { error: 'bad board op' });
   }
 
   if (req.method === 'POST' && route === '/api/dance') {
@@ -480,8 +595,8 @@ async function handle(req, res, tls) {
 setInterval(() => {
   if (!peersDirty) return;
   peersDirty = false;
-  const list = onlineListeners().map(({ id, name, x, y, dance }) => ({ id, name, x, y, dance }));
-  if (hostSse) list.push({ id: 'host', name: 'Hôte 🎧', x: hostPos.x, y: hostPos.y, host: true, dance: hostDance });
+  const list = onlineListeners().map(({ id, name, x, y, dance, seat }) => ({ id, name, x, y, dance, seat }));
+  if (hostSse) list.push({ id: 'host', name: 'Hôte 🎧', x: hostPos.x, y: hostPos.y, host: true, dance: hostDance, seat: hostSeat });
   broadcast('peers', list);
   emit(hostSse, 'peers', list);
 }, 100);
