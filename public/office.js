@@ -77,19 +77,20 @@ export function buildOffice(scene, env) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, 20),
     new THREE.MeshStandardMaterial({ map: carpetTex, emissive: 0xffffff, emissiveMap: carpetTex, emissiveIntensity: 0.18, roughness: 0.95 }));
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(cx, 0.003, 0);
+  floor.position.set(cx, 0.004, 0);
   scene.add(floor);
   // allée centrale plus claire, dans l'axe de la porte
-  const aisle = new THREE.Mesh(new THREE.PlaneGeometry(width, 3.2), lit('#8a8f9c', 0.3, { roughness: 0.6 }));
+  const aisle = new THREE.Mesh(new THREE.PlaneGeometry(width, 3.2),
+    lit('#8a8f9c', 0.3, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   aisle.rotation.x = -Math.PI / 2;
-  aisle.position.set(cx, 0.005, 0);
+  aisle.position.set(cx, 0.015, 0); // nettement au-dessus de la moquette : pas de scintillement
   scene.add(aisle);
 
   // ---------- murs ----------
   const wallMat = lit('#d2d5db', 0.28);
-  box(width + 0.3, 4.6, 0.3, wallMat, cx + 0.15, 2.3, -10.15);   // nord (haut : tableau et enseigne)
+  box(OFFICE.x1 + 0.3 - 10.3, 4.6, 0.3, wallMat, (10.3 + OFFICE.x1 + 0.3) / 2, 2.3, -10.15); // nord : commence où finit le mur du club (pas de chevauchement)
   box(0.3, 0.9, 20.3, wallMat, OFFICE.x1 + 0.15, 0.45, 0);      // est (bas, pour la caméra)
-  box(width + 0.3, 0.9, 0.3, wallMat, cx + 0.15, 0.45, 10.15);  // sud (bas)
+  box(OFFICE.x1 + 0.3 - 10.15, 0.9, 0.3, wallMat, (10.15 + OFFICE.x1 + 0.3) / 2, 0.45, 10.15); // sud (bas)
 
   // cloison vitrée entre le club et l'open space, avec une porte
   const glass = new THREE.MeshStandardMaterial({ color: 0xbfdcff, transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.2, envMap: env, depthWrite: false });
@@ -110,9 +111,9 @@ export function buildOffice(scene, env) {
   signBack.material.envMapIntensity = 0.1;
   const sign = textPlane(BRAND, { w: 12, h: 1.4, font: '800 {s}px system-ui, sans-serif', color: '#ffffff', glow: '#ff7a45', px: 2048 });
   sign.material.color.setScalar(1.25); // lettres rétroéclairées (léger halo)
-  sign.position.set(31.8, 3.05, -9.92);
+  sign.position.set(31.8, 3.05, -9.89);
   scene.add(sign);
-  box(12, 0.05, 0.05, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a45).multiplyScalar(1.4) }), 31.8, 2.08, -9.9);
+  box(12, 0.05, 0.05, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a45).multiplyScalar(1.4) }), 31.8, 2.08, -9.87);
 
   // banque d'accueil près de la porte, au nom de la société
   const deskWood = lit('#efeae2', 0.3);

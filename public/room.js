@@ -93,7 +93,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, boardUrl, seat
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x07060a);
   scene.fog = new THREE.FogExp2(0x07060a, 0.028);
-  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.5, 200); // plan proche à 0,5 m : meilleure précision de profondeur
   camera.position.set(0, 8, 18);
   const lightColor = new THREE.Color(lights.color);
   const tmpColor = new THREE.Color();
@@ -122,7 +122,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, boardUrl, seat
     new THREE.MeshStandardMaterial({ color: 0x0a090d, roughness: 0.9 }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(12, -0.01, 0);
+  ground.position.set(12, -0.03, 0);
   scene.add(ground);
 
   const floor = new THREE.Mesh(
@@ -147,7 +147,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, boardUrl, seat
     for (let i = 0; i < TILES; i++) {
       for (let j = 0; j < TILES; j++) {
         const x = -HALF + TILE * (i + 0.5), z = -HALF + TILE * (j + 0.5);
-        m.makeTranslation(x, 0.005, z);
+        m.makeTranslation(x, 0.012, z);
         const k = i * TILES + j;
         tiles.setMatrixAt(k, m);
         tiles.setColorAt(k, tmpColor.setRGB(0, 0, 0));
