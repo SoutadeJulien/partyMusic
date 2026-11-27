@@ -1,0 +1,6 @@
+certs/
+node_modules/
+.claude/
+*.pem
+*.key
+.env

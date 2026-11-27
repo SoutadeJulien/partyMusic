@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>partyMusic</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<section id="login">
+  <form class="card" id="loginForm" autocomplete="off">
+    <h1>partyMusic</h1>
+    <p class="muted">Approchez-vous de l'enceinte pour monter le son.</p>
+    <label for="name">Votre prénom</label>
+    <input type="text" id="name" maxlength="24" required>
+    <div id="codeField">
+      <label for="code">Code d'accès</label>
+      <input type="password" id="code" maxlength="16" autocomplete="off">
+    </div>
+    <button class="primary" type="submit" id="joinBtn">Entrer dans la salle</button>
+    <p class="error" id="loginError"></p>
+  </form>
+</section>
+
+<section id="room" class="hidden">
+  <header>
+    <span id="conn"><span class="dot warn"></span>connexion…</span>
+    <div class="grow"><span class="muted">En cours :</span> <span id="nowplaying">—</span></div>
+    <div class="vol"><span>Volume</span><input type="range" id="master" min="0" max="1" step="0.01" value="0.8"></div>
+    <button id="leaveBtn">Quitter</button>
+  </header>
+  <div id="stage">
+    <canvas id="canvas" tabindex="0"></canvas>
+    <div id="banner" class="hidden"></div>
+    <div id="hud">Son : <b id="hudVol">0 %</b> · flèches, ZQSD/WASD ou clic pour se déplacer · molette : zoom</div>
+  </div>
+</section>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>partyMusic — Hôte</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/host.js"></script>
+</head>
+<body>
+<main class="host-layout">
+  <div id="stage">
+    <canvas id="canvas" tabindex="0"></canvas>
+    <div id="hud">Ton son : <b id="hudVol">0 %</b> · <span id="hudMode">flèches, ZQSD/WASD ou clic pour se déplacer · molette : zoom</span></div>
+  </div>
+
+  <aside>
+    <header class="row">
+      <h1>partyMusic · hôte</h1>
+      <span class="muted" id="status"><span class="dot"></span>connexion…</span>
+    </header>
+
+    <section class="card">
+      <h2>Source audio</h2>
+      <div class="row">
+        <button class="primary" id="btnCapture">Capturer Spotify / son du PC</button>
+        <button id="btnFiles">Fichiers…</button>
+        <input type="file" id="files" accept="audio/*" multiple>
+      </div>
+      <details class="note">
+        <summary>Comment capturer Spotify Desktop ?</summary>
+        <ol>
+          <li>Clique sur « Capturer Spotify / son du PC ».</li>
+          <li>Onglet <b>Écran entier</b>, choisis ton écran.</li>
+          <li>Coche <b>« Partager aussi l'audio du système »</b>, puis Partager.</li>
+          <li>Lance la musique dans Spotify.</li>
+        </ol>
+        Tout le son du PC est alors diffusé (notifications, Teams…) : coupe-les pendant la diffusion.
+        Avec le <b>lecteur web Spotify</b> dans un onglet, seul l'onglet est partagé et tu profites toi aussi de l'effet de distance.
+      </details>
+      <p class="note" id="sourceInfo">Aucune source. Les auditeurs entendent le silence.</p>
+      <div class="row" id="transport">
+        <button id="btnPrev" title="Précédent">⏮</button>
+        <button id="btnPlay" title="Lecture / pause">⏯</button>
+        <button id="btnNext" title="Suivant">⏭</button>
+        <button id="btnStop">Arrêter la source</button>
+      </div>
+      <label for="sendVol">Volume diffusé aux collègues</label>
+      <input type="range" id="sendVol" min="0" max="1.5" step="0.01" value="1">
+      <label for="monVol">Mon volume dans la salle</label>
+      <input type="range" id="monVol" min="0" max="1" step="0.01" value="0.8">
+      <div id="meter"><div></div></div>
+      <ul id="playlist"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Inviter les collègues</h2>
+      <div class="muted">Adresse</div>
+      <div class="urls" id="urls"></div>
+      <div class="muted mt">Code d'accès</div>
+      <div class="big-code mono" id="code">…</div>
+      <div class="muted mt">Empreinte du certificat (à comparer en cas de doute)</div>
+      <div class="fp mono" id="fp"></div>
+    </section>
+
+    <section class="card">
+      <h2>Auditeurs <span id="peerCount"></span></h2>
+      <ul id="peers"><li class="muted">Personne pour l'instant.</li></ul>
+      <p class="note">Garde cet onglet ouvert : c'est lui qui envoie la musique.</p>
+    </section>
+  </aside>
+</main>
+</body>
+</html>
