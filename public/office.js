@@ -1,5 +1,5 @@
 // Open space Gear Productions (vide), collé à l'est du club derrière une cloison vitrée avec une porte.
-// Coordonnées 3D en mètres : le club va de x = -10 à 10, l'open space de x = 10 à 45.
+// Coordonnées 3D en mètres : le club va de x = -10 à 10, l'open space de x = 10 à 51,6.
 // Un hall d'accueil (tableau blanc, banque d'accueil) puis 6 box vitrés de part et d'autre d'un couloir
 // central (BOXES, shared.js). Chaque box a 9 postes à deux écrans et une table de réunion de 11 places
 // face à une télé murale, qui affiche les partages d'écran du box ; on peut s'installer à chaque place.
@@ -11,7 +11,7 @@ import {
 import { createObstacles } from './obstacles.js';
 import { prop, instanced, propSize } from './props.js';
 
-const OFFICE = { x0: 10.15, x1: 45, z0: -10, z1: 10 };
+const OFFICE = { x0: 10.15, x1: BOX_X[BOX_X.length - 1], z0: -10, z1: 10 };
 export const DOOR = { z0: -1.4, z1: 1.4 };
 const BOARD = { x: 15.6, y: 1.65, z: -9.95, w: 4, h: (4 * BOARD_H) / BOARD_W };
 const BRAND = 'GEAR PRODUCTIONS';
@@ -51,7 +51,7 @@ export function buildOffice(scene, env) {
   const cx = (OFFICE.x0 + OFFICE.x1) / 2, width = OFFICE.x1 - OFFICE.x0;
 
   // ---------- lumière blanche de bureau (loin du club pour ne pas le délaver) ----------
-  for (const x of [18, 28, 38, 44]) {
+  for (const x of [18, 26, 34, 42, 50]) {
     const l = new THREE.PointLight(0xf4f6ff, 7, 13, 1);
     l.position.set(x, 4.2, 0);
     scene.add(l);
@@ -281,9 +281,9 @@ export function buildOffice(scene, env) {
 
   BOXES.forEach(({ x0, x1, side }, b) => {
     const front = side * CORRIDOR, backZ = side * BOX_BACK;
-    const MX = x0 + 2.4;  // table de réunion, dans la moitié ouest
-    const WX = x0 + 6.4;  // postes de travail, dans la moitié est
-    const doorX = x0 + 4.5;
+    const MX = x0 + 2.6;  // table de réunion, côté ouest
+    const WX = x0 + 7.2;  // îlots de postes, côté est
+    const doorX = x0 + 4.8; // entre les deux : l'allée d'entrée
     // cloisons latérales (la dernière est le mur extérieur est)
     glassWall(x0, front, x0, backZ);
     // façade sur le couloir, avec la porte entre la table et les postes
@@ -322,13 +322,14 @@ export function buildOffice(scene, env) {
     rect(MX - 0.62, tz0 - 0.02, MX + 0.62, tz1 + 0.02);
     for (let k = 0; k < 5; k++) {
       const z = tz0 + 0.4 + k * 0.8;
-      meetingChair(MX - 0.98, z, Math.PI / 2, b);
-      meetingChair(MX + 0.98, z, -Math.PI / 2, b);
+      meetingChair(MX - 1.0, z, Math.PI / 2, b);
+      meetingChair(MX + 1.0, z, -Math.PI / 2, b);
     }
     meetingChair(MX, tz1 + 0.55, Math.PI, b);
 
-    // 9 postes : deux îlots de 4 postes face à face, l'un derrière l'autre, + 1 poste contre le mur du fond
-    const islands = [side * 3.5, side * 6.55];
+    // 9 postes : deux îlots de 4 postes face à face, l'un derrière l'autre (1,5 m entre les chaises),
+    // + 1 poste contre la cloison est, face au mur : le fond du box reste libre
+    const islands = [side * 3.8, side * 7.6];
     for (const iz of islands) {
       deskM.identity();
       mats.spine.push(new THREE.Matrix4().makeTranslation(WX, 0.96, iz));
@@ -336,9 +337,9 @@ export function buildOffice(scene, env) {
       rect(WX - 1.45, iz - 0.82, WX + 1.45, iz + 0.82);
     }
     const iz = islands[1];
-    const bz = side * 9.15;
-    workstation(WX, bz, side < 0 ? 0 : Math.PI, b);
-    rect(WX - 0.75, Math.min(bz, backZ) - 0.4, WX + 0.75, Math.max(bz, backZ) + 0.4);
+    const sz = side * 5.7;
+    workstation(x1 - 0.5, sz, -Math.PI / 2, b);
+    rect(x1 - 0.95, sz - 0.78, x1, sz + 0.78);
 
     boxes.push({ x0, x1, side, MX, WX, islands, iz, tzc, plate, standby, screen });
   });
@@ -359,7 +360,7 @@ export function buildOffice(scene, env) {
     scene.add(o);
     return o;
   };
-  for (const [x, z, name] of [[10.8, 9.2, 'plantTall'], [18.0, -9.3, 'plantTall'], [18.0, 9.3, 'plantBush'], [44.3, 0.9, 'plantTall'], [44.3, -0.9, 'plantTall']]) {
+  for (const [x, z, name] of [[10.8, 9.2, 'plantTall'], [18.0, -9.3, 'plantTall'], [18.0, 9.3, 'plantBush'], [OFFICE.x1 - 0.7, 0.9, 'plantTall'], [OFFICE.x1 - 0.7, -0.9, 'plantTall']]) {
     place(name, x, z, rnd() * Math.PI * 2);
     circle(x, z, 0.4);
   }

@@ -11,8 +11,8 @@ Dans le club :
 - des **lumières partagées** que tout le monde peut changer (Ambiance, Disco, Lasers, Arc-en-ciel, 8 couleurs) ;
 - **ta propre danse** : 8 styles (Rebond, Balancement, Bras en l'air, Robot, Poulet, Disco, Hélico…) et 3 intensités, visibles par les autres. Toutes les danses suivent le **tempo de la musique**, détecté en direct.
 
-À côté du club, derrière une cloison vitrée avec une porte, l'**open space Gear Productions** (35 × 20 m, vide) :
-- un hall d'accueil, puis **6 box vitrés** (Atlas, Boréal, Cobalt…) de part et d'autre d'un couloir, comme des salons Discord :
+À côté du club, derrière une cloison vitrée avec une porte, l'**open space Gear Productions** (41 × 20 m) :
+- un hall d’accueil, puis **6 box vitrés de 11 × 8 m** (Atlas, Boréal, Cobalt…) de part et d'autre d'un couloir, comme des salons Discord :
   - **9 postes à deux écrans** et une **table de réunion de 11 places** face à une télé murale ; on peut **s'asseoir** à chaque place (touche E) : les autres te voient assis, et une place occupée est réservée ;
   - **tout le monde s'entend à plein volume** dans un box, où qu'il soit (pas de son de proximité) ; dans le couloir, juste derrière la vitre, on entend encore un peu, selon la distance ;
   - **partage d'écran** sur la télé, son de l'onglet compris : jusqu'à 4 personnes à la fois (mosaïque), visibles seulement dans le box ; un clic sur la télé les montre en grand, un onglet par partage ;

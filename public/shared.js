@@ -2,12 +2,12 @@
 // Ce module doit rester pur : ni DOM, ni Three.js, ni API Node.
 //
 // Unités : les positions échangées sont en « unités salle » (1 unité = 2 cm). Le club fait
-// WORLD x WORLD unités (20 m x 20 m), l'open space s'étend à l'est jusqu'à BOUNDS.x1.
+// WORLD x WORLD unités (20 m x 20 m), l'open space s'étend à l'est jusqu'à BOUNDS.x1 (51,6 m).
 // La 3D travaille en mètres, centre du club = (0, 0) : voir toMeters / toUnits.
 
 export const WORLD = 1000;
 export const METERS_PER_UNIT = 1 / 50;
-export const BOUNDS = { x0: 0, x1: 2750, y0: 0, y1: 1000 };
+export const BOUNDS = { x0: 0, x1: 3080, y0: 0, y1: 1000 }; // x1 = toUnits(51.6), fin des box
 export const SPAWN = { x: WORLD / 2, y: WORLD * 0.85, spread: 300 };
 
 /** Mètres (repère 3D) -> unités salle. */
@@ -23,7 +23,7 @@ export const NAME_MAX = 24;
 // ---------- box de l'open space ----------
 // 6 box vitrés (3 de part et d'autre du couloir central), en mètres dans le repère 3D.
 // Chacun a 9 postes double écran et une table de réunion de 11 places face à une télé (office.js).
-export const BOX_X = [18.6, 27.4, 36.2, 45]; // cloisons entre box, d'ouest en est
+export const BOX_X = [18.6, 29.6, 40.6, 51.6]; // cloisons entre box, d'ouest en est (11 m : on circule à l'aise)
 export const BOX_CORRIDOR = 1.6;             // couloir central : z de -1.6 à 1.6
 export const BOX_BACK = 9.95;                // mur du fond
 export const BOX_NAMES = ['Atlas', 'Boréal', 'Cobalt', 'Delta', 'Écho', 'Fjord'];
