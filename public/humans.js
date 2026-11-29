@@ -1,122 +1,381 @@
-// Personnages stylisés (joueurs et PNJ) et leurs animations.
+// Personnages (joueurs et PNJ) et leurs animations.
+// Modèles : packs « Ultimate Modular Men / Women » de Quaternius (CC0), convertis par scripts/build-models.js.
+// Chaque personnage assemble une tête, un buste, des jambes et des pieds du même pack (même squelette).
 // Repère local : le personnage regarde vers +Z, pieds à y = 0.
+//
+// Deux sortes d'animation :
+//   - clips du pack (marche, course, attente), joués par un AnimationMixer ;
+//   - poses calculées (danses, DJ, assis…) : des pivots virtuels (h.pose) sont tournés comme sur un pantin,
+//     puis reportés sur les os du squelette (applyPose).
+// Au changement de mode, la pose précédente se fond dans la nouvelle (BLEND secondes).
 import * as THREE from './vendor/three/three.module.min.js';
+import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from './vendor/three/utils/SkeletonUtils.js';
+import { blobShadow } from './shadows.js';
 
 // Amplitude des mouvements selon l'intensité choisie (DANCE_POWERS de shared.js : 0, 1, 2).
 const POWER_K = [0.45, 1, 1.75];
+const BLEND = 0.25;
 
 export const SKINS = ['#f3cfb3', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a26'];
 export const CLOTHES = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#ff006e', '#fb5607',
   '#3a86ff', '#06d6a0', '#ffbe0b', '#22223b', '#f1faee', '#9d0208', '#4cc9f0', '#b5179e'];
 export const HAIRS = ['#151515', '#3b2416', '#7a4a24', '#d8b45a', '#a83232', '#e8e8e8', '#5a3fa0', '#2b9fd6'];
 
-// Géométries partagées par tous les personnages.
-const G = {
-  torso: new THREE.CapsuleGeometry(0.2, 0.4, 4, 12).translate(0, 1.1, 0),
-  head: new THREE.SphereGeometry(0.155, 16, 12),
-  hair: new THREE.SphereGeometry(0.168, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-  bun: new THREE.SphereGeometry(0.08, 10, 8),
-  eye: new THREE.SphereGeometry(0.022, 6, 4),
-  upper: new THREE.CapsuleGeometry(0.062, 0.2, 4, 8).translate(0, -0.16, 0),
-  fore: new THREE.CapsuleGeometry(0.055, 0.2, 4, 8).translate(0, -0.155, 0),
-  leg: new THREE.CapsuleGeometry(0.085, 0.52, 4, 8).translate(0, -0.345, 0),
-  shoe: new THREE.BoxGeometry(0.13, 0.08, 0.24).translate(0, -0.66, 0.04),
-};
-const mats = new Map();
-function mat(color) {
-  if (!mats.has(color)) mats.set(color, new THREE.MeshLambertMaterial({ color }));
-  return mats.get(color);
-}
-const shoeMat = new THREE.MeshLambertMaterial({ color: 0x111111 });
-const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-
 export const pick = (arr, r = Math.random()) => arr[Math.floor(r * arr.length) % arr.length];
 
-/** Crée un personnage. Toutes les options sont facultatives (tirées au hasard sinon). */
-export function makeHuman({ top = pick(CLOTHES), bottom = pick(CLOTHES), skin = pick(SKINS), hair = pick(HAIRS),
-  bun = Math.random() < 0.35, sleeves = Math.random() < 0.5, scale = 0.92 + Math.random() * 0.14, topMaterial } = {}) {
-  const root = new THREE.Group();
-  const fig = new THREE.Group();
-  root.add(fig);
-  fig.scale.setScalar(scale);
-
-  const torso = new THREE.Mesh(G.torso, topMaterial ?? mat(top));
-  const head = new THREE.Group();
-  head.position.y = 1.68;
-  head.add(new THREE.Mesh(G.head, mat(skin)));
-  const hairMesh = new THREE.Mesh(G.hair, mat(hair));
-  hairMesh.rotation.x = -0.25;
-  head.add(hairMesh);
-  if (bun) {
-    const b = new THREE.Mesh(G.bun, mat(hair));
-    b.position.set(0, 0.1, -0.13);
-    head.add(b);
-  }
-  for (const x of [-0.055, 0.055]) {
-    const e = new THREE.Mesh(G.eye, eyeMat);
-    e.position.set(x, 0.02, 0.142);
-    head.add(e);
-  }
-
-  const limb = (x, y, geo, material) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, 0);
-    pivot.add(new THREE.Mesh(geo, material));
-    return pivot;
+/** Générateur aléatoire reproductible tiré d'un texte (même prénom -> même personnage chez tout le monde). */
+export function seeded(text) {
+  let a = 2166136261;
+  for (const c of String(text)) a = Math.imul(a ^ c.codePointAt(0), 16777619);
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const armMat = sleeves ? (topMaterial ?? mat(top)) : mat(skin);
-  const armL = limb(-0.27, 1.42, G.upper, armMat);
-  const armR = limb(0.27, 1.42, G.upper, armMat);
-  const foreL = limb(0, -0.31, G.fore, mat(skin));
-  const foreR = limb(0, -0.31, G.fore, mat(skin));
-  armL.add(foreL);
-  armR.add(foreR);
-  const legL = limb(-0.11, 0.8, G.leg, mat(bottom));
-  const legR = limb(0.11, 0.8, G.leg, mat(bottom));
-  legL.add(new THREE.Mesh(G.shoe, shoeMat));
-  legR.add(new THREE.Mesh(G.shoe, shoeMat));
-
-  fig.add(torso, head, armL, armR, legL, legR);
-  return { root, fig, head, armL, armR, foreL, foreR, legL, legR, phase: Math.random() * 20, scale };
 }
 
-function reset(h) {
+// Tenues tirées au hasard (avec leur poids) et têtes qu'on peut échanger entre tenues (sans casque ni chapeau).
+const OUTFITS = {
+  men: { Casual2: 4, CasualHoodie: 4, Beach: 2, Punk: 2, Suit: 3, Farmer: 1, Worker: 1, Adventurer: 1, King: 0.3, Spacesuit: 0.3, Swat: 0.3 },
+  women: { Casual: 5, Formal: 3, Punk: 2, Suit: 3, Adventurer: 1, Witch: 0.6, Medieval: 0.6, Worker: 1, SciFi: 0.3, Soldier: 0.3 },
+};
+const FREE_HEADS = {
+  men: ['Casual2', 'CasualHoodie', 'Beach', 'Punk', 'Suit', 'Adventurer'],
+  women: ['Casual', 'Formal', 'Punk', 'Suit', 'Adventurer'],
+};
+
+// ---------- chargement et préparation des squelettes ----------
+
+const gltf = await new GLTFLoader().loadAsync(new URL('./models/characters.glb', import.meta.url).href);
+const baseName = (n) => n.replace(/_\d+$/, ''); // le chargeur suffixe les noms en double (_1, _2…)
+
+const CURL = 0.45, CURL_AXIS = new THREE.Vector3(-1, 0, 0); // doigts repliés vers la paume (axe local des phalanges)
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+
+// Matériaux Lambert (moins chers que le PBR du fichier) avec une légère lueur propre : les couleurs du pack
+// sont sombres et le club l'est aussi, les personnages doivent rester lisibles.
+const GLOW = 0.22;
+const lambert = new Map();
+function toLambert(m) {
+  if (!lambert.has(m)) {
+    const l = new THREE.MeshLambertMaterial({ name: m.name, color: m.color });
+    l.emissive.copy(m.color).multiplyScalar(GLOW);
+    lambert.set(m, l);
+  }
+  return lambert.get(m);
+}
+
+function prepare(scene, prefix) {
+  scene.traverse((o) => { if (o.isMesh) o.material = toLambert(o.material); });
+  const parts = {}; // 'Head_Suit' -> nom de l'objet dans la scène
+  scene.traverse((o) => {
+    const m = /^[MF]_(\w+?)_(\w+)$/.exec(o.name);
+    if (m && (o.isMesh || o.isGroup) && !parts[`${m[1]}_${m[2]}`]) parts[`${m[1]}_${m[2]}`] = o.name;
+  });
+  let skeleton = null;
+  scene.traverse((o) => { if (o.isSkinnedMesh && !skeleton) skeleton = o.skeleton; });
+  skeleton.pose(); // pose de liaison (T-pose), dans le repère de l'armature
+  const bones = Object.fromEntries(skeleton.bones.map((b) => [baseName(b.name), b]));
+
+  // Repère monde (armature) de chaque os en pose de liaison.
+  const W = {};
+  for (const [n, b] of Object.entries(bones)) {
+    const p = new THREE.Vector3(), q = new THREE.Quaternion();
+    b.matrixWorld.decompose(p, q, _s);
+    W[n] = { p, q };
+  }
+  // Pieds : cibles de cinématique inverse rattachées à la racine. On garde leur place par rapport au bas
+  // de la jambe pour les recoller au bout du tibia dans les poses calculées.
+  const footOffset = {};
+  for (const s of ['L', 'R']) footOffset[s] = new THREE.Matrix4().copy(bones[`LowerLeg${s}`].matrixWorld).invert().multiply(bones[`Foot${s}`].matrixWorld);
+
+  // Pose de repos des poses calculées : bras le long du corps, jambes droites.
+  const subtree = (n) => { const out = []; bones[n].traverse((o) => { if (o.isBone) out.push(baseName(o.name)); }); return out; };
+  const align = (n, dir) => {
+    const from = new THREE.Vector3(0, 1, 0).applyQuaternion(W[n].q); // les os pointent selon leur +Y
+    const delta = new THREE.Quaternion().setFromUnitVectors(from, dir.normalize());
+    const pivot = W[n].p.clone();
+    for (const c of subtree(n)) {
+      W[c].q.premultiply(delta);
+      W[c].p.sub(pivot).applyQuaternion(delta).add(pivot);
+    }
+  };
+  for (const [s, x] of [['L', 1], ['R', -1]]) {
+    align(`UpperArm${s}`, new THREE.Vector3(0.24 * x, -1, 0.02));
+    align(`LowerArm${s}`, new THREE.Vector3(0.1 * x, -1, 0.12));
+    align(`UpperLeg${s}`, new THREE.Vector3(0.03 * x, -1, 0));
+    align(`LowerLeg${s}`, new THREE.Vector3(0, -1, 0));
+  }
+  const hang = {};
+  for (const [n, b] of Object.entries(bones)) {
+    const parent = b.parent?.isBone ? W[baseName(b.parent.name)].q : new THREE.Quaternion();
+    hang[n] = { p: b.position.clone(), q: parent.clone().invert().multiply(W[n].q) };
+  }
+  // doigts légèrement repliés (la pose de liaison les écarte, main grande ouverte)
+  for (const n of Object.keys(hang)) {
+    const m = /^(Index|Middle|Ring|Pinky|Thumb)(\d)[LR]$/.exec(n);
+    if (m) hang[n].q.multiply(new THREE.Quaternion().setFromAxisAngle(CURL_AXIS, m[1] === 'Thumb' ? CURL * 0.4 : CURL));
+  }
+  const parentQ = (n) => W[baseName(bones[n].parent.name)].q.clone();
+
+  // Ancre de la tête (accessoires) : centre approximatif du crâne, un peu au-dessus de l'os Head (base du crâne).
+  const headCenter = W.Head.p.clone().add(new THREE.Vector3(0, 0.11, 0.02));
+
+  const clips = Object.fromEntries(gltf.animations.filter((a) => a.name.startsWith(prefix)).map((a) => [a.name.slice(prefix.length), a]));
+  // Vitesse au sol d'un clip de déplacement (m/s) : un pied recule de toute sa course en un demi-cycle.
+  const groundSpeed = (clip) => {
+    const z = clip.tracks.find((tr) => /^FootL(_\d+)?\.position$/.test(tr.name)).values.filter((_, i) => i % 3 === 2);
+    return (Math.max(...z) - Math.min(...z)) / (clip.duration / 2);
+  };
+  return {
+    scene, parts, clips, hang, footOffset, headCenter,
+    walkSpeed: groundSpeed(clips.Walk), runSpeed: groundSpeed(clips.Run),
+    hipY: W.UpperLegL.p.y,
+    Q: Object.fromEntries(['Head', 'UpperArmL', 'UpperArmR', 'LowerArmL', 'LowerArmR', 'UpperLegL', 'UpperLegR', 'LowerLegL', 'LowerLegR']
+      .map((n) => [n, W[n].q.clone()])),
+    P: Object.fromEntries(['Head', 'UpperArmL', 'UpperArmR', 'UpperLegL', 'UpperLegR'].map((n) => [n, parentQ(n).invert()])),
+    headFwd: new THREE.Vector3(0, 0, 1).applyQuaternion(parentQ('Head').invert()), // +Z du corps, vu du cou
+  };
+}
+
+const TEMPLATES = {};
+for (const [g, prefix] of [['men', 'M_'], ['women', 'F_']]) TEMPLATES[g] = prepare(gltf.scenes.find((s) => s.name === g), prefix);
+
+// ---------- matériaux ----------
+
+/** Matériau propre au personnage (les autres restent partagés). */
+function paint(mesh, color, k = 1) {
+  mesh.material = mesh.material.clone();
+  mesh.material.color.set(color).multiplyScalar(k);
+  mesh.material.emissive.copy(mesh.material.color).multiplyScalar(GLOW);
+  mesh.material.userData.own = true;
+}
+
+/** Libère ce qui appartient au personnage (géométries et matériaux d'origine sont partagés). */
+export function disposeHuman(h) {
+  h.root.removeFromParent();
+  h.root.traverse((o) => { if (o.isMesh && o.material.userData.own) o.material.dispose(); });
+  h.mixer.stopAllAction();
+}
+
+/** Peau et cheveux à la couleur choisie. */
+function recolor(meshes, skin, hair) {
+  for (const m of meshes) {
+    const name = m.material.name;
+    if (name === 'Skin') paint(m, skin);
+    else if (name === 'Skin_Darker') paint(m, skin, 0.8);
+    else if (name.startsWith('Hair') || name === 'Moustache') paint(m, hair);
+  }
+}
+
+function weighted(obj, r) {
+  const keys = Object.keys(obj);
+  let x = r() * keys.reduce((s, k) => s + obj[k], 0);
+  for (const k of keys) if ((x -= obj[k]) <= 0) return k;
+  return keys[0];
+}
+
+/** Pièce la plus grande (en triangles) hors peau : le vêtement à recolorer. */
+function mainGarment(part) {
+  let best = null, n = 0;
+  part.traverse((o) => {
+    if (!o.isMesh || /^Skin/.test(o.material.name)) return;
+    const c = o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
+    if (c > n) { n = c; best = o; }
+  });
+  return best;
+}
+
+// ---------- création ----------
+
+/**
+ * Crée un personnage. Toutes les options sont facultatives (tirées au hasard sinon).
+ * @param {object} o  { gender: 'men'|'women', outfit, head (tenue dont on prend la tête), top / bottom (couleurs
+ *                    imposées du haut et du bas), skin, hair, scale, rnd (générateur aléatoire),
+ *                    shadow (ombre au sol, true par défaut) }
+ */
+export function makeHuman({ rnd = Math.random, gender, outfit, head, top, bottom, skin, hair, scale, shadow = true } = {}) {
+  gender ??= rnd() < 0.5 ? 'men' : 'women';
+  const tpl = TEMPLATES[gender];
+  outfit ??= weighted(OUTFITS[gender], rnd);
+  head ??= FREE_HEADS[gender].includes(outfit) && rnd() < 0.5 ? pick(FREE_HEADS[gender], rnd()) : outfit;
+  skin ??= pick(SKINS, rnd());
+  hair ??= pick(HAIRS, rnd());
+  scale ??= 0.94 + rnd() * 0.1;
+
+  const model = cloneSkinned(tpl.scene);
+  const want = new Set(['Body', 'Legs', 'Feet'].map((k) => tpl.parts[`${k}_${outfit}`]).concat(tpl.parts[`Head_${head}`]));
+  const chosen = {};
+  for (const name of Object.values(tpl.parts)) {
+    const o = model.getObjectByName(name);
+    if (want.has(name)) chosen[name.split('_')[1]] = o;
+    else o.removeFromParent();
+  }
+  const meshes = [];
+  model.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+  const skeleton = meshes[0].skeleton;
+  for (const m of meshes) {
+    m.skeleton = skeleton; // un seul squelette par personnage : calculé une fois par image
+    m.frustumCulled = false; // la sphère englobante de la pose de liaison ne suit pas les danses
+  }
+  recolor(meshes, skin, hair);
+  if (top) paint(mainGarment(chosen.Body), top);
+  if (bottom) paint(mainGarment(chosen.Legs), bottom);
+
+  const bones = Object.fromEntries(skeleton.bones.map((b) => [baseName(b.name), b]));
+  const root = new THREE.Group();
+  const fig = new THREE.Group();
+  fig.scale.setScalar(scale);
+  fig.add(model);
+  root.add(fig);
+  if (shadow) root.add(blobShadow(0.8, 0.8, 0.55));
+
+  const headAnchor = new THREE.Group();
+  bones.Head.add(headAnchor);
+  model.updateMatrixWorld(true);
+  headAnchor.position.copy(bones.Head.worldToLocal(model.localToWorld(tpl.headCenter.clone())));
+
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = Object.fromEntries(Object.entries(tpl.clips).map(([k, c]) => [k, mixer.clipAction(c)]));
+
+  const pivot = () => new THREE.Object3D();
+  const pose = { head: pivot(), armL: pivot(), armR: pivot(), foreL: pivot(), foreR: pivot(), legL: pivot(), legR: pivot(), kneeL: pivot(), kneeR: pivot() };
+  return {
+    root, fig, head: headAnchor, pose, tpl, bones, mixer, actions, gender, outfit, scale,
+    phase: rnd() * 20, hipY: tpl.hipY, current: null, cycle: 0, runW: 0, blendT: 1, lastT: null, snap: null,
+  };
+}
+
+// ---------- report des poses sur le squelette ----------
+
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+
+/** Pivots virtuels -> os. Le côté « gauche » des poses (x < 0) est le côté droit (.R) du modèle. */
+function applyPose(h) {
+  const { bones: b, tpl, pose } = h;
+  for (const [n, s] of Object.entries(tpl.hang)) {
+    b[n].position.copy(s.p);
+    b[n].quaternion.copy(s.q);
+  }
+  b.Head.quaternion.copy(tpl.P.Head).multiply(pose.head.quaternion).multiply(tpl.Q.Head);
+  b.Head.position.addScaledVector(tpl.headFwd, pose.head.position.z / h.scale);
+  for (const [side, arm, fore, leg, knee] of [['R', pose.armL, pose.foreL, pose.legL, pose.kneeL], ['L', pose.armR, pose.foreR, pose.legR, pose.kneeR]]) {
+    b[`UpperArm${side}`].quaternion.copy(tpl.P[`UpperArm${side}`]).multiply(arm.quaternion).multiply(tpl.Q[`UpperArm${side}`]);
+    b[`LowerArm${side}`].quaternion.copy(_q.copy(tpl.Q[`UpperArm${side}`]).invert()).multiply(fore.quaternion).multiply(tpl.Q[`LowerArm${side}`]);
+    b[`UpperLeg${side}`].quaternion.copy(tpl.P[`UpperLeg${side}`]).multiply(leg.quaternion).multiply(tpl.Q[`UpperLeg${side}`]);
+    b[`LowerLeg${side}`].quaternion.copy(_q2.copy(tpl.Q[`UpperLeg${side}`]).invert()).multiply(knee.quaternion).multiply(tpl.Q[`LowerLeg${side}`]);
+  }
+  // pieds recollés au bout des tibias
+  b.Root.updateMatrixWorld(true);
+  _m2.copy(b.Root.matrixWorld).invert();
+  for (const s of ['L', 'R']) {
+    _m.copy(_m2).multiply(b[`LowerLeg${s}`].matrixWorld).multiply(tpl.footOffset[s]);
+    _m.decompose(b[`Foot${s}`].position, b[`Foot${s}`].quaternion, _s);
+  }
+}
+
+/** Fond la pose de départ (photo prise au changement de mode) dans la pose calculée. */
+function blend(h) {
+  if (h.blendT >= 1 || !h.snap) return;
+  const k = h.blendT * h.blendT * (3 - 2 * h.blendT);
+  for (const [n, s] of Object.entries(h.snap)) {
+    h.bones[n].quaternion.slerpQuaternions(s.q, h.bones[n].quaternion, k);
+    h.bones[n].position.lerpVectors(s.p, h.bones[n].position, k);
+  }
+  // Les pieds (rattachés à la racine) ne suivraient pas les jambes interpolées : on les recolle aux chevilles.
+  const b = h.bones;
+  b.Root.updateMatrixWorld(true);
+  _m2.copy(b.Root.matrixWorld).invert();
+  for (const s of ['L', 'R']) {
+    _m.copy(_m2).multiply(b[`LowerLeg${s}`].matrixWorld).multiply(h.tpl.footOffset[s]);
+    b[`Foot${s}`].position.setFromMatrixPosition(_m);
+  }
+}
+
+/** Change de mode ; renvoie true si c'est un nouveau mode. */
+function setMode(h, key) {
+  if (h.current === key) return false;
+  h.snap = h.current ? Object.fromEntries(Object.entries(h.bones).map(([n, b]) => [n, { p: b.position.clone(), q: b.quaternion.clone() }])) : null;
+  h.blendT = h.snap ? 0 : 1;
+  h.current = key;
+  h.mixer.stopAllAction();
+  if (key === 'move') { h.actions.Walk.play(); h.actions.Run.play(); h.actions.Idle_Neutral.play(); }
+  else h.actions[CLIP_MODES[key]]?.reset().play();
+  return true;
+}
+
+function resetPose(h) {
   h.fig.position.set(0, 0, 0);
   h.fig.rotation.set(0, 0, 0);
-  h.head.rotation.set(0, 0, 0);
-  h.head.position.z = 0;
-  for (const p of [h.armL, h.armR, h.foreL, h.foreR, h.legL, h.legR]) p.rotation.set(0, 0, 0);
+  for (const p of Object.values(h.pose)) { p.rotation.set(0, 0, 0); p.position.set(0, 0, 0); }
 }
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const CLIP_MODES = { idle: 'Idle_Neutral' };
+const RUN_FROM = 2.2; // m/s : autour de cette vitesse, la marche se fond dans la course
+const smoothstep = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 
 /**
  * Anime un personnage pour l'image courante.
  * @param {object} h      personnage (makeHuman)
- * @param {string} mode   'dance' | 'walk' | 'sit' | 'pole' | 'dj' | 'bartender' | 'idle'
- * @param {object} o      { t, beat, lvl, style, power, seatY } — beat : position en temps de la musique
+ * @param {string} mode   'dance' | 'walk' | 'sit' | 'work' | 'pole' | 'dj' | 'bartender' | 'idle'
+ * @param {object} o      { t, beat, lvl, style, power, seatY, speed } — beat : position en temps de la musique,
+ *                        speed : vitesse de déplacement en m/s (cadence des pas, part de course)
  */
-export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power = 1, seatY = 0.5 }) {
-  reset(h);
+export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power = 1, seatY = 0.5, speed = 1 }) {
+  const dt = h.lastT === null ? 0 : clamp(t - h.lastT, 0, 0.1);
+  h.lastT = t;
+  if (mode === 'dance' && style === 'none') mode = 'idle';
+  const key = mode === 'walk' ? 'move' : mode === 'dance' ? `dance:${style}` : mode;
+  const switched = setMode(h, key);
+  h.blendT = Math.min(1, h.blendT + dt / BLEND);
+  resetPose(h);
+
+  if (key === 'move') {
+    // Marche et course jouées ensemble, au même point du cycle, mélangées selon la vitesse : pas de saut
+    // d'un clip à l'autre, et la cadence suit la vitesse (les pieds ne glissent pas).
+    // En ralentissant, l'attente se fond dedans : le personnage finit son pas au lieu de se figer en pleine foulée.
+    const { Walk, Run, Idle_Neutral: Idle } = h.actions, wd = Walk.getClip().duration, rd = Run.getClip().duration;
+    const runW = smoothstep(RUN_FROM - 0.6, RUN_FROM + 0.6, speed);
+    const still = 1 - smoothstep(0.2, 1.6, speed);
+    if (switched) { h.runW = runW; h.cycle = h.phase % 1; } // pas tous au même pas
+    h.runW += (runW - h.runW) * Math.min(1, dt * 4);
+    const rate = (1 - h.runW) * speed / (h.scale * h.tpl.walkSpeed * wd) + h.runW * speed / (h.scale * h.tpl.runSpeed * rd);
+    h.cycle = (h.cycle + dt * clamp(rate, 0.4 / wd, 1.6 / rd)) % 1;
+    Walk.time = h.cycle * wd;
+    Run.time = h.cycle * rd;
+    Idle.time = (Idle.time + dt) % Idle.getClip().duration;
+    Walk.setEffectiveWeight((1 - h.runW) * (1 - still));
+    Run.setEffectiveWeight(h.runW * (1 - still));
+    Idle.setEffectiveWeight(still);
+    h.mixer.update(0);
+    blend(h);
+    return;
+  }
+  if (CLIP_MODES[key]) {
+    h.mixer.update(dt);
+    blend(h);
+    return;
+  }
+  pose(h, mode, { t, beat, lvl, style, power, seatY });
+  applyPose(h);
+  blend(h);
+}
+
+/** Poses calculées : rotations des pivots virtuels (repère du corps, bras et jambes pendants au repos). */
+function pose(h, mode, { t, beat, lvl, style, power, seatY }) {
   const e = clamp((0.25 + lvl * 1.1) * POWER_K[power], 0, 2.2); // énergie : musique x intensité choisie
   const b = beat * Math.PI * 2; // un cycle par temps : tout le monde danse sur le rythme
   const s = Math.sin(b), s2 = Math.sin(b / 2);
-  const { fig, head, armL, armR, foreL, foreR, legL, legR } = h;
-
-  if (mode === 'walk') {
-    const w = t * 11 + h.phase;
-    legL.rotation.x = Math.sin(w) * 0.55;
-    legR.rotation.x = -Math.sin(w) * 0.55;
-    armL.rotation.x = -Math.sin(w) * 0.45;
-    armR.rotation.x = Math.sin(w) * 0.45;
-    foreL.rotation.x = foreR.rotation.x = -0.35;
-    fig.position.y = Math.abs(Math.sin(w)) * 0.05;
-    return;
-  }
+  const { fig } = h;
+  const { head, armL, armR, foreL, foreR, legL, legR, kneeL, kneeR } = h.pose;
 
   if (mode === 'work') {
-    fig.position.y = seatY - 0.8;
+    fig.position.y = seatY - h.hipY * h.scale;
     legL.rotation.x = legR.rotation.x = -1.5;
+    kneeL.rotation.x = kneeR.rotation.x = 1.45;
     legL.rotation.z = -0.06; legR.rotation.z = 0.06;
     armL.rotation.x = armR.rotation.x = -0.55;
     armL.rotation.z = 0.12; armR.rotation.z = -0.12;
@@ -128,8 +387,9 @@ export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power
   }
 
   if (mode === 'sit') {
-    fig.position.y = seatY - 0.8;
+    fig.position.y = seatY - h.hipY * h.scale;
     legL.rotation.x = legR.rotation.x = -1.45;
+    kneeL.rotation.x = kneeR.rotation.x = 1.4;
     legL.rotation.z = -0.08; legR.rotation.z = 0.08;
     head.rotation.x = s * 0.12 * e;
     armL.rotation.x = -0.5;
@@ -147,6 +407,7 @@ export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power
     armR.rotation.z = 1.1 + s * 0.25 * e;
     foreR.rotation.z = 0.4;
     legL.rotation.x = -0.95;
+    kneeL.rotation.x = 0.9;
     foreL.rotation.z = -0.2;
     legR.rotation.x = 0.25 + s2 * 0.15;
     head.rotation.z = 0.2;
@@ -156,6 +417,7 @@ export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power
   if (mode === 'dj') {
     head.rotation.x = 0.1 + Math.max(0, s) * 0.3 * Math.min(1.2, e);
     fig.position.y = Math.abs(s2) * 0.04 * e;
+    kneeL.rotation.x = kneeR.rotation.x = Math.abs(s2) * 0.15 * e;
     armL.rotation.x = -1.05;
     foreL.rotation.x = -0.55 + Math.sin(b * 2) * 0.18; // scratch
     if (Math.sin(t * 0.45 + h.phase) > 0.55) { // main en l'air pour chauffer la foule
@@ -177,17 +439,12 @@ export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power
     return;
   }
 
-  if (mode === 'idle' || style === 'none') {
-    fig.rotation.z = Math.sin(t * 1.3 + h.phase) * 0.03;
-    head.rotation.y = Math.sin(t * 0.4 + h.phase) * 0.3;
-    return;
-  }
-
   switch (style) {
     case 'bounce': {
       const k = 0.5 - 0.5 * Math.cos(b); // une flexion par temps
-      fig.position.y = -0.07 * e * k;
-      legL.rotation.x = legR.rotation.x = -0.22 * e * k;
+      legL.rotation.x = legR.rotation.x = -0.3 * e * k;
+      kneeL.rotation.x = kneeR.rotation.x = 0.6 * e * k; // les genoux plient, le bassin descend
+      fig.position.y = -0.08 * e * k;
       legL.rotation.z = -0.04; legR.rotation.z = 0.04;
       armL.rotation.z = -(0.25 + 0.45 * e * Math.abs(s2));
       armR.rotation.z = 0.25 + 0.45 * e * Math.abs(s2);
@@ -203,6 +460,8 @@ export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power
       foreL.rotation.x = foreR.rotation.x = -1.0;
       legL.rotation.z = -0.05 - s2 * 0.05 * e;
       legR.rotation.z = 0.05 - s2 * 0.05 * e;
+      kneeL.rotation.x = Math.max(0, s2) * 0.25 * e;
+      kneeR.rotation.x = Math.max(0, -s2) * 0.25 * e;
       head.rotation.z = -s2 * 0.12 * e;
       break;
     case 'handsup':
@@ -212,6 +471,7 @@ export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power
       foreR.rotation.z = 0.3 * s * e;
       fig.position.y = Math.max(0, s) * 0.2 * e;
       legL.rotation.x = legR.rotation.x = -Math.max(0, s) * 0.25 * e;
+      kneeL.rotation.x = kneeR.rotation.x = Math.max(0, s) * 0.5 * e;
       head.rotation.x = -0.25;
       break;
     case 'robot': {
@@ -235,6 +495,8 @@ export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power
       head.rotation.x = 0.2 * Math.max(0, s);
       legL.rotation.x = -Math.max(0, s2) * 0.6 * e;
       legR.rotation.x = -Math.max(0, -s2) * 0.6 * e;
+      kneeL.rotation.x = Math.max(0, s2) * 0.9 * e;
+      kneeR.rotation.x = Math.max(0, -s2) * 0.9 * e;
       fig.position.y = Math.abs(s) * 0.05 * e;
       break;
     case 'disco': {
@@ -248,6 +510,7 @@ export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power
       fig.rotation.y = up ? 0.25 : -0.15;
       legR.rotation.x = -Math.max(0, s) * 0.35 * e;
       legR.rotation.z = 0.15 * e * Math.max(0, s);
+      kneeR.rotation.x = Math.max(0, s) * 0.5 * e;
       head.rotation.z = up ? -0.2 : 0.1;
       break;
     }

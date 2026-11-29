@@ -14,9 +14,13 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary',
 };
-const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg']);
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.glb']);
 const MIN_COMPRESS = 1024;
+// Brotli au maximum (qualité 11) prend des secondes sur un gros fichier (les modèles 3D) et bloquerait le relais
+// audio : au-delà de BIG, qualité 5 (dix fois plus rapide, à peine plus gros).
+const BIG = 512 * 1024;
 const VENDOR_CACHE = 'public, max-age=86400'; // bibliothèques tierces : ne changent qu'avec une mise à jour
 const APP_CACHE = 'no-cache';                 // code de l'appli : revalidé à chaque chargement (réponse 304 si inchangé)
 
@@ -53,7 +57,10 @@ export function createStatic(publicDir) {
   function encoded(entry, ext, acceptEncoding) {
     if (!COMPRESSIBLE.has(ext) || entry.body.length < MIN_COMPRESS) return [entry.body, null];
     if (/\bbr\b/.test(acceptEncoding)) {
-      entry.br ??= zlib.brotliCompressSync(entry.body, { params: { [zlib.constants.BROTLI_PARAM_SIZE_HINT]: entry.body.length } });
+      entry.br ??= zlib.brotliCompressSync(entry.body, { params: {
+        [zlib.constants.BROTLI_PARAM_SIZE_HINT]: entry.body.length,
+        ...(entry.body.length > BIG && { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 }),
+      } });
       return [entry.br, 'br'];
     }
     if (/\bgzip\b/.test(acceptEncoding)) {

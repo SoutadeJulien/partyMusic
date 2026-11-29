@@ -136,8 +136,9 @@ public/
   club.js              décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
   office.js            open space Gear Productions : salles vitrées, postes double écran, accueil, tableau
   lightshow.js         jeu de lumières : piste, projecteurs, lasers, boule à facettes
+  shadows.js           ombres douces au sol
   avatars.js           avatars des participants (anneau, étiquette, animation)
-  humans.js            personnages et animations (marche, danses, assis, DJ, barman, pole)
+  humans.js            personnages (assemblés tête/buste/jambes/pieds) et animations : clips marche/course/attente, poses calculées (danses, assis, DJ, barman, pole)
   panels.js            panneaux repliables des coins (fermés par défaut, état mémorisé)
   hud.js               contenu des panneaux « lumières » et « ma danse »
   people.js            panneau « présents »
@@ -152,7 +153,8 @@ public/
   pcm-worklet.js       capture du son brut pour l'encodeur
   beat.js              détection du tempo pour caler les danses
   style.css            styles (thème clair/sombre automatique)
-  vendor/three/        Three.js 0.170.0 (MIT), servi tel quel
+  models/characters.glb personnages Quaternius (CC0), générés par scripts/build-models.js : npm run models
+  vendor/three/        Three.js 0.170.0 (MIT), servi tel quel (+ GLTFLoader, SkeletonUtils)
 test/                  tests (node:test) : syntaxe, modules purs, serveur complet
 .github/workflows/     ci.yml (tests sur chaque pull request), deploy.yml (tests puis déploiement)
 ```
@@ -170,8 +172,9 @@ Conventions :
 - **Une seule source de vérité** : toute règle connue des deux côtés (liste des danses, couleurs du tableau, portée des voix…) va dans `public/shared.js`, importé par le serveur et le navigateur. Le serveur valide tout ce qu'il reçoit (`server/validate.js`).
 - **Unités** : positions échangées en « unités salle » (1 unité = 2 cm), la 3D en mètres ; conversions `toUnits` / `toMeters`.
 - **Nouvelle route** : l'ajouter dans `server/routes.js` (et sa ligne dans l'en-tête du fichier), son appel dans `public/api.js`, un test dans `test/server.test.js`.
-- **Nouveau fichier du front** : rien à déclarer, tout fichier `.html`, `.js`, `.css`, `.svg`, `.png`, `.webp` de `public/` est servi (liste figée au démarrage du serveur).
+- **Nouveau fichier du front** : rien à déclarer, tout fichier `.html`, `.js`, `.css`, `.svg`, `.png`, `.webp`, `.glb` de `public/` est servi (liste figée au démarrage du serveur : relancer `npm run dev` après avoir ajouté un fichier).
 - **Icônes** : uniquement Lucide, via `<span data-icon="nom"></span>` (ou `setIcon`). Pour une nouvelle icône, l'ajouter à la liste de `scripts/build-icons.js`, puis `npm run icons` et commiter `public/icons.js` (un test vérifie qu'aucune icône utilisée ne manque).
+- **Personnages** : packs « Ultimate Modular Men » et « Ultimate Modular Women » de [Quaternius](https://quaternius.com) (CC0), à déposer dans `assets/ultimate_modular_men/` et `assets/ultimate_modular_women/` (dossier non versionné). Après un changement de `scripts/build-models.js` : `npm run models`, puis commiter `public/models/characters.glb`. Les tenues tirées au hasard sont dans `OUTFITS` (`public/humans.js`) ; un joueur a toujours le même personnage, tiré de son prénom.
 - Commentaires et textes en français. Fins de ligne LF, indentation 2 espaces (`.editorconfig`).
 
 ### Ne pas casser le déploiement

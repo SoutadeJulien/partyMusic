@@ -1,14 +1,12 @@
-// Avatars des participants : personnage, anneau de couleur au sol, ombre et étiquette du prénom.
+// Avatars des participants : personnage (avec son ombre), anneau de couleur au sol et étiquette du prénom.
 import * as THREE from './vendor/three/three.module.min.js';
-import { makeHuman, animate } from './humans.js';
+import { makeHuman, animate, disposeHuman, seeded } from './humans.js';
 import { musicVolumeAt, toMeters, SPEAKER } from './shared.js';
 
 export const AVATAR_COLORS = { me: 0xff7a45, peer: 0x7aa5e8, dj: 0x4fc183, speaking: 0x5cff9d };
 
 // Géométries et matériaux partagés par tous les avatars.
 const ringGeo = new THREE.RingGeometry(0.38, 0.46, 40).rotateX(-Math.PI / 2);
-const blobGeo = new THREE.CircleGeometry(0.45, 24).rotateX(-Math.PI / 2);
-const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false });
 const djColor = new THREE.Color(AVATAR_COLORS.dj);
 
 function makeLabel(text) {
@@ -34,22 +32,34 @@ function makeLabel(text) {
   return sprite;
 }
 
-export function createAvatar(scene, name, color) {
+/**
+ * @param {string} name   prénom affiché
+ * @param {string} [look] texte dont est tiré le personnage (le prénom par défaut : même allure chez tout le monde)
+ */
+export function createAvatar(scene, name, color, look = name) {
   const group = new THREE.Group();
-  const h = makeHuman({ top: `#${new THREE.Color(color).getHexString()}`, bottom: '#22223b', sleeves: true, scale: 1.05 });
+  const h = makeHuman({ rnd: seeded(look) });
   const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
-  ring.position.y = 0.012;
-  const blob = new THREE.Mesh(blobGeo, blobMat);
-  blob.position.y = 0.008;
+  ring.position.y = 0.025; // au-dessus des tapis et des ombres
   const label = makeLabel(name);
   label.position.y = 2.2;
-  group.add(blob, ring, h.root, label);
+  group.add(ring, h.root, label);
   scene.add(group);
-  return { group, h, label, ring, base: new THREE.Color(color), color: new THREE.Color(color), heading: Math.PI, wantHeading: undefined };
+  return { group, h, look, label, ring, base: new THREE.Color(color), color: new THREE.Color(color), heading: Math.PI, wantHeading: undefined, speed: 0 };
+}
+
+/** Change l'allure d'un avatar (son personnage est retiré du prénom `look`). */
+export function setLook(av, look) {
+  if (av.look === look) return;
+  disposeHuman(av.h);
+  av.h = makeHuman({ rnd: seeded(look) });
+  av.look = look;
+  av.group.add(av.h.root);
 }
 
 export function disposeAvatar(scene, av) {
-  scene.remove(av.group); // géométries et matériaux des personnages sont partagés
+  scene.remove(av.group);
+  disposeHuman(av.h);
   av.label.material.map.dispose();
   av.label.material.dispose();
   av.ring.material.dispose();
@@ -80,6 +90,9 @@ export function updateAvatar(av, { x, y, moving, dance, seat, lvl, t, dt, beat }
     animate(av.h, 'work', { t, beat, lvl, seatY: 0.52 });
     return;
   }
+  // vitesse mesurée sur le déplacement (lissée) : règle la cadence des pas, et la course
+  const step = Math.hypot(toMeters(x) - av.group.position.x, toMeters(y) - av.group.position.z);
+  if (dt > 0) av.speed += (Math.min(step / dt, 8) - av.speed) * Math.min(1, dt * (moving ? 6 : 14)); // freine vite à l'arrêt
   av.group.position.set(toMeters(x), 0, toMeters(y));
   if (av.wantHeading !== undefined && moving) {
     const diff = av.wantHeading - av.heading;
@@ -87,6 +100,8 @@ export function updateAvatar(av, { x, y, moving, dance, seat, lvl, t, dt, beat }
   }
   av.h.root.rotation.y = av.heading;
   const heard = lvl * musicVolumeAt(Math.hypot(x - SPEAKER.x, y - SPEAKER.y)); // musique perçue à cet endroit
-  const mode = moving ? 'walk' : heard > 0.03 ? 'dance' : 'idle';
-  animate(av.h, mode, { t, beat, lvl: heard, style: dance?.style, power: dance?.power ?? 1 });
+  // un arrêt de quelques images (collision, à-coup du réseau) ne fait pas repasser à l'arrêt
+  av.still = moving ? 0 : (av.still ?? 1) + dt;
+  const mode = av.still < 0.12 ? 'walk' : heard > 0.03 ? 'dance' : 'idle';
+  animate(av.h, mode, { t, beat, lvl: heard, style: dance?.style, power: dance?.power ?? 1, speed: av.speed });
 }
