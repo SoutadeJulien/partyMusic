@@ -3,6 +3,7 @@
 //   PARTY_CODE  code d'accès (sinon un code aléatoire, nouveau à chaque lancement)
 //   IP          fourni par l'hébergeur (AlwaysData) : active le mode hébergé et l'adresse d'écoute
 //   HOSTED=1    force le mode hébergé (HTTP derrière un proxy HTTPS)
+//   DATA_DIR    dossier des données gardées (base SQLite) ; data/ par défaut, ':memory:' pour ne rien garder
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,7 @@ import { normalizeCode } from './validate.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_DIR = path.join(ROOT, 'public');
 export const CERT_DIR = path.join(ROOT, 'certs');
+export const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 
 export const PORT = Number(process.env.PORT) || 8443;
 export const HOSTED = !!process.env.IP || process.env.HOSTED === '1';

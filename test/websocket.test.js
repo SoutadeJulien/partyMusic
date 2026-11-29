@@ -45,5 +45,21 @@ test('encode les trames serveur (non masquées)', () => {
   assert.deepEqual([...encodeFrame(0x2, Buffer.from([9, 8]))], [0x82, 2, 9, 8]);
   const mid = encodeFrame(0x2, Buffer.alloc(200));
   assert.deepEqual([...mid.subarray(0, 4)], [0x82, 126, 0, 200]);
-  assert.throws(() => encodeFrame(0x2, Buffer.alloc(70000)));
+  const big = encodeFrame(0x2, Buffer.alloc(70000)); // image du partage d'écran : longueur sur 64 bits
+  assert.deepEqual([...big.subarray(0, 10)], [0x82, 127, 0, 0, 0, 0, 0, 1, 0x11, 0x70]);
+  assert.equal(big.length, 10 + 70000);
+});
+
+test('accepte les grandes trames seulement si on le demande (partage d’écran)', () => {
+  const len = 70000, mask = [1, 2, 3, 4];
+  const head = Buffer.alloc(10);
+  head[0] = 0x82; head[1] = 0x80 | 127;
+  head.writeUInt32BE(len, 6);
+  const frame = Buffer.concat([head, Buffer.from(mask), Buffer.alloc(len, 0)]);
+  assert.ok(decodeFrame(frame).error); // audio : refusée
+  const f = decodeFrame(frame, 1024 * 1024);
+  assert.equal(f.data.length, len);
+  assert.equal(f.data[4], 1); // démasquée (0 ^ 1)
+  assert.ok(decodeFrame(frame, 60000).error); // plus grande que la limite donnée
+  assert.equal(decodeFrame(frame.subarray(0, 8), 1024 * 1024), null); // en-tête incomplet
 });

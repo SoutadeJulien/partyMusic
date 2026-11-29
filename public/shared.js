@@ -19,12 +19,33 @@ export const toMeters = (u) => (u - WORLD / 2) * METERS_PER_UNIT;
 
 export const MAX_LISTENERS = 50;
 export const NAME_MAX = 24;
-export const SEAT_COUNT = 50; // 10 salles x 5 postes (office.js)
+
+// ---------- box de l'open space ----------
+// 6 box vitrés (3 de part et d'autre du couloir central), en mètres dans le repère 3D.
+// Chacun a 9 postes double écran et une table de réunion de 11 places face à une télé (office.js).
+export const BOX_X = [18.6, 27.4, 36.2, 45]; // cloisons entre box, d'ouest en est
+export const BOX_CORRIDOR = 1.6;             // couloir central : z de -1.6 à 1.6
+export const BOX_BACK = 9.95;                // mur du fond
+export const BOX_NAMES = ['Atlas', 'Boréal', 'Cobalt', 'Delta', 'Écho', 'Fjord'];
+export const BOX_NAME_MAX = 24;
+export const BOX_DESKS = 9;
+export const BOX_TABLE_SEATS = 11;
+/** side -1 : au nord du couloir, 1 : au sud. Limites intérieures en unités salle (ux0..ux1, uy0..uy1). */
+export const BOXES = [-1, 1].flatMap((side) => BOX_X.slice(0, -1).map((x0, i) => {
+  const x1 = BOX_X[i + 1], z0 = side * BOX_CORRIDOR, z1 = side * BOX_BACK;
+  return { side, x0, x1, ux0: toUnits(x0), ux1: toUnits(x1), uy0: toUnits(Math.min(z0, z1)), uy1: toUnits(Math.max(z0, z1)) };
+}));
+/** Numéro du box où se trouve (x, y) en unités salle, ou -1 hors des box. */
+export const boxAt = (x, y) => BOXES.findIndex((b) => x > b.ux0 && x < b.ux1 && y > b.uy0 && y < b.uy1);
+/** Deux personnes dans le même box ? */
+export const sameBox = (a, b) => { const k = boxAt(a.x, a.y); return k >= 0 && k === boxAt(b.x, b.y); };
+
+export const SEAT_COUNT = BOXES.length * (BOX_DESKS + BOX_TABLE_SEATS); // office.js
 
 // ---------- son ----------
 
 export const SAMPLE_RATE = 48000;
-/** Type des paquets audio sur le WebSocket : [type][...]. */
+/** Type des paquets audio sur le WebSocket /api/audio : [type][...]. */
 export const AUDIO = { MUSIC: 1, VOICE: 2 };
 
 // Courbe commune : plein volume jusqu'à `full`, silence à partir de `silent`, décroissance quadratique entre les deux.
@@ -47,6 +68,19 @@ export const VOICE_SILENT = 600;
 export const voiceVolumeAt = (d) => falloff(d, VOICE_FULL, VOICE_SILENT);
 /** Au-delà, le serveur ne relaie pas une voix (marge : ses positions ont jusqu'à 100 ms de retard). */
 export const VOICE_RELAY_RANGE = VOICE_SILENT + 20;
+/** Dans un même box, tout le monde s'entend à plein volume ; ailleurs, selon la distance. */
+export const voiceVolumeBetween = (a, b) => (sameBox(a, b) ? 1 : voiceVolumeAt(Math.hypot(a.x - b.x, a.y - b.y)));
+/** Le serveur relaie-t-il la voix de a vers b ? */
+export const voiceReaches = (a, b) => sameBox(a, b) || Math.hypot(a.x - b.x, a.y - b.y) <= VOICE_RELAY_RANGE;
+
+// ---------- partage d'écran (box seulement) ----------
+// WebSocket /api/screen, à part de l'audio pour qu'une grosse image ne retarde pas les voix.
+// Client -> serveur : [type][données] ; serveur -> clients : [type][id émetteur sur 8 octets][données].
+// Image (VP8) : [drapeaux (1 = image clé)][numéro d'ordre sur 4 octets][VP8]. Son : Opus stéréo.
+export const SCREEN = { VIDEO: 1, AUDIO: 2 };
+export const SCREEN_MAX_PER_BOX = 4;   // mosaïque 2 x 2 sur la télé
+export const SCREEN_PACKET_MAX = 1024 * 1024;
+export const SCREEN_VIDEO = { codec: 'vp8', maxWidth: 1920, maxHeight: 1080, fps: 12, bitrate: 2_000_000, keyEvery: 2000 };
 
 // ---------- danses ----------
 

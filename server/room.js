@@ -1,11 +1,13 @@
-// État partagé de la salle : participants, DJ, titre en cours, lumières, tableau blanc, postes.
+// État partagé de la salle : participants, DJ, titre en cours, lumières, tableau blanc, postes,
+// noms des box et partages d'écran.
 // Les entrées sont déjà validées (validate.js) : ce module ne fait que les transitions d'état et la diffusion.
 import crypto from 'node:crypto';
 import { emit, ssePing } from './http.js';
 import { createRateLimiter } from './rate-limit.js';
 import { OFFLINE_GRACE } from './config.js';
 import {
-  AUDIO, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, VOICE_RELAY_RANGE, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
+  AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
+  BOX_NAMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, boxAt, voiceReaches,
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
@@ -21,13 +23,16 @@ const coordsOf = (item) => item.p?.length ?? 2;
  * @property {number} y
  * @property {{style: string, power: number}} dance
  * @property {number|null} seat
+ * @property {number|null} screen  box où l'on partage son écran (null : pas de partage)
  * @property {import('node:http').ServerResponse|null} sse  flux d'événements ouvert (null = hors ligne)
  * @property {{send: Function, ping: Function, close: Function}|null} ws  WebSocket audio
+ * @property {{send: Function, ping: Function, close: Function}|null} screenWs  WebSocket du partage d'écran
  * @property {number} offlineSince  0 si en ligne
  * @property {Record<string, Function>} limits  anti-spam par type d'action
  */
 
-export function createRoom() {
+/** @param {{store: ReturnType<import('./store.js').createStore>}} o */
+export function createRoom({ store }) {
   /** @type {Map<string, Listener>} */
   const listeners = new Map();
   const byToken = new Map();
@@ -36,6 +41,8 @@ export function createRoom() {
   let lights = { ...DEFAULT_LIGHTS };
   let board = [];
   let boardCoords = 0;
+  const saved = store.boxNames(); // noms gardés en base (store.js)
+  const boxNames = BOX_NAMES.map((name, b) => saved.get(b)?.name ?? name);
   let peersDirty = false;
 
   const online = () => [...listeners.values()].filter((l) => l.sse);
@@ -61,6 +68,7 @@ export function createRoom() {
     byToken.delete(l.token);
     l.sse?.end();
     l.ws?.close();
+    l.screenWs?.close();
     if (dj === l.id) setDj(null);
     peersDirty = true;
   }
@@ -81,13 +89,17 @@ export function createRoom() {
         y: SPAWN.y,
         dance: { ...DEFAULT_DANCE },
         seat: null,
+        screen: null,
         sse: null,
         ws: null,
+        screenWs: null,
         offlineSince: Date.now(),
         limits: {
           lights: createRateLimiter(3, 3),
           board: createRateLimiter(25, 50),
           audio: createRateLimiter(150, 300),
+          screen: createRateLimiter(120, 240), // ~12 images + 50 paquets de son par seconde
+          boxName: createRateLimiter(1, 5),
         },
       };
       listeners.set(l.id, l);
@@ -102,7 +114,7 @@ export function createRoom() {
       l.offlineSince = 0;
       emit(res, 'welcome', {
         id: l.id, name: l.name, x: l.x, y: l.y, dance: l.dance, seat: l.seat,
-        nowPlaying, lights, board, dj: djInfo(),
+        nowPlaying, lights, board, dj: djInfo(), boxNames,
       });
       peersDirty = true;
     },
@@ -110,6 +122,7 @@ export function createRoom() {
       if (l.sse !== res) return; // un flux plus récent a déjà pris le relais
       l.sse = null;
       l.offlineSince = Date.now();
+      l.screen = null;
       if (dj === l.id) setDj(null);
       peersDirty = true;
     },
@@ -127,7 +140,11 @@ export function createRoom() {
       return true;
     },
 
-    move(l, { x, y }) { l.x = x; l.y = y; peersDirty = true; },
+    move(l, { x, y }) {
+      l.x = x; l.y = y;
+      if (l.screen !== null && boxAt(x, y) !== l.screen) l.screen = null; // sorti du box : le partage s'arrête
+      peersDirty = true;
+    },
     setDance(l, dance) { l.dance = dance; peersDirty = true; },
 
     /** Un poste ne peut être occupé que par une personne connectée à la fois. false si déjà pris. */
@@ -135,6 +152,29 @@ export function createRoom() {
       if (seat !== null && online().some((o) => o.seat === seat && o.id !== l.id)) return false;
       l.seat = seat;
       peersDirty = true;
+      return true;
+    },
+
+    /**
+     * Partager son écran dans le box où l'on est, ou arrêter.
+     * 'box' : pas dans un box ; 'full' : déjà SCREEN_MAX_PER_BOX partages dans ce box.
+     */
+    setScreen(l, on) {
+      if (!on) { l.screen = null; peersDirty = true; return true; }
+      const box = boxAt(l.x, l.y);
+      if (box < 0) return 'box';
+      if (l.screen !== box && online().filter((o) => o.screen === box).length >= SCREEN_MAX_PER_BOX) return 'full';
+      l.screen = box;
+      peersDirty = true;
+      return true;
+    },
+
+    /** Renomme un box (seulement depuis l'intérieur). Nom vide : nom d'origine. false si refusé. */
+    renameBox(l, { box, name }) {
+      if (boxAt(l.x, l.y) !== box || !l.limits.boxName()) return false;
+      boxNames[box] = name || BOX_NAMES[box];
+      store.setBoxName(box, name && name !== BOX_NAMES[box] ? name : null, l.name);
+      broadcast('boxname', { box, name: boxNames[box], by: l.name, byId: l.id });
       return true;
     },
 
@@ -179,8 +219,28 @@ export function createRoom() {
       const out = Buffer.concat([Buffer.from([kind]), Buffer.from(from.id, 'hex'), data.subarray(1)]);
       for (const l of listeners.values()) {
         if (!l.ws || l.id === from.id) continue;
-        if (kind === AUDIO.VOICE && Math.hypot(l.x - from.x, l.y - from.y) > VOICE_RELAY_RANGE) continue;
+        if (kind === AUDIO.VOICE && !voiceReaches(from, l)) continue;
         l.ws.send(out);
+      }
+    },
+
+    attachScreen(l, conn) {
+      l.screenWs?.close();
+      l.screenWs = conn;
+    },
+    detachScreen(l, conn) { if (l.screenWs === conn) l.screenWs = null; },
+
+    /**
+     * Paquet du partage d'écran (image ou son), relayé aux seules personnes du box de l'émetteur.
+     * client -> serveur [type][données] ; serveur -> clients [type][id émetteur][données].
+     */
+    relayScreen(from, data) {
+      if (data.length < 2 || data.length > SCREEN_PACKET_MAX) return;
+      const kind = data[0];
+      if ((kind !== SCREEN.VIDEO && kind !== SCREEN.AUDIO) || from.screen === null || !from.limits.screen()) return;
+      const out = Buffer.concat([Buffer.from([kind]), Buffer.from(from.id, 'hex'), data.subarray(1)]);
+      for (const l of listeners.values()) {
+        if (l.screenWs && l.id !== from.id && boxAt(l.x, l.y) === from.screen) l.screenWs.send(out);
       }
     },
 
@@ -188,7 +248,7 @@ export function createRoom() {
     flushPeers() {
       if (!peersDirty) return;
       peersDirty = false;
-      broadcast('peers', online().map(({ id, name, x, y, dance, seat }) => ({ id, name, x, y, dance, seat, dj: id === dj })));
+      broadcast('peers', online().map(({ id, name, x, y, dance, seat, screen }) => ({ id, name, x, y, dance, seat, screen, dj: id === dj })));
     },
 
     /** Ménage périodique : sessions hors ligne trop longtemps, et pings pour garder les connexions à travers les proxys. */
@@ -197,6 +257,7 @@ export function createRoom() {
         if (!l.sse && now - l.offlineSince > OFFLINE_GRACE) { remove(l); continue; }
         ssePing(l.sse);
         l.ws?.ping();
+        l.screenWs?.ping();
       }
     },
   };

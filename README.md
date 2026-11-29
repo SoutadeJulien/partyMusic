@@ -12,12 +12,16 @@ Dans le club :
 - **ta propre danse** : 8 styles (Rebond, Balancement, Bras en l'air, Robot, Poulet, Disco, Hélico…) et 3 intensités, visibles par les autres. Toutes les danses suivent le **tempo de la musique**, détecté en direct.
 
 À côté du club, derrière une cloison vitrée avec une porte, l'**open space Gear Productions** (35 × 20 m, vide) :
-- un hall d'accueil, puis **10 petites salles vitrées** (Atlas, Boréal, Cobalt…) de part et d'autre d'un couloir, pour 4 à 5 personnes chacune ;
-- dans chaque salle, **5 postes à deux écrans** où l'on peut **s'installer** (touche E) : les autres te voient assis au clavier, et un poste occupé est réservé ;
-- un **tableau blanc partagé** : feutre, texte et gomme, visible de tous en direct, y compris en 3D ;
-- la musique y est presque inaudible : c'est l'endroit pour discuter.
+- un hall d'accueil, puis **6 box vitrés** (Atlas, Boréal, Cobalt…) de part et d'autre d'un couloir, comme des salons Discord :
+  - **9 postes à deux écrans** et une **table de réunion de 11 places** face à une télé murale ; on peut **s'asseoir** à chaque place (touche E) : les autres te voient assis, et une place occupée est réservée ;
+  - **tout le monde s'entend à plein volume** dans un box, où qu'il soit (pas de son de proximité) ; dans le couloir, juste derrière la vitre, on entend encore un peu, selon la distance ;
+  - **partage d'écran** sur la télé, son de l'onglet compris : jusqu'à 4 personnes à la fois (mosaïque), visibles seulement dans le box ; un clic sur la télé les montre en grand, un onglet par partage ;
+  - n'importe qui dans le box peut le **renommer** (plaques de la porte, télé, liste des présents) ; le nom est gardé d'un redémarrage à l'autre (nom vide : nom d'origine) ;
+  - la **musique du club** y est coupée par défaut, avec son propre volume (panneau du box) ;
+- un **tableau blanc partagé** dans le hall : feutre, texte et gomme, visible de tous en direct, y compris en 3D ;
+- ailleurs, la musique est presque inaudible : c'est l'endroit pour discuter.
 
-**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux. L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
+**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux (sauf dans un même box : plein volume). L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
 
 **Déplacement au clic** : le personnage calcule le meilleur chemin (contourne les murs et les meubles, passe par les portes) et s'arrête de lui-même si un obstacle l'empêche d'avancer. Quand la musique s'arrête, plus personne ne danse et les platines s'arrêtent.
 
@@ -27,13 +31,14 @@ Dans le club :
 
 La musique et les voix sont compressées en **Opus** dans le navigateur, envoyées au serveur par **WebSocket**, puis relayées :
 - la musique du DJ vers tout le monde ;
-- la voix de chacun vers les personnes assez proches pour l'entendre (au-delà de 12 m, elle n'est pas envoyée).
+- la voix de chacun vers les personnes assez proches pour l'entendre (au-delà de 12 m, elle n'est pas envoyée), et vers tout son box ;
+- les partages d'écran (image **VP8**, son Opus) par un second WebSocket, vers les seules personnes du box.
 
 Ça fonctionne donc **de partout** (bureau, télétravail, 4G), sans connexion directe entre navigateurs. Il faut un navigateur récent : **Chrome, Edge ou Firefox**. Latence : environ 0,4 s pour la musique, 0,15 s pour les voix.
 
 ## Lancer en local (sur ton PC)
 
-Prérequis : Node.js 20+ et `openssl` (fourni avec Git pour Windows) pour générer le certificat au premier lancement.
+Prérequis : Node.js 22.13+ (pour la base SQLite intégrée, `node:sqlite`) et `openssl` (fourni avec Git pour Windows) pour générer le certificat au premier lancement.
 
 ```powershell
 node server.js
@@ -44,6 +49,8 @@ La console affiche les adresses (`https://localhost:8443/` et `https://<ton-ip>:
 ```powershell
 $env:PORT = "9443"; $env:PARTY_CODE = "MONCODE1"; node server.js
 ```
+
+Les données gardées d'un lancement à l'autre (noms des box, et plus tard fichiers et liens déposés) sont dans `data/` (base SQLite `partymusic.db`), ou dans le dossier donné par `DATA_DIR`. Ce dossier n'est jamais versionné ni écrasé par le déploiement. Pour une sauvegarde, copier tout `data/` serveur arrêté. Avec un Node sans `node:sqlite`, le serveur démarre quand même, mais ne garde rien (avertissement dans les journaux).
 
 Au premier lancement, Windows demande d'autoriser Node.js sur le pare-feu : coche **réseau privé** uniquement. Les navigateurs affichent un avertissement de certificat (il est auto-signé) : *Paramètres avancés → Continuer*, ou importe `certs/cert.pem` dans les certificats de confiance de Windows.
 
@@ -84,7 +91,8 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 5. Changer les lumières (pour tout le monde) : panneau **Lumières** en bas à droite ou **touche L**.
 6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
 7. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
-8. S'installer à un poste : près d'une chaise dans une salle, **touche E**. Touche E ou flèches pour se lever.
+8. S'asseoir à un poste ou à la table d'un box : près d'une chaise, **touche E**. Touche E ou flèches pour se lever.
+9. Dans un box, panneau **Box** en haut à gauche (**touche B**) : renommer le box, **Partager mon écran** (choisir un onglet et cocher *Partager l'audio de l'onglet* pour le son), **En grand** (ou clic sur la télé), volumes des écrans et de la musique du club. Le partage s'arrête si l'on sort du box. Chrome ou Edge conseillés pour partager : sous Firefox, l'image se fige quand l'onglet partyMusic passe en arrière-plan.
 
 ## Sécurité
 
@@ -94,11 +102,12 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 | Session | Cookie aléatoire 256 bits, `HttpOnly`, `Secure`, `SameSite=Strict`, expire en 12 h. |
 | Fichiers servis | Liste blanche figée au démarrage : les fichiers de `public/` de types connus (`.html`, `.js`, `.css`, images). Aucune navigation possible dans le disque. |
 | Transport | HTTPS (certificat auto-signé en local, Let's Encrypt via AlwaysData en ligne). L'audio passe par le WebSocket du même site, chiffré lui aussi. |
-| Relais audio | WebSocket réservé aux participants connectés et à la page elle-même (vérification de l'origine) ; seul le DJ du moment peut envoyer de la musique ; paquets limités en taille et en nombre ; voix envoyées seulement aux personnes proches. |
+| Relais audio | WebSocket réservé aux participants connectés et à la page elle-même (vérification de l'origine) ; seul le DJ du moment peut envoyer de la musique ; paquets limités en taille et en nombre ; voix envoyées seulement aux personnes proches (ou du même box). |
+| Partage d'écran | WebSocket à part (`/api/screen`) aux mêmes règles ; accepté seulement de quelqu'un qui a déclaré partager depuis un box (4 au plus par box), relayé aux seules personnes de ce box ; arrêté s'il en sort ; paquets limités à 1 Mo et en nombre. |
 | Anti-spam | Débit limité par participant (seau à jetons) pour les lumières, le tableau et l'audio. |
 | Navigateur | CSP stricte (aucun script externe ni inline), anti-iframe, anti-CSRF (vérification de l'`Origin`). |
-| Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement). |
-| Micro | Coupé par défaut, demandé seulement au clic sur « Micro ». La page n'a accès à aucun autre périphérique (caméra, position…). |
+| Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement), nom de box (depuis l'intérieur seulement). |
+| Micro, écran | Micro coupé par défaut, demandé seulement au clic sur « Micro » ; écran demandé seulement au clic sur « Partager mon écran » (le navigateur fait choisir quoi partager). La page n'a accès à aucun autre périphérique (caméra, position…). |
 
 Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le serveur pourrait l'écouter). Diffuser Spotify à travers un serveur sort de l'usage personnel prévu par Spotify : garde l'accès réservé à l'équipe avec le code.
 
@@ -118,7 +127,7 @@ server/
   app.js               assemble le serveur (fichiers, salle, routes, tâches périodiques)
   config.js            réglages lus dans l'environnement (PORT, PARTY_CODE, IP, HOSTED)
   routes.js            routes HTTP et WebSocket — le protocole complet est décrit en tête du fichier
-  room.js              état partagé de la salle : participants, DJ, lumières, tableau, relais audio
+  room.js              état partagé de la salle : participants, DJ, lumières, tableau, noms des box, relais audio et écrans
   validate.js          validation de tout ce qui arrive des navigateurs
   auth.js              code d'accès, blocage après échecs, cookie de session
   static.js            fichiers de public/ : liste blanche, cache mémoire, compression, ETag
@@ -126,6 +135,7 @@ server/
   http.js              en-têtes de sécurité, réponses, JSON, cookies, SSE
   rate-limit.js        anti-spam (seau à jetons)
   cert.js              certificat auto-signé du mode local
+  store.js             données gardées (SQLite node:sqlite dans data/) : noms des box
 public/
   shared.js            règles communes au serveur et au navigateur (tailles, danses, lumières, tableau, son)
   index.html           la page (la même pour tout le monde)
@@ -134,7 +144,9 @@ public/
   common.js            utilitaires du navigateur (DOM, raccourcis clavier)
   room.js              salle 3D : rendu, déplacements, collisions, caméra, postes, tableau
   club.js              décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
-  office.js            open space Gear Productions : salles vitrées, postes double écran, accueil, tableau
+  office.js            open space Gear Productions : box vitrés (postes, table de réunion, télé), accueil, tableau
+  boxes.js             panneau du box : renommer, partager son écran, volumes
+  screen.js            partage d'écran : capture, VP8 (WebCodecs), télé en mosaïque, vue en grand
   lightshow.js         jeu de lumières : piste, projecteurs et faisceaux, lasers, boule à facettes et ses reflets, fumée
   shadows.js           ombres douces au sol (personnages, meubles)
   particles.js         particules du club (three.quarks) : canons à CO2 et confettis sur les montées, cierge magique
@@ -148,8 +160,8 @@ public/
   obstacles.js         obstacles du décor et collisions
   pathfind.js          calcul du meilleur chemin (A*) pour le déplacement au clic
   dj.js                diffusion : capture d'onglet / son du PC / fichiers, prise de main
-  voice.js             chat vocal de proximité
-  stream.js            liaison WebSocket audio avec le serveur
+  voice.js             chat vocal de proximité (plein volume dans un même box)
+  stream.js            liaisons WebSocket avec le serveur (audio, partage d'écran)
   opus.js              compression / décompression Opus (WebCodecs)
   pcm-worklet.js       capture du son brut pour l'encodeur
   beat.js              détection du tempo pour caler les danses
@@ -188,13 +200,13 @@ Conventions :
 
 1. **Point d'entrée** : AlwaysData lance `node server.js` à la racine. Ne pas le renommer ni le déplacer sans changer la commande du site.
 2. **Dépendances** : installées sur le serveur par `npm ci --omit=dev`. Tout paquet importé par le serveur doit être dans `dependencies` et `package-lock.json` doit être à jour (sinon `npm ci` échoue). Aucun `node_modules/` dans le dépôt.
-3. **Version de Node** : la prod utilise celle du site AlwaysData, et `npm ci` celle du SSH (*Environnement*) : les deux doivent être identiques. Ne pas utiliser d'API plus récente que cette version ; garder `engines` cohérent.
+3. **Version de Node** : la prod utilise celle du site AlwaysData, et `npm ci` celle du SSH (*Environnement*) : les deux doivent être identiques, **22.13 ou plus** (`node:sqlite`, intégré à Node : rien à compiler). Le journal du déploiement affiche la version utilisée. Ne pas utiliser d'API plus récente que cette version ; garder `engines` cohérent.
 4. **Mode hébergé** : avec la variable `IP`, le serveur écoute en HTTP sur `IP`/`PORT`, prend la vraie IP du visiteur dans la dernière entrée de `X-Forwarded-For` et vérifie l'`Origin` contre `https://<hôte>`. Variables : `PORT`, `IP`, `PARTY_CODE` (`HOSTED=1` pour simuler).
 5. **Casse des noms de fichiers** : la prod est sous Linux. Chaque import doit avoir exactement la casse du fichier (Windows ne le signale pas).
 6. **Fichiers servis** : liste blanche construite au démarrage depuis `public/` (`server/static.js`) ; un nouveau type de fichier doit y être ajouté avec son `Content-Type`.
 7. **CSP stricte** : pas de script ni de style inline (ni `style="…"` dans le HTML), pas de CDN, `connect-src 'self'`.
-8. **Cookie et WebSocket** : le cookie de session a `Path=/api/` ; le WebSocket audio doit rester sous `/api/` (`/api/audio`).
-9. **`rsync --delete`** : tout ce qui n'est pas dans le dépôt est supprimé du dossier de prod, sauf `certs/`, `node_modules/`, `.env*`. Une sauvegarde sur disque doit aller dans un dossier exclu (et ajouté aux `--exclude` de `deploy.yml`).
+8. **Cookie et WebSocket** : le cookie de session a `Path=/api/` ; les WebSockets doivent rester sous `/api/` (`/api/audio`, `/api/screen`).
+9. **`rsync --delete`** : tout ce qui n'est pas dans le dépôt est supprimé du dossier de prod, sauf `certs/`, `data/` (base SQLite), `node_modules/`, `.env*`. Toute autre donnée sur disque doit aller dans `data/` (ou un dossier ajouté aux `--exclude` de `deploy.yml`).
 10. **Rien de sensible dans le dépôt** (il est public) : ni `certs/`, ni `.env`, ni clé.
 11. **Workflow** : travailler sur une branche avec une pull request (`ci.yml` y lance les tests) ; ne pousser sur `main` que du code testé.
 12. **Test manuel en mode hébergé simulé** :

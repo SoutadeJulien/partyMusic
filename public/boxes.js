@@ -1,0 +1,97 @@
+// Panneau du box (en haut à gauche, touche B), visible seulement dans un box de l'open space :
+// renommer le box (pour tout le monde), partager son écran sur la télé, voir les écrans en grand,
+// régler le son des écrans et celui de la musique du club dans le box.
+import { $, el, setIcon } from './common.js';
+import { api } from './api.js';
+import { createScreens, screenSupported } from './screen.js';
+
+const MUSIC_KEY = 'pm_boxMusic';
+
+/**
+ * @param {object} o
+ * @param {AudioContext} o.ctx
+ * @param {ReturnType<import('./room.js').createRoom>} o.room
+ * @param {(msg: string) => void} o.notify
+ */
+export function createBoxPanel({ ctx, room, notify }) {
+  const pod = $('#podBox'), label = $('#boxLabel'), badge = $('#boxShares');
+  const input = $('#boxNameInput'), shareBtn = $('#shareBtn'), shareLabel = $('#shareLabel'), list = $('#shareList');
+  let box = -1;
+
+  const screens = createScreens({
+    ctx,
+    tvs: room.tvs,
+    myBox: () => room.myBox(),
+    myId: () => room.me.id,
+    boxName: (b) => room.boxName(b),
+    notify,
+    onChange: render,
+  });
+
+  // ---------- réglages ----------
+  $('#shareVol').oninput = (e) => screens.setVolume(+e.target.value);
+  const music = $('#boxMusic');
+  music.value = localStorage.getItem(MUSIC_KEY) ?? '0';
+  room.setBoxMusic(+music.value);
+  music.oninput = () => { room.setBoxMusic(+music.value); localStorage.setItem(MUSIC_KEY, music.value); };
+
+  // ---------- renommer ----------
+  $('#boxRename').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    input.blur();
+    if (box < 0 || name === room.boxName(box)) return;
+    const r = await api.boxName(box, name).catch(() => null);
+    if (!r?.ok) { notify(r?.status === 403 ? 'Entre dans le box pour le renommer.' : 'Renommage refusé, réessaie dans un instant.'); input.value = room.boxName(box); }
+  };
+
+  // ---------- partage d'écran ----------
+  if (!screenSupported()) {
+    shareBtn.disabled = true;
+    shareBtn.title = 'Ce navigateur ne sait pas partager l’écran : utilise Chrome ou Edge récent.';
+  }
+  shareBtn.onclick = () => screens.toggle();
+  $('#tvBtn').onclick = () => screens.open();
+
+  function render() {
+    const sharing = screens.isSharing();
+    setIcon(shareBtn.querySelector('[data-icon]'), sharing ? 'screen-share-off' : 'screen-share');
+    shareLabel.textContent = sharing ? 'Arrêter le partage' : 'Partager mon écran';
+    shareBtn.classList.toggle('on', sharing);
+    const names = [...(sharing ? ['Toi'] : []), ...screens.sharers().map((s) => s.name)];
+    list.replaceChildren(...names.map((n) => el('li', {}, el('span', { className: 'dot' }), `${n} partage son écran`)));
+    badge.textContent = String(names.length);
+    badge.classList.toggle('hidden', !names.length);
+  }
+
+  /** Box où l'on est : le panneau n'apparaît que dedans. Appelé à chaque liste de participants. */
+  function refreshBox() {
+    const b = room.myBox();
+    if (b === box) return;
+    box = b;
+    pod.classList.toggle('hidden', box < 0);
+    if (box >= 0) {
+      label.textContent = room.boxName(box);
+      if (document.activeElement !== input) input.value = room.boxName(box);
+    } else screens.close();
+  }
+  setInterval(refreshBox, 250); // on peut entrer ou sortir sans que la liste des participants change
+  render();
+
+  return {
+    start: () => screens.start(),
+    stop() { screens.stop(); render(); },
+    openScreens: () => screens.open(),
+    update(peers) {
+      refreshBox();
+      if (screens.update(peers)) render();
+    },
+    /** Un box a été renommé (par n'importe qui). */
+    renamed(b, name, by, byId) {
+      if (b !== box) return;
+      label.textContent = name;
+      if (document.activeElement !== input) input.value = name;
+      if (byId !== room.me.id) notify(`${by} a renommé le box : ${name}`);
+    },
+  };
+}

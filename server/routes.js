@@ -4,7 +4,7 @@
 //   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
 //   POST /api/lights      { mode, color }      pour tout le monde
@@ -12,12 +12,16 @@
 //   POST /api/board       { op: 'add', item } | { op: 'clear' }  -> 429 si trop rapide
 //   POST /api/dj          { on: boolean }      prendre la main / la rendre
 //   POST /api/nowplaying  { title }            -> 409 si l'on n'est pas le DJ
+//   POST /api/boxname     { box, name }        renommer le box où l'on est (nom vide : nom d'origine) -> 403 sinon
+//   POST /api/screen      { on: boolean }      partager son écran dans son box -> 409 { error: 'box' | 'full' }
 //   WS   /api/audio       paquets Opus binaires (voir room.relayAudio)
+//   WS   /api/screen      partage d'écran : images VP8 et son Opus (voir room.relayScreen)
 //
 // Réponses sans contenu : 204. Erreurs : { error }.
 import { send, readJson, sameOrigin, clientIp, openSse, HttpError } from './http.js';
 import { codeMatches, sessionToken, sessionCookie, clearedSessionCookie, createLoginGuard } from './auth.js';
 import { acceptUpgrade, serveWebSocket } from './websocket.js';
+import { SCREEN_PACKET_MAX } from '../public/shared.js';
 import * as v from './validate.js';
 
 const SMALL = 256; // octets : la plupart des messages tiennent largement
@@ -50,6 +54,22 @@ const ACTIONS = {
   },
   '/api/dj': { limit: SMALL, run: (room, me, body) => { if (typeof body?.on === 'boolean') room.claimDj(me, body.on); } },
   '/api/nowplaying': { limit: 4096, run: (room, me, body) => { if (!room.setNowPlaying(me, v.cleanTitle(body?.title))) return 409; } },
+  '/api/boxname': {
+    limit: SMALL,
+    run(room, me, body) {
+      const b = v.validBoxName(body);
+      if (!b) return 400;
+      if (!room.renameBox(me, b)) return 403;
+    },
+  },
+  '/api/screen': {
+    limit: SMALL,
+    run(room, me, body) {
+      if (typeof body?.on !== 'boolean') return 400;
+      const r = room.setScreen(me, body.on);
+      if (r !== true) return [409, r]; // [statut, motif]
+    },
+  },
 };
 
 export function createRoutes({ room, statics }) {
@@ -97,8 +117,9 @@ export function createRoutes({ room, statics }) {
     }
     const action = post && ACTIONS[url];
     if (!action) return send(res, 404, { error: 'not found' });
-    const status = action.run(room, me, await readJson(req, action.limit)) || 204;
-    return status === 204 ? send(res, 204) : send(res, status, { error: url.slice(5) });
+    const result = action.run(room, me, await readJson(req, action.limit)) || 204;
+    const [status, error = url.slice(5)] = Array.isArray(result) ? result : [result];
+    return status === 204 ? send(res, 204) : send(res, status, { error });
   }
 
   function onRequest(req, res) {
@@ -110,15 +131,27 @@ export function createRoutes({ room, statics }) {
 
   function onUpgrade(req, socket) {
     const refuse = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
-    if (new URL(req.url, 'http://x').pathname !== '/api/audio') return refuse('404 Not Found');
+    const path = new URL(req.url, 'http://x').pathname;
+    if (path !== '/api/audio' && path !== '/api/screen') return refuse('404 Not Found');
     if (!sameOrigin(req)) return refuse('403 Forbidden');
     const me = sessionOf(req);
     if (!me || !acceptUpgrade(req, socket)) return refuse('401 Unauthorized');
+    if (path === '/api/audio') {
+      const conn = serveWebSocket(socket, {
+        onMessage: (data) => room.relayAudio(me, data),
+        onClose: () => room.detachAudio(me, conn),
+      });
+      room.attachAudio(me, conn);
+      return;
+    }
+    // une image clé peut peser plusieurs centaines de Ko : grandes trames, et une réserve plus large
     const conn = serveWebSocket(socket, {
-      onMessage: (data) => room.relayAudio(me, data),
-      onClose: () => room.detachAudio(me, conn),
+      onMessage: (data) => room.relayScreen(me, data),
+      onClose: () => room.detachScreen(me, conn),
+      maxFrame: SCREEN_PACKET_MAX,
+      maxBuffered: 4 * 1024 * 1024,
     });
-    room.attachAudio(me, conn);
+    room.attachScreen(me, conn);
   }
 
   return { onRequest, onUpgrade, sweep: (now) => guard.sweep(now) };

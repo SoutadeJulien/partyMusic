@@ -1,17 +1,25 @@
-// WebSocket minimal (RFC 6455) pour le relais audio : uniquement de petits messages binaires
-// non fragmentés, comme en envoient les navigateurs.
+// WebSocket minimal (RFC 6455) pour le relais audio et le partage d'écran : uniquement des messages
+// binaires non fragmentés, comme en envoient les navigateurs.
 import crypto from 'node:crypto';
 
 const MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-export const MAX_FRAME = 16 * 1024;
-const MAX_BUFFERED = 512 * 1024; // client trop lent : au-delà, on jette l'audio plutôt que d'accumuler du retard
+export const MAX_FRAME = 16 * 1024; // par défaut (audio) ; le partage d'écran en accepte de plus grandes
+const MAX_BUFFERED = 512 * 1024; // client trop lent : au-delà, on jette plutôt que d'accumuler du retard
 const OP = { BINARY: 0x2, CLOSE: 0x8, PING: 0x9, PONG: 0xa };
 
 /** Trame serveur -> client (jamais masquée). */
 export function encodeFrame(opcode, payload) {
   const len = payload.length;
-  if (len > 0xffff) throw new RangeError('trame trop grande');
-  const head = len < 126 ? Buffer.from([0x80 | opcode, len]) : Buffer.from([0x80 | opcode, 126, len >> 8, len & 255]);
+  if (len > 0xffffffff) throw new RangeError('trame trop grande');
+  let head;
+  if (len < 126) head = Buffer.from([0x80 | opcode, len]);
+  else if (len <= 0xffff) head = Buffer.from([0x80 | opcode, 126, len >> 8, len & 255]);
+  else {
+    head = Buffer.alloc(10);
+    head[0] = 0x80 | opcode;
+    head[1] = 127;
+    head.writeUInt32BE(len, 6); // les 4 premiers octets de la longueur sur 64 bits restent à 0
+  }
   return Buffer.concat([head, payload]);
 }
 
@@ -20,17 +28,22 @@ export function encodeFrame(opcode, payload) {
  * @returns {null | {error: true} | {opcode: number, data: Buffer, size: number}}
  *   null : trame incomplète ; error : trame refusée (fragmentée, non masquée ou trop grande).
  */
-export function decodeFrame(buf) {
+export function decodeFrame(buf, maxFrame = MAX_FRAME) {
   if (buf.length < 2) return null;
   const fin = buf[0] & 0x80, opcode = buf[0] & 0x0f, masked = buf[1] & 0x80;
   let len = buf[1] & 0x7f, off = 2;
-  if (len === 127) return { error: true }; // trop gros pour de l'audio
-  if (len === 126) {
+  if (len === 127) {
+    if (maxFrame <= 0xffff) return { error: true }; // trop gros pour de l'audio
+    if (buf.length < 10) return null;
+    if (buf.readUInt32BE(2) !== 0) return { error: true };
+    len = buf.readUInt32BE(6);
+    off = 10;
+  } else if (len === 126) {
     if (buf.length < 4) return null;
     len = buf.readUInt16BE(2);
     off = 4;
   }
-  if (!fin || !masked || len > MAX_FRAME) return { error: true };
+  if (!fin || !masked || len > maxFrame) return { error: true };
   if (buf.length < off + 4 + len) return null;
   const mask = buf.subarray(off, off + 4);
   const data = Buffer.from(buf.subarray(off + 4, off + 4 + len));
@@ -52,13 +65,13 @@ export function acceptUpgrade(req, socket) {
  * Sert une connexion WebSocket déjà acceptée.
  * @returns {{send(payload: Buffer): void, ping(): void, close(): void}}
  */
-export function serveWebSocket(socket, { onMessage, onClose }) {
+export function serveWebSocket(socket, { onMessage, onClose, maxFrame = MAX_FRAME, maxBuffered = MAX_BUFFERED }) {
   let buf = Buffer.alloc(0);
   let closed = false;
   const finish = () => { if (!closed) { closed = true; onClose(); } };
   const conn = {
     send(payload) {
-      if (!closed && socket.writableLength < MAX_BUFFERED) socket.write(encodeFrame(OP.BINARY, payload));
+      if (!closed && socket.writableLength < maxBuffered) socket.write(encodeFrame(OP.BINARY, payload));
     },
     ping() { if (!closed) socket.write(encodeFrame(OP.PING, Buffer.alloc(0))); },
     close() {
@@ -70,7 +83,7 @@ export function serveWebSocket(socket, { onMessage, onClose }) {
   socket.on('data', (chunk) => {
     buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
     for (;;) {
-      const frame = decodeFrame(buf);
+      const frame = decodeFrame(buf, maxFrame);
       if (!frame) return;
       if (frame.error) return conn.close();
       buf = buf.subarray(frame.size);

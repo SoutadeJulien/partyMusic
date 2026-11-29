@@ -22,6 +22,7 @@ export const api = {
   leave: () => post('/api/leave', {}),
   events: () => new EventSource('/api/events'),
   audioUrl: () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/audio`,
+  screenUrl: () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/screen`,
 
   pos: (x, y) => send('/api/pos', { x: Math.round(x), y: Math.round(y) }),
   dance: (d) => send('/api/dance', d),
@@ -31,4 +32,8 @@ export const api = {
   board: (op) => send('/api/board', op),
   dj: (on) => send('/api/dj', { on }),
   nowPlaying: (title) => send('/api/nowplaying', { title }),
+  /** Résout avec la réponse : 403 si l'on n'est pas dans ce box. */
+  boxName: (box, name) => post('/api/boxname', { box, name }),
+  /** Résout avec la réponse : 409 { error: 'box' | 'full' } si refusé. */
+  screen: (on) => post('/api/screen', { on }),
 };

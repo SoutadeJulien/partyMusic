@@ -1,19 +1,18 @@
-// Liaison audio avec le serveur (WebSocket) : envoie nos paquets Opus, reçoit ceux des autres.
-// Paquet envoyé : [type][données Opus] ; paquet reçu : [type][id de l'émetteur sur 8 octets][données Opus].
-// Types : AUDIO dans shared.js.
+// Liaison WebSocket avec le serveur : envoie nos paquets, reçoit ceux des autres.
+// Paquet envoyé : [type][données] ; paquet reçu : [type][id de l'émetteur sur 8 octets][données].
+// Deux liaisons : /api/audio (types AUDIO, shared.js) et /api/screen (types SCREEN, partage d'écran).
 import { api } from './api.js';
 
 const ID_BYTES = 8;
-const MAX_BUFFERED = 256 * 1024; // au-delà, la connexion est encombrée : on saute des paquets
-
-export function createStream({ onPacket, onState = () => {} }) {
+export function createStream({ url = api.audioUrl(), maxBuffered = 256 * 1024, onPacket, onState = () => {} }) {
+  // au-delà de maxBuffered octets en attente, la connexion est encombrée : on saute des paquets
   let ws = null;
   let wanted = false;
   let retry = 0;
 
   function connect() {
     if (!wanted) return;
-    ws = new WebSocket(api.audioUrl());
+    ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => onState(true);
     ws.onmessage = (e) => {
@@ -32,13 +31,14 @@ export function createStream({ onPacket, onState = () => {} }) {
   return {
     start() { if (!wanted) { wanted = true; connect(); } },
     stop() { wanted = false; clearTimeout(retry); ws?.close(); ws = null; },
-    /** Envoie un paquet ; abandonné si la connexion est encombrée (mieux vaut sauter que prendre du retard). */
+    /** Envoie un paquet ; abandonné (false) si la connexion est encombrée : mieux vaut sauter que prendre du retard. */
     send(kind, bytes) {
-      if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > maxBuffered) return false;
       const out = new Uint8Array(bytes.length + 1);
       out[0] = kind;
       out.set(bytes, 1);
       ws.send(out);
+      return true;
     },
   };
 }
