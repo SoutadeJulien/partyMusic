@@ -11,6 +11,8 @@ import {
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
+/** Octets en attente vers un spectateur au-delà desquels il saute jusqu'à la prochaine image clé : ~1 s du débit de ce partage. */
+const viewerLag = (sender) => Math.max(2 * 1024 * 1024, screenBytes(sender.screenQuality).rate * 0.8);
 const ID_BYTES = 8;
 const coordsOf = (item) => item.p?.length ?? 2;
 
@@ -298,8 +300,24 @@ export function createRoom({ store }) {
       const now = Date.now();
       if (!from.limits.screen(now) || !from.limits.screenBytes?.(now, data.length)) return; // trop de paquets ou d'octets
       const out = Buffer.concat([Buffer.from([kind]), Buffer.from(from.id, 'hex'), data.subarray(1)]);
+      const key = kind === SCREEN.VIDEO && (data[1] & 1) === 1;
       for (const l of listeners.values()) {
-        if (l.screenWs && l.id !== from.id && boxAt(l.x, l.y) === from.screen) l.screenWs.send(out);
+        if (!l.screenWs || l.id === from.id || boxAt(l.x, l.y) !== from.screen) continue;
+        if (kind === SCREEN.VIDEO) {
+          // Spectateur qui reçoit trop lentement : plutôt que d'accumuler des secondes de retard, on saute ses images
+          // jusqu'à la prochaine image clé (lui seul : les autres continuent normalement), demandée tout de suite.
+          l.screenLag ??= new Set();
+          const lag = viewerLag(from);
+          if (!l.screenLag.has(from.id) && l.screenWs.buffered() > lag) {
+            l.screenLag.add(from.id);
+            from.screenWs?.send(Buffer.concat([Buffer.from([SCREEN.KEY_REQUEST]), Buffer.from(l.id, 'hex')]));
+          }
+          if (l.screenLag.has(from.id)) {
+            if (!key || l.screenWs.buffered() > lag) continue;
+            l.screenLag.delete(from.id);
+          }
+        }
+        l.screenWs.send(out);
       }
     },
 

@@ -31,6 +31,8 @@ export function createStream({ url = api.audioUrl(), maxBuffered = 256 * 1024, o
   return {
     start() { if (!wanted) { wanted = true; connect(); } },
     stop() { wanted = false; clearTimeout(retry); ws?.close(); ws = null; },
+    /** Octets en attente d'envoi (la connexion est-elle encombrée ?). */
+    buffered: () => (ws && ws.readyState === WebSocket.OPEN ? ws.bufferedAmount : Infinity),
     /** Envoie un paquet ; abandonné (false) si la connexion est encombrée : mieux vaut sauter que prendre du retard. */
     send(kind, bytes) {
       if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > maxBuffered) return false;

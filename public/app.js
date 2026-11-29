@@ -11,6 +11,7 @@ import { createPlayer, opusSupported } from './opus.js';
 import { initPanels } from './panels.js';
 import { createPeople } from './people.js';
 import { createBoxPanel } from './boxes.js';
+import { restarts } from './screen.js';
 import { createLookEditor } from './look-editor.js';
 
 let ctx, musicIn, gainNode, panNode, masterNode, speakerAnalyser, levels;
@@ -60,7 +61,10 @@ if (location.hash === '#stats') {
   setInterval(() => {
     const now = performance.now(), info = room.stats();
     window.pmStats = { fps: Math.round((frames * 1000) / (now - since)), calls: info?.calls ?? 0, triangles: info?.triangles ?? 0 };
-    box.textContent = `${pmStats.fps} i/s · ${pmStats.calls} appels · ${Math.round(pmStats.triangles / 1000)} k triangles`;
+    const r = restarts, n = r.lost + r.codec + r.stalled + r.queue + r.error;
+    box.textContent = `${pmStats.fps} i/s · ${pmStats.calls} appels · ${Math.round(pmStats.triangles / 1000)} k triangles`
+      + (n ? ` · partage d'écran repris ${n} fois (perte ${r.lost}, codec ${r.codec}, décodeur bloqué ${r.stalled}, file pleine ${r.queue}, erreur ${r.error})` : '');
+    window.pmRestarts = { ...r };
     frames = 0; since = now;
   }, 1000);
 }

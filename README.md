@@ -194,7 +194,7 @@ npm run dev   # serveur relancé à chaque modification de server/ ; le front es
 npm test      # syntaxe de tous les fichiers, tests unitaires, test d'intégration du serveur (Node 22+)
 ```
 
-Pour surveiller les performances, ouvrir la page avec `#stats` à la fin de l'adresse : images par seconde, appels de dessin et triangles s'affichent en haut de l'écran.
+Pour surveiller les performances, ouvrir la page avec `#stats` à la fin de l'adresse : images par seconde, appels de dessin et triangles s'affichent en haut de l'écran, et, chez un spectateur de partage d'écran, combien de fois il a dû repartir d'une image clé et pourquoi (perte, décodeur bloqué, file pleine…).
 
 Conventions :
 - **Dépendances** : autorisées, n'hésite pas si un paquet fait mieux que du code maison. Commite `package-lock.json` ; les dépendances dont le serveur a besoin vont dans `dependencies` (seules installées en prod), les outils de test dans `devDependencies`.

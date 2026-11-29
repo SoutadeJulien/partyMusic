@@ -18,6 +18,16 @@ const STALE = 10_000; // ms sans image : le partage est considéré comme coupé
 const QUALITY_KEY = 'pm_screenQuality';
 const SMALL = { pixels: TV_W * TV_H }; // écran affiché seulement sur la télé : inutile de le dessiner en grand
 const ZOOM_MAX = 8;
+const KEY_MIN_GAP = 1000; // ms : au plus une image clé forcée par seconde (une image clé pèse 10 à 50 fois une autre)
+/**
+ * Contrôle de congestion : au-delà de ce qui attend déjà d'être envoyé (0,3 s au débit visé, 256 Ko au moins),
+ * on n'encode pas l'image suivante. La cadence s'adapte ainsi au débit réel de la connexion, sans retard qui
+ * s'accumule et sans image clé : une image jamais encodée ne casse pas le flux.
+ */
+const sendBudget = (q) => Math.max(256 * 1024, (q.bitrate / 8) * 0.3);
+
+/** Diagnostic (#stats) : combien de fois un spectateur a dû repartir d'une image clé, et pourquoi. */
+export const restarts = { lost: 0, codec: 0, stalled: 0, queue: 0, error: 0 };
 
 const qualityOf = (key) => (SCREEN_QUALITIES.find(([k]) => k === key) ?? SCREEN_QUALITIES.find(([k]) => k === DEFAULT_SCREEN_QUALITY))[2];
 /**
@@ -178,7 +188,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
   /** Demande une image clé à celui qui partage (au plus 2 fois par seconde) : pas besoin d'attendre la suivante. */
   function askKey(t) {
     const now = performance.now();
-    if (now - (t.askedKey ?? 0) < 500) return;
+    if (now - (t.askedKey ?? 0) < KEY_MIN_GAP) return;
     t.askedKey = now;
     const out = new Uint8Array(8);
     for (let i = 0; i < 8; i++) out[i] = parseInt(t.id.slice(i * 2, i * 2 + 2), 16);
@@ -202,10 +212,10 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
       if (t.dec && t.dec.state !== 'closed') t.dec.close();
       t.dec = null;
       t.codecId = codecId;
-      t.needKey = true;
+      t.needKey = true; restarts.codec++;
     }
     const seq = new DataView(bytes.buffer, bytes.byteOffset + 1, 4).getUint32(0);
-    if (t.lastSeq !== null && seq !== ((t.lastSeq + 1) >>> 0)) t.needKey = true; // image perdue : on attend une image clé
+    if (t.lastSeq !== null && seq !== ((t.lastSeq + 1) >>> 0)) { t.needKey = true; restarts.lost++; } // image perdue : on attend une image clé
     t.lastSeq = seq;
     if (t.needKey && !key) { askKey(t); return; }
     // Décodeur matériel bloqué (carte graphique saturée par la 3D, l'encodage…) : des images attendent depuis plus
@@ -218,13 +228,13 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
       if (t.dec.state !== 'closed') t.dec.close();
       t.dec = null;
       t.software = true;
-      t.needKey = true;
+      t.needKey = true; restarts.stalled++;
       if (!key) return;
     }
     if (!t.dec || t.dec.state === 'closed') {
       t.dec = new VideoDecoder({
         output: (frame) => { t.frame?.close(); t.frame = frame; t.fresh = true; t.last = performance.now(); t.pendingSince = null; },
-        error: (e) => { console.warn('décodeur vidéo', e); t.dec = null; t.needKey = true; },
+        error: (e) => { console.warn('décodeur vidéo', e); t.dec = null; t.needKey = true; restarts.error++; },
       });
       t.dec.configure({ codec: SCREEN_CODECS[codecId] ?? SCREEN_CODECS[0], optimizeForLatency: true,
         hardwareAcceleration: t.software ? 'prefer-software' : 'no-preference' });
@@ -232,7 +242,11 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     }
     // Machine vraiment saturée (une demi-seconde de retard) : on repart d'une image clé. Un seuil bas ferait
     // tout jeter à la moindre image clé un peu lourde, et l'écran resterait figé jusqu'à la suivante (2 s).
-    if (t.dec.decodeQueueSize > 30) { t.needKey = true; askKey(t); return; }
+    if (t.dec.decodeQueueSize > 30) {
+      // décodeur matériel qui n'avance plus (la file s'est remplie avant même la détection du blocage) : logiciel
+      if (!t.software) { t.software = true; if (t.dec.state !== 'closed') t.dec.close(); t.dec = null; }
+      t.needKey = true; restarts.queue++; askKey(t); return;
+    }
     t.needKey = false;
     try {
       t.pendingSince ??= now;
@@ -241,7 +255,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
       console.warn('décodeur vidéo', e);
       if (t.dec.state !== 'closed') t.dec.close();
       t.dec = null;
-      t.needKey = true;
+      t.needKey = true; restarts.error++;
       askKey(t);
     }
   }
@@ -295,7 +309,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
    * qualité en cours de partage reconfigure l'encodeur. Renvoie la fonction d'arrêt.
    */
   function startVideo(track, tile) {
-    let encoder = null, cfgKey = '', encCodec = 0, seq = 0, lastKey = 0, lastEncode = 0, lastFrame = 0, lastPreview = 0, forceKey = true, running = true;
+    let encoder = null, cfgKey = '', encCodec = 0, seq = 0, lastKey = 0, lastEncode = 0, lastFrame = 0, lastPreview = 0, forceKey = true, keyLater = false, running = true;
     let held = null; // dernière image envoyée (écran immobile : on la renvoie en image clé)
     const output = (chunk, meta) => {
       // Après un changement de réglage, l'encodeur finit d'abord les images en cours avec l'ancien : chaque image
@@ -305,10 +319,18 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
       out[0] = (chunk.type === 'key' ? 1 : 0) | (encCodec << 1);
       new DataView(out.buffer).setUint32(1, seq++ >>> 0);
       chunk.copyTo(out.subarray(5));
-      if (!stream.send(SCREEN.VIDEO, out)) forceKey = true; // connexion encombrée : image perdue, on repart d'une image clé
+      if (!stream.send(SCREEN.VIDEO, out)) wantKey(); // image perdue malgré tout (connexion coupée…) : on repart d'une image clé
     };
+    /** Image clé avec la prochaine image, mais pas plus d'une par seconde : sinon, sur une connexion encombrée,
+     * chaque image perdue en ferait envoyer une grosse, qui encombrerait encore plus (cercle vicieux). */
+    function wantKey() {
+      if (performance.now() - lastKey >= KEY_MIN_GAP) forceKey = true;
+      else keyLater = true;
+    }
     function encode(src, w, h) {
       if (!running || !local) return;
+      const q0 = qualityOf(quality);
+      if (stream.buffered() > sendBudget(q0)) return; // connexion encombrée : on saute cette image
       const q = qualityOf(quality), want = `${local.codec}|${w}x${h}|${quality}`;
       if (!encoder || encoder.state === 'closed' || want !== cfgKey) {
         if (!encoder || encoder.state === 'closed') {
@@ -333,6 +355,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
       }
       if (encoder.encodeQueueSize > 3) return; // machine saturée : on saute cette image (le flux reste décodable)
       const now = performance.now();
+      if (keyLater && now - lastKey >= KEY_MIN_GAP) { forceKey = true; keyLater = false; }
       const key = forceKey || now - lastKey > SCREEN_KEY_EVERY;
       const frame = new VideoFrame(src, { timestamp: Math.round(now * 1000) });
       encoder.encode(frame, { keyFrame: key });
@@ -394,6 +417,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     // Écran immobile : le navigateur n'envoie plus d'image ; on renvoie régulièrement une image clé pour qu'une
     // personne qui entre dans le box voie tout de suite l'écran. Un spectateur peut aussi en demander une.
     const resend = () => {
+      if (stream.buffered() > sendBudget(qualityOf(quality))) return; // encombré : ce sera pour la prochaine fois
       forceKey = true;
       if (held) encode(held, held.displayWidth, held.displayHeight);
       else if (tile.canvas.width > 16) encode(tile.canvas, tile.canvas.width, tile.canvas.height);
@@ -404,10 +428,10 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     let lastAsked = 0;
     local.requestKey = () => {
       const now = performance.now();
-      if (now - lastAsked < 300) return; // plusieurs spectateurs à la fois : une seule image clé
+      if (now - lastAsked < 300) return; // plusieurs spectateurs à la fois : une seule demande prise en compte
       lastAsked = now;
-      if (now - lastEncode > 100) resend(); // écran immobile : tout de suite
-      else forceKey = true;                 // sinon avec la prochaine image
+      if (now - lastEncode > 100 && now - lastKey >= KEY_MIN_GAP) resend(); // écran immobile : tout de suite
+      else wantKey();                                                       // sinon avec une prochaine image
     };
 
     return () => {
