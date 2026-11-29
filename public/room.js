@@ -21,7 +21,7 @@ import { createNavGrid } from './pathfind.js';
 import { pushOut } from './obstacles.js';
 import { createLightShow } from './lightshow.js';
 import { createLightBar, createDanceBar } from './hud.js';
-import { AVATAR_COLORS, createAvatar, disposeAvatar, paintDj, paintSpeaking, setLook, updateAvatar } from './avatars.js';
+import { AVATAR_COLORS, createAvatar, disposeAvatar, paintDj, paintSpeaking, setLook, setStatus, updateAvatar } from './avatars.js';
 
 const SPEED = 260;      // unités salle par seconde
 const ME_RADIUS = 16;   // encombrement du joueur pour les collisions
@@ -458,7 +458,12 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     setOthers(list) {
       const seen = new Set();
       for (const p of list) {
-        if (p.id === me.id) { myName = p.name; setLook(meAvatar, p.name, looks.get(me.id)); continue; } // même allure que chez les autres
+        if (p.id === me.id) { // même allure et mêmes icônes que chez les autres
+          myName = p.name;
+          setLook(meAvatar, p.name, looks.get(me.id));
+          setStatus(meAvatar, p);
+          continue;
+        }
         seen.add(p.id);
         let o = others.get(p.id);
         if (o && o.name !== p.name) { disposeAvatar(scene, o.avatar); o = null; }
@@ -467,6 +472,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
           others.set(p.id, o);
         }
         setLook(o.avatar, p.name, looks.get(p.id));
+        setStatus(o.avatar, p);
         o.x = p.x; o.y = p.y;
         o.dance = p.dance;
         o.seat = Number.isInteger(p.seat) && seats[p.seat] ? p.seat : null;

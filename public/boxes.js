@@ -12,8 +12,9 @@ const MUSIC_KEY = 'pm_boxMusic';
  * @param {AudioContext} o.ctx
  * @param {ReturnType<import('./room.js').createRoom>} o.room
  * @param {(msg: string) => void} o.notify
+ * @param {AudioNode} [o.output]  sortie du son (le volume général)
  */
-export function createBoxPanel({ ctx, room, notify }) {
+export function createBoxPanel({ ctx, room, notify, output }) {
   const pod = $('#podBox'), label = $('#boxLabel'), badge = $('#boxShares');
   const input = $('#boxNameInput'), shareBtn = $('#shareBtn'), shareLabel = $('#shareLabel'), list = $('#shareList');
   let box = -1;
@@ -26,6 +27,7 @@ export function createBoxPanel({ ctx, room, notify }) {
     boxName: (b) => room.boxName(b),
     notify,
     onChange: render,
+    output,
   });
 
   // ---------- réglages ----------

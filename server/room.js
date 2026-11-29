@@ -25,6 +25,8 @@ const coordsOf = (item) => item.p?.length ?? 2;
  * @property {number|null} seat
  * @property {number|null} screen  box où l'on partage son écran (null : pas de partage)
  * @property {object|null} look    allure choisie (validLook), null : tirée du prénom
+ * @property {boolean} mic         micro ouvert (affiché au-dessus de la tête : barré sinon)
+ * @property {boolean} deaf        son coupé (casque barré au-dessus de la tête)
  * @property {import('node:http').ServerResponse|null} sse  flux d'événements ouvert (null = hors ligne)
  * @property {{send: Function, ping: Function, close: Function}|null} ws  WebSocket audio
  * @property {{send: Function, ping: Function, close: Function}|null} screenWs  WebSocket du partage d'écran
@@ -92,6 +94,8 @@ export function createRoom({ store }) {
         seat: null,
         screen: null,
         look: store.lookOf(name),
+        mic: false,
+        deaf: false,
         sse: null,
         ws: null,
         screenWs: null,
@@ -103,6 +107,7 @@ export function createRoom({ store }) {
           screen: createRateLimiter(120, 240), // ~12 images + 50 paquets de son par seconde
           boxName: createRateLimiter(1, 5),
           look: createRateLimiter(1, 5),
+          voiceState: createRateLimiter(5, 10),
         },
       };
       listeners.set(l.id, l);
@@ -129,6 +134,7 @@ export function createRoom({ store }) {
       l.sse = null;
       l.offlineSince = Date.now();
       l.screen = null;
+      l.mic = false; // la page fermée, son micro l'est aussi
       if (dj === l.id) setDj(null);
       peersDirty = true;
     },
@@ -171,6 +177,15 @@ export function createRoom({ store }) {
       if (box < 0) return 'box';
       if (l.screen !== box && online().filter((o) => o.screen === box).length >= SCREEN_MAX_PER_BOX) return 'full';
       l.screen = box;
+      peersDirty = true;
+      return true;
+    },
+
+    /** Micro ouvert / son coupé, montrés aux autres au-dessus de la tête. false si trop rapide. */
+    setVoiceState(l, { mic, deaf }) {
+      if (!l.limits.voiceState()) return false;
+      l.mic = mic;
+      l.deaf = deaf;
       peersDirty = true;
       return true;
     },
@@ -263,7 +278,7 @@ export function createRoom({ store }) {
     flushPeers() {
       if (!peersDirty) return;
       peersDirty = false;
-      broadcast('peers', online().map(({ id, name, x, y, dance, seat, screen }) => ({ id, name, x, y, dance, seat, screen, dj: id === dj })));
+      broadcast('peers', online().map(({ id, name, x, y, dance, seat, screen, mic, deaf }) => ({ id, name, x, y, dance, seat, screen, mic, deaf, dj: id === dj })));
     },
 
     /** Ménage périodique : sessions hors ligne trop longtemps, et pings pour garder les connexions à travers les proxys. */

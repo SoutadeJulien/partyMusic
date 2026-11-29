@@ -192,6 +192,7 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); color: var(--muted);
 }
 .mic.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.mic.muted { border-color: var(--warn); color: var(--warn); } /* son coupé */
 
 /* présents */
 .people { list-style: none; margin: 0; padding: 0; min-width: 200px; max-height: 40vh; overflow: auto; }

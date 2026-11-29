@@ -22,7 +22,7 @@ Dans le club :
 - un **tableau blanc partagé** dans le hall : feutre, texte et gomme, visible de tous en direct, y compris en 3D ;
 - ailleurs, la musique est presque inaudible : c'est l'endroit pour discuter.
 
-**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux (sauf dans un même box : plein volume). L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
+**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux (sauf dans un même box : plein volume). Le bouton **casque** (touche H) coupe tout le son, et le micro avec (comme sur Discord) ; au-dessus de la tête de chacun, un micro barré signale un micro coupé et un casque barré un son coupé. L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
 
 **Déplacement au clic** : le personnage calcule le meilleur chemin (contourne les murs et les meubles, passe par les portes) et s'arrête de lui-même si un obstacle l'empêche d'avancer. Quand la musique s'arrête, plus personne ne danse et les platines s'arrêtent.
 
@@ -90,7 +90,7 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
    Si quelqu'un diffuse déjà, tu prends sa place (il est prévenu).
 4. Choisir sa danse avec les **touches 1 à 8**, ou dans le panneau **Danse** en bas (avec son intensité).
 5. Changer les lumières (pour tout le monde) : panneau **Lumières** en bas à droite ou **touche L**.
-6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
+6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Couper tout le son : bouton **casque** à côté, ou **touche H** (le micro se coupe aussi, et se rouvre quand on remet le son). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
 7. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
 8. Changer de personnage : panneau **Réglages** (roue dentée), **Mon personnage**. *Au hasard* pour s'inspirer, *Celui de mon prénom* pour revenir au personnage d'origine.
 9. S'asseoir à un poste ou à la table d'un box : près d'une chaise, **touche E**. Touche E ou flèches pour se lever.

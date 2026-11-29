@@ -273,3 +273,16 @@ test('personnage : choisi par l’un, vu par les autres, retrouvé en revenant a
   assert.deepEqual(await b.next('look', (d) => d.id === again.id), { id: again.id, look: null });
   again.close(); b.close(); c.close();
 });
+
+test('micro et son coupé : montrés à tous dans la liste des présents', async () => {
+  const a = await client('Alice'), b = await client('Bob');
+  await a.openEvents();
+  await b.openEvents();
+  await b.next('peers', (list) => list.some((p) => p.id === a.id && p.mic === false && p.deaf === false)); // micro coupé à l'arrivée
+  assert.equal((await a.post('/api/voicestate', { mic: true, deaf: false })).status, 204);
+  await b.next('peers', (list) => list.some((p) => p.id === a.id && p.mic === true));
+  assert.equal((await a.post('/api/voicestate', { mic: false, deaf: true })).status, 204);
+  await b.next('peers', (list) => list.some((p) => p.id === a.id && p.mic === false && p.deaf === true));
+  assert.equal((await a.post('/api/voicestate', { mic: 'oui', deaf: false })).status, 400);
+  a.close(); b.close();
+});

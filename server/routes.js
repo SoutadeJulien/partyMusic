@@ -15,6 +15,7 @@
 //   POST /api/boxname     { box, name }        renommer le box où l'on est (nom vide : nom d'origine) -> 403 sinon
 //   POST /api/screen      { on: boolean }      partager son écran dans son box -> 409 { error: 'box' | 'full' }
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
+//   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
 //   WS   /api/audio       paquets Opus binaires (voir room.relayAudio)
 //   WS   /api/screen      partage d'écran : images VP8 et son Opus (voir room.relayScreen)
 //
@@ -61,6 +62,13 @@ const ACTIONS = {
       const b = v.validBoxName(body);
       if (!b) return 400;
       if (!room.renameBox(me, b)) return 403;
+    },
+  },
+  '/api/voicestate': {
+    limit: SMALL,
+    run(room, me, body) {
+      if (typeof body?.mic !== 'boolean' || typeof body?.deaf !== 'boolean') return 400;
+      if (!room.setVoiceState(me, { mic: body.mic, deaf: body.deaf })) return 429;
     },
   },
   '/api/look': {
