@@ -7,6 +7,8 @@
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
+  <link rel="preload" href="/models/characters.glb" as="fetch" crossorigin>
+  <link rel="preload" href="/models/props.glb" as="fetch" crossorigin>
 </head>
 <body>
 <section id="login">
@@ -25,22 +27,67 @@
 </section>
 
 <section id="room" class="hidden">
-  <header>
-    <span id="conn"><span class="dot warn"></span>connexion…</span>
-    <div class="grow"><span class="muted" id="djName">Personne ne diffuse</span> <span id="nowplaying"></span></div>
-    <button id="djBtn">🎵 Diffuser</button>
-    <div class="vol"><span>Volume</span><input type="range" id="master" min="0" max="1" step="0.01" value="0.8"></div>
-    <button id="leaveBtn">Quitter</button>
-  </header>
   <div id="stage">
     <canvas id="canvas" tabindex="0"></canvas>
-    <div id="banner" class="hidden"></div>
-    <div id="hud">Son : <b id="hudVol">0 %</b> · flèches, ZQSD/WASD ou clic pour se déplacer · clic droit glissé : caméra · molette : zoom · C : recentrer</div>
+    <div id="conn" class="alert hidden" role="status"></div>
+    <div id="banner" class="hidden" role="status"></div>
+
+    <!-- Panneaux repliables (panels.js) : fermés par défaut, état mémorisé. -->
+    <div class="corner top-left">
+      <section class="pod" id="podMusic">
+        <button type="button" class="pod-head" title="Musique"><span data-icon="music"></span><span id="nowplaying" class="ellipsis">Personne ne diffuse</span></button>
+        <div class="pod-body">
+          <p class="note" id="djName">Personne ne diffuse.</p>
+          <p class="note">Entendu ici : <b id="hudVol">0 %</b> <span class="muted">(approche-toi du DJ)</span></p>
+          <label class="slider">Musique <input type="range" id="master" min="0" max="1" step="0.01" value="0.8"></label>
+          <button type="button" id="djBtn"><span data-icon="radio"></span><span id="djBtnLabel">Diffuser ma musique</span></button>
+        </div>
+      </section>
+    </div>
+
+    <div class="corner top-right">
+      <section class="pod" id="podPeople" data-key="KeyP">
+        <button type="button" class="pod-head" title="Présents (P)"><span data-icon="users"></span><span id="peopleCount">1</span><span class="key">P</span></button>
+        <div class="pod-body">
+          <ul id="peopleList" class="people"></ul>
+          <div id="voiceSlot"></div>
+        </div>
+      </section>
+      <button type="button" id="micBtn" class="mic" title="Micro (M)"><span data-icon="mic-off"></span></button>
+    </div>
+
+    <div class="corner bottom-center">
+      <section class="pod" id="podDance">
+        <button type="button" class="pod-head" title="Ma danse (touches 1 à 8)"><span data-icon="person-standing"></span><span id="danceLabel">Rebond</span><span class="key">1-8</span></button>
+        <div class="pod-body" id="danceSlot"></div>
+      </section>
+    </div>
+
+    <div class="corner bottom-right">
+      <section class="pod" id="podLights" data-key="KeyL">
+        <button type="button" class="pod-head" title="Lumières (L)"><span data-icon="lightbulb"></span><span class="key">L</span></button>
+        <div class="pod-body" id="lightsSlot"></div>
+      </section>
+      <section class="pod" id="podSettings" data-open-first-visit>
+        <button type="button" class="pod-head" title="Aide et réglages"><span data-icon="settings"></span></button>
+        <div class="pod-body help">
+          <h2>Commandes</h2>
+          <ul>
+            <li><b>Flèches, ZQSD / WASD</b> ou <b>clic</b> au sol : se déplacer</li>
+            <li><b>Clic droit glissé</b> : tourner la caméra · <b>molette</b> : zoom · <b>C</b> : recentrer</li>
+            <li><b>1 à 8</b> : danser · <b>M</b> : micro (casque conseillé)</li>
+            <li><b>E</b> : s'installer à un poste, écrire au tableau</li>
+            <li><b>P</b> : présents · <b>L</b> : lumières · <b>Échap</b> : tout replier</li>
+          </ul>
+          <button type="button" id="leaveBtn"><span data-icon="log-out"></span>Quitter la salle</button>
+        </div>
+      </section>
+    </div>
 
     <section class="card dj-panel hidden" id="djPanel">
       <div class="row dj-head">
         <h2>Diffuser ma musique</h2>
-        <button id="djClose" title="Fermer">✕</button>
+        <button id="djClose" class="icon-btn" title="Fermer"><span data-icon="x"></span></button>
       </div>
       <p class="note">Si quelqu'un d'autre diffuse déjà, tu prends sa place.</p>
       <div class="row">
@@ -57,10 +104,10 @@
       </details>
       <p class="note" id="djInfo">Tu ne diffuses pas.</p>
       <div class="row" id="transport">
-        <button id="djPrev" title="Précédent">⏮</button>
-        <button id="djPlay" title="Lecture / pause">⏯</button>
-        <button id="djNext" title="Suivant">⏭</button>
-        <button id="djStop">Arrêter de diffuser</button>
+        <button id="djPrev" class="icon-btn" title="Précédent"><span data-icon="skip-back"></span></button>
+        <button id="djPlay" class="icon-btn" title="Lecture / pause"><span data-icon="play"></span></button>
+        <button id="djNext" class="icon-btn" title="Suivant"><span data-icon="skip-forward"></span></button>
+        <button id="djStop"><span data-icon="square"></span>Arrêter de diffuser</button>
       </div>
       <label for="djVol">Volume diffusé</label>
       <input type="range" id="djVol" min="0" max="1.5" step="0.01" value="1">

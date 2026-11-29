@@ -10,7 +10,7 @@ import { RoomEnvironment } from './vendor/three/environments/RoomEnvironment.js'
 import { api } from './api.js';
 import { isModalOpen } from './common.js';
 import {
-  WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS,
+  WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS, DANCES,
   musicVolumeAt, toMeters, toUnits,
 } from './shared.js';
 import { buildClub } from './club.js';
@@ -21,7 +21,7 @@ import { createNavGrid } from './pathfind.js';
 import { pushOut } from './obstacles.js';
 import { createLightShow } from './lightshow.js';
 import { createLightBar, createDanceBar } from './hud.js';
-import { AVATAR_COLORS, createAvatar, disposeAvatar, paintDj, paintSpeaking, updateAvatar } from './avatars.js';
+import { AVATAR_COLORS, createAvatar, disposeAvatar, paintDj, paintSpeaking, setLook, updateAvatar } from './avatars.js';
 
 const SPEED = 260;      // unités salle par seconde
 const ME_RADIUS = 16;   // encombrement du joueur pour les collisions
@@ -47,8 +47,9 @@ const MOVE = {
  * @param {() => number} o.getLevel  niveau de la musique 0..1
  * @param {() => AnalyserNode|null} o.getAnalyser  analyse du son, pour suivre le tempo
  * @param {(vol: number, pan: number) => void} o.onFrame  volume et panoramique de la musique à appliquer
+ * @param {{lights: HTMLElement, dance: HTMLElement, danceLabel: HTMLElement}} o.ui  emplacements des panneaux
  */
-export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => null, onFrame }) {
+export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => null, onFrame, ui }) {
   const stage = canvas.parentElement;
   const me = { id: '', x: SPAWN.x, y: SPAWN.y, dance: { ...DEFAULT_DANCE }, seat: null };
   const others = new Map(); // id -> { name, x, y (reçues), dx, dy (affichées), dance, seat, avatar }
@@ -61,22 +62,24 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   // ---------- panneaux ----------
 
-  const lightBar = createLightBar(stage, (next) => {
+  const lightBar = createLightBar(ui.lights, (next) => {
     applyLights({ ...lights, ...next, by: '' });
     api.lights(lights.mode, lights.color);
   });
-  const danceBar = createDanceBar(stage, (next) => {
+  const danceBar = createDanceBar(ui.dance, ui.danceLabel, (next, viaKey) => {
     Object.assign(me.dance, next);
     danceBar.update(me.dance);
     api.dance(me.dance);
+    if (viaKey) flash(`Danse : ${DANCES.find(([k]) => k === me.dance.style)[1]}`); // panneau replié : on confirme
   });
   danceBar.update(me.dance);
 
+  // Indication au-dessus du personnage (« E : s'installer »…), ou message bref (flash).
   const hint = document.createElement('div');
   hint.className = 'hint hidden';
   stage.append(hint);
   let flashUntil = 0, flashText = '';
-  const flash = (text) => { flashText = text; flashUntil = performance.now() + 2000; };
+  function flash(text) { flashText = text; flashUntil = performance.now() + 1500; }
 
   // ---------- moteur 3D ----------
 
@@ -105,7 +108,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.72));
+    // seuil haut : seuls les néons et les lumières du club ont un halo, pas les murs blancs ni les textes du bureau
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.88));
     composer.addPass(new OutputPass());
   }
 
@@ -404,6 +408,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       if (st) { me.x = st.x; me.y = st.y; }
     },
     setBoard: (items) => board.setAll(items),
+    /** Salle d'un poste (« Atlas »…), ou null. */
+    seatRoom: (id) => seats[id]?.room ?? null,
     boardRemote: (msg) => board.remote(msg),
     /** Position (unités salle) d'un autre participant, telle qu'affichée. */
     getPeer(id) { const o = others.get(id); return o && { x: o.dx, y: o.dy }; },
@@ -418,7 +424,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     setOthers(list) {
       const seen = new Set();
       for (const p of list) {
-        if (p.id === me.id) continue;
+        if (p.id === me.id) { setLook(meAvatar, p.name); continue; } // même allure que chez les autres
         seen.add(p.id);
         let o = others.get(p.id);
         if (o && o.name !== p.name) { disposeAvatar(scene, o.avatar); o = null; }

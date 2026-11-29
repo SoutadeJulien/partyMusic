@@ -6,6 +6,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { BOARD_W, BOARD_H, SEAT_COUNT, toUnits, toMeters } from './shared.js';
 import { createObstacles } from './obstacles.js';
+import { prop, instanced, propSize } from './props.js';
 
 const OFFICE = { x0: 10.15, x1: 45, z0: -10, z1: 10 };
 export const DOOR = { z0: -1.4, z1: 1.4 };
@@ -105,7 +106,7 @@ export function buildOffice(scene, env) {
   const signBack = box(13, 2.0, 0.08, lit('#1c1f26', 0.05), 31.8, 3.0, -9.97);
   signBack.material.envMapIntensity = 0.1;
   const sign = textPlane(BRAND, { w: 12, h: 1.4, font: '800 {s}px system-ui, sans-serif', color: '#ffffff', glow: '#ff7a45', px: 2048 });
-  sign.material.color.setScalar(1.25); // lettres rétroéclairées (léger halo)
+  sign.material.color.setScalar(1.0); // lettres rétroéclairées : le halo vient du dégradé dessiné, pas du bloom
   sign.position.set(31.8, 3.05, -9.89);
   scene.add(sign);
   box(12, 0.05, 0.05, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a45).multiplyScalar(1.4) }), 31.8, 2.08, -9.87);
@@ -154,25 +155,22 @@ export function buildOffice(scene, env) {
     return tex;
   }
 
+  // Pièces dessinées ici (écrans doubles, avec leurs écrans de code) ; le reste vient de props.js (PROPS ci-dessous).
   const parts = {
-    top: [new THREE.BoxGeometry(1.4, 0.04, 0.75), lit('#e8e2d6', 0.28)],
-    leg: [new THREE.BoxGeometry(0.04, 0.72, 0.7), lit('#9aa0aa', 0.2)],
     monitor: [new THREE.BoxGeometry(0.6, 0.36, 0.03), lit('#1b1d22', 0.05)],
     screenA: [new THREE.PlaneGeometry(0.56, 0.32), new THREE.MeshBasicMaterial({ map: codeScreen(0) })],
     screenB: [new THREE.PlaneGeometry(0.56, 0.32), new THREE.MeshBasicMaterial({ map: codeScreen(1) })],
     stand: [new THREE.BoxGeometry(0.05, 0.2, 0.05), lit('#2a2c31', 0.1)],
     foot: [new THREE.BoxGeometry(0.22, 0.015, 0.16), lit('#2a2c31', 0.1)],
-    tower: [new THREE.BoxGeometry(0.2, 0.42, 0.42), lit('#1f2126', 0.08)],
-    keyboard: [new THREE.BoxGeometry(0.44, 0.02, 0.14), lit('#2f3238', 0.15)],
-    mouse: [new THREE.BoxGeometry(0.06, 0.02, 0.1), lit('#2f3238', 0.15)],
-    seat: [new THREE.BoxGeometry(0.48, 0.07, 0.46), lit('#2f3b52', 0.25)],
-    back: [new THREE.BoxGeometry(0.46, 0.52, 0.06), lit('#2f3b52', 0.25)],
-    post: [new THREE.CylinderGeometry(0.03, 0.03, 0.38, 8), lit('#555a63', 0.15)],
-    base: [new THREE.CylinderGeometry(0.3, 0.3, 0.04, 16), lit('#3a3d44', 0.15)],
     mug: [new THREE.CylinderGeometry(0.04, 0.035, 0.1, 10), lit('#e9e4da', 0.35)],
     spine: [new THREE.BoxGeometry(2.9, 0.4, 0.04), lit('#56657a', 0.3, { roughness: 0.95 })],
   };
-  const mats = Object.fromEntries(Object.keys(parts).map((k) => [k, []]));
+  const PROPS = ['desk', 'officeChair', 'pcCase', 'keyboard', 'mouse', 'mousePad', 'books', 'books2', 'cactus', 'cactus2', 'deskLamp', 'notepad', 'sodaCan', 'cupcakeCherry', 'hotdog', 'plantDesk', 'stickyNote'];
+  const GLOW = 0.3; // même clarté que les matériaux `lit`
+  const CABINET_H = propSize('cabinet').y;
+  const RUG_Y = 0.015 - propSize('rugStripes').y; // seul le dessus du tapis dépasse de la moquette
+  const CARPET_Y = 0.01; // centre du tapis juste au-dessus de la moquette, sous les ombres (shadows.js)
+  const mats = Object.fromEntries([...Object.keys(parts), ...PROPS].map((k) => [k, []]));
   const deskM = new THREE.Matrix4(), local = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   const put = (key, x, y, z, ry = 0) => mats[key].push(deskM.clone().multiply(
     local.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, ry), one)));
@@ -184,24 +182,30 @@ export function buildOffice(scene, env) {
   // Poste : l'utilisateur est côté +Z local, les deux écrans au fond (-Z local).
   function workstation(x, z, ry, room) {
     deskM.compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(up, ry), one);
-    put('top', 0, 0.74, 0);
-    put('leg', -0.67, 0.36, 0);
-    put('leg', 0.67, 0.36, 0);
+    put('desk', 0, 0, 0);
     for (const [mx, ang, scr] of [[-0.31, 0.16, 'screenA'], [0.31, -0.16, 'screenB']]) { // deux écrans
       put('monitor', mx, 1.12, -0.2, ang);
       put(scr, mx + Math.sin(ang) * 0.016, 1.12, -0.2 + Math.cos(ang) * 0.016, ang);
       put('stand', mx, 0.86, -0.23);
       put('foot', mx, 0.765, -0.23);
     }
-    put('tower', 0.55, 0.21, -0.12);
-    put('keyboard', -0.05, 0.77, 0.1);
-    put('mouse', 0.3, 0.77, 0.12);
-    const cz = 0.72;
-    put('seat', 0, 0.48, cz);
-    put('post', 0, 0.27, cz);
-    put('base', 0, 0.04, cz);
-    put('back', 0, 0.8, cz + 0.24);
-    if (rnd() < 0.5) put('mug', -0.55, 0.81, 0.05);
+    put('pcCase', 0.5, 0, -0.12, Math.PI / 2);
+    put('keyboard', -0.05, 0.76, 0.1);
+    put('mousePad', 0.32, 0.76, 0.1);
+    put('mouse', 0.32, 0.765, 0.1);
+    put('officeChair', 0, 0, 0.72, Math.PI); // dossier côté allée, assise vers le bureau
+    // un peu de vie sur le bureau
+    const r = rnd();
+    if (r < 0.35) put('mug', -0.5, 0.81, 0.05);
+    else if (r < 0.55) put(rnd() < 0.5 ? 'books' : 'books2', -0.45, 0.76, 0.0, rnd() * 0.6 - 0.3);
+    else if (r < 0.7) put(rnd() < 0.5 ? 'cactus' : 'cactus2', -0.52, 0.76, -0.1);
+    else if (r < 0.8) put('notepad', -0.45, 0.76, 0.12, rnd() * 0.5);
+    else if (r < 0.88) put('deskLamp', -0.52, 0.76, -0.18, 0.5);
+    else if (r < 0.92) put('plantDesk', -0.52, 0.76, -0.12);
+    else if (r < 0.96) put('sodaCan', -0.5, 0.76, 0.05);
+    else if (r < 0.98) put('cupcakeCherry', -0.5, 0.76, 0.08);
+    else put('hotdog', -0.45, 0.76, 0.1, 0.4);
+    if (rnd() < 0.3) put('stickyNote', -0.52, 1.17, -0.18, 0.16); // post-it sur l'écran de gauche
     // place assise : sur la chaise, tourné vers le bureau
     const sx = x + Math.sin(ry) * 0.62, sz = z + Math.cos(ry) * 0.62;
     seats.push({ id: seats.length, x: toUnits(sx), y: toUnits(sz), heading: ry + Math.PI, room });
@@ -226,6 +230,7 @@ export function buildOffice(scene, env) {
   };
 
   let roomIndex = 0;
+  const roomSpots = []; // pour l'habillage des salles, plus bas
   for (const side of [-1, 1]) { // -1 : salles au nord du couloir, 1 : au sud
     const front = side * CORRIDOR, backZ = side * 9.95;
     for (let i = 0; i < ROOM_X.length - 1; i++) {
@@ -239,6 +244,7 @@ export function buildOffice(scene, env) {
       box(0.07, H, 0.07, frame, rx + DOOR_W / 2, H / 2, front);
       // plaque au nom de la salle, au-dessus de la porte (lisible depuis le couloir et la caméra)
       const plate = textPlane(name, { w: 1.3, h: 0.32, font: '700 {s}px system-ui, sans-serif', color: '#ffffff', bg: '#2b2f38', px: 512 });
+      plate.material.color.setScalar(0.8); // texte sous le seuil du halo
       plate.position.set(rx, 2.35, front - side * 0.04);
       if (side < 0) plate.rotation.y = 0; else plate.rotation.y = Math.PI;
       scene.add(plate);
@@ -255,6 +261,7 @@ export function buildOffice(scene, env) {
       const bz = side * 9.15;
       workstation(rx, bz, side < 0 ? 0 : Math.PI, name);
       rect(rx - 0.75, Math.min(bz, side * 9.95) - 0.4, rx + 0.75, Math.max(bz, side * 9.95) + 0.4);
+      roomSpots.push({ x0, rx, iz, side });
     }
   }
   // cloison entre le hall d'accueil et la première salle de chaque côté : déjà posée (x = 18.6)
@@ -265,20 +272,106 @@ export function buildOffice(scene, env) {
     mats[k].forEach((m, i) => im.setMatrixAt(i, m));
     scene.add(im);
   }
+  for (const k of PROPS) scene.add(instanced(k, mats[k], { glow: GLOW, shadow: k === 'desk' || k === 'officeChair' }));
 
-  // ---------- plantes ----------
-  const potMat = lit('#d9d4cc', 0.3), leafMat = lit('#3f8f4e', 0.22, { roughness: 0.9 });
-  for (const [x, z] of [[10.9, -9.3], [10.9, 9.3], [18.0, -9.3], [18.0, 9.3], [44.4, 0]]) {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.5, 16), potMat);
-    pot.position.set(x, 0.25, z);
-    scene.add(pot);
-    for (let i = 0; i < 4; i++) {
-      const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28 + rnd() * 0.12, 0), leafMat);
-      leaf.position.set(x + (rnd() - 0.5) * 0.3, 0.75 + i * 0.22, z + (rnd() - 0.5) * 0.3);
-      scene.add(leaf);
-    }
-    circle(x, z, 0.35);
+  // ---------- plantes, coin d'attente, tableaux ----------
+  const place = (name, x, z, ry = 0, y = 0) => {
+    const o = prop(name, { glow: GLOW, shadow: y === 0 }); // ombre pour ce qui est posé au sol
+    o.position.set(x, y, z);
+    o.rotation.y = ry;
+    scene.add(o);
+    return o;
+  };
+  for (const [x, z, name] of [[10.8, 9.2, 'plantTall'], [18.0, -9.3, 'plantTall'], [18.0, 9.3, 'plantBush'], [44.3, 0.9, 'plantTall'], [44.3, -0.9, 'plantTall']]) {
+    place(name, x, z, rnd() * Math.PI * 2);
+    circle(x, z, 0.4);
   }
+  // plantes du couloir, contre les façades des salles
+  for (let i = 1; i < ROOM_X.length - 1; i++) for (const side of [-1, 1]) {
+    const x = ROOM_X[i], z = side * (CORRIDOR - 0.32);
+    place(i % 2 ? 'plantSmall' : 'plantBush', x, z, rnd() * Math.PI * 2);
+    circle(x, z, 0.3);
+  }
+  // coin d'attente du hall, contre le mur sud
+  place('sofa', 15.4, 9.35, Math.PI);
+  place('coffeeTable', 15.4, 8.25, 0);
+  place('armchair', 13.7, 8.3, Math.PI / 2);
+  place('armchair', 17.1, 8.3, -Math.PI / 2);
+  place('rugStripes', 15.4, 8.6, 0, RUG_Y);
+  place('donuts', 15.0, 8.25, 0.3, 0.27);
+  for (const dx of [0.45, 0.55, 0.5]) place('cookie', 15.4 + dx, 8.2 + (dx - 0.5) * 2, dx * 5, 0.27);
+  rect(13.2, 7.7, 17.6, 9.95);
+  // sur la banque d'accueil : radio, portable, lampe ; portemanteau à l'entrée
+  place('radio', 13.75, 3.6, Math.PI, 1.145);
+  place('laptopOpen', 12.3, 3.7, Math.PI, 1.145);
+  place('tableLamp', 11.35, 3.6, 0, 1.145);
+  place('coatRack', 10.55, 2.6, 0.4);
+  circle(10.55, 2.6, 0.25);
+  // étagères garnies (livres, plantes, cadres) : `ry` oriente l'étagère, ses planches sont à SHELF_LEVELS
+  const SHELF_LEVELS = [0.47, 0.85, 1.22];
+  const SHELF_ITEMS = [['books', 0.3], ['books2', 0.3], ['booksAlt', 0.3], ['books2Alt', 0.26], ['bookSet', 0.3], ['cactus', 0.1], ['cactus3', 0.1],
+    ['cactus4', 0.1], ['photo', 0.2], ['plantDesk', 0.15]];
+  function shelf(x, z, ry) {
+    place('shelves', x, z, ry);
+    const ax = Math.cos(ry), az = -Math.sin(ry); // axe de la longueur de l'étagère
+    for (const y of SHELF_LEVELS) {
+      for (let u = -0.52; u < 0.5;) {
+        if (rnd() < 0.2) { u += 0.18; continue; } // un vide de temps en temps
+        const [name, w] = SHELF_ITEMS[Math.floor(rnd() * SHELF_ITEMS.length)];
+        if (u + w > 0.56) break;
+        place(name, x + ax * (u + w / 2), z + az * (u + w / 2), ry + (rnd() - 0.5) * 0.4, y);
+        u += w + 0.04;
+      }
+    }
+    if (rnd() < 0.6) place('plantDesk', x + ax * 0.35, z + az * 0.35, rnd() * 6, 1.6);
+  }
+
+  // salles : tableau au-dessus du poste du fond (nord), étagères, tapis sous l'îlot, rangement, poubelle, plante
+  for (let i = 0; i < ROOM_X.length - 1; i++) {
+    const rx = (ROOM_X[i] + ROOM_X[i + 1]) / 2;
+    place(i % 2 ? 'paintingSmall' : 'painting', rx, -9.98, 0, 1.55);
+    shelf(ROOM_X[i + 1] - 0.85, -9.8, 0);
+    shelf(ROOM_X[i + 1] - 0.85, 9.8, Math.PI);
+    rect(ROOM_X[i + 1] - 1.5, -9.95, ROOM_X[i + 1] - 0.2, -9.6);
+    rect(ROOM_X[i + 1] - 1.5, 9.6, ROOM_X[i + 1] - 0.2, 9.95);
+  }
+  for (const { x0, rx, iz, side } of roomSpots) {
+    place('carpetRect', rx, iz, 0, CARPET_Y);
+    place('cabinet', x0 + 0.65, side * 9.7, side < 0 ? 0 : Math.PI); // buffet à tiroirs, une plante ou des livres dessus
+    const onCabinet = rnd();
+    place(onCabinet < 0.35 ? 'plantDesk' : onCabinet < 0.7 ? 'books2Alt' : 'tableLamp', x0 + 0.65, side * 9.7, rnd() * 6, CABINET_H);
+    if (rnd() < 0.45) { // cartons pas encore déballés
+      place('boxClosed', x0 + 1.55, side * 9.62, rnd() * 0.4);
+      place(rnd() < 0.5 ? 'boxOpen' : 'boxClosed', x0 + 1.5, side * 9.6, rnd() * 0.6, propSize('boxClosed').y);
+      rect(x0 + 1.25, side < 0 ? -9.95 : 9.3, x0 + 1.85, side < 0 ? -9.3 : 9.95);
+    }
+    rect(x0 + 0.1, side < 0 ? -9.95 : 9.2, x0 + 1.2, side < 0 ? -9.2 : 9.95);
+    place('trash', rx + 1.75, iz + side * 0.45, rnd() * 6);
+    const pz = side * (CORRIDOR + 0.45);
+    place('plantSlim', x0 + 0.42, pz, rnd() * 6);
+    circle(x0 + 0.42, pz, 0.3);
+  }
+
+  // ---------- coin café du hall, contre le mur nord ----------
+  const COUNTER = 0.96; // hauteur du plan de travail
+  place('fridge', 10.75, -9.6, 0);
+  place('kitchenSink', 11.47, -9.64, 0);
+  place('kitchenDrawers', 12.07, -9.64, 0);
+  place('kitchenDrawers', 12.67, -9.64, 0);
+  rect(10.3, -9.95, 13.0, -9.25);
+  place('coffeeMachine', 11.98, -9.7, 0, COUNTER);
+  place('coffeeJar', 12.25, -9.66, 0, COUNTER);
+  place('microwave', 12.67, -9.72, 0, COUNTER);
+  // mange-debout et tabourets hauts
+  place('barTable', 11.75, -7.7, 0);
+  for (const dx of [-0.5, 0.5]) for (const dz of [-0.62, 0.62]) place('highStool', 11.75 + dx, -7.7 + dz, rnd() * 6);
+  place('croissant', 11.3, -7.65, 0.6, 1.0);
+  place('sodaCan', 12.4, -7.75, 0, 1.0);
+  place('donuts', 11.75, -7.7, 0.4, 1.0);
+  for (const [name, dx, dz] of [['apple', 0.32, 0.08], ['orange', 0.4, -0.02], ['apple', 0.36, -0.1], ['orange', 0.28, -0.05]]) {
+    place(name, 11.75 + dx, -7.7 + dz, rnd() * 6, 1.0);
+  }
+  rect(10.8, -8.1, 12.7, -7.3);
 
   // ---------- tableau blanc ----------
   const boardCanvas = document.createElement('canvas');

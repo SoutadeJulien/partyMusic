@@ -3,8 +3,9 @@ import { HOSTED } from './config.js';
 
 export const SECURITY_HEADERS = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
-    "img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    // blob: : textures intégrées aux modèles 3D, que le chargeur glTF lit par des URL blob locales
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' blob:; " +
+    "img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',

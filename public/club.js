@@ -2,7 +2,9 @@
 // Coordonnées 3D en mètres, centre de la salle = (0, 0), nord = -Z (mur du bar).
 // Les obstacles sont renvoyés en « unités salle » pour la gestion des collisions du joueur.
 import * as THREE from './vendor/three/three.module.min.js';
-import { makeHuman, animate, CLOTHES, SKINS, HAIRS, pick } from './humans.js';
+import { makeHuman, animate, pick } from './humans.js';
+import { prop } from './props.js';
+import { createClubParticles } from './particles.js';
 import { DANCES } from './shared.js';
 import { createObstacles } from './obstacles.js';
 
@@ -27,6 +29,13 @@ export function buildClub(scene, env) {
   const spinners = [];
   const crowd = [];
   const add = (o) => { scene.add(o); return o; };
+  // objet du décor (props.js), à peine lumineux : le club reste sombre
+  const place = (name, x, z, ry = 0, y = 0) => {
+    const o = prop(name, { glow: 0.06, shadow: y === 0 });
+    o.position.set(x, y, z);
+    o.rotation.y = ry;
+    return add(o);
+  };
   function box(w, h, d, material, x, y, z, parent = scene) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     m.position.set(x, y, z);
@@ -169,7 +178,7 @@ export function buildClub(scene, env) {
     }
   }
   // le DJ
-  const dj = makeHuman({ top: '#111111', bottom: '#1d3557', skin: '#c68863', hair: '#151515', bun: false, sleeves: true, scale: 1.02 });
+  const dj = makeHuman({ rnd, gender: 'men', outfit: 'CasualHoodie', head: 'Casual2', top: '#111111', skin: '#c68863', scale: 1 });
   dj.root.position.set(0, 0.3, -0.45);
   const phones = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 6, 20, Math.PI), darkMetalMat);
   phones.position.y = 0.02;
@@ -196,6 +205,13 @@ export function buildClub(scene, env) {
     add(stack);
   }
   circle(0, 0, 3.3);
+  // canons à CO2 au pied de la scène (deux devant, deux derrière), déclenchés sur les montées (particles.js)
+  const JETS = [30, -30, 150, -150].map((deg) => [Math.sin(deg * Math.PI / 180) * 3.55, Math.cos(deg * Math.PI / 180) * 3.55]);
+  for (const [x, z] of JETS) {
+    cyl(0.16, 0.2, 0.4, darkMetalMat, x, 0.2, z, scene, 12);
+    cyl(0.07, 0.07, 0.04, ledSoft, x, 0.41, z, scene, 12);
+    circle(x, z, 0.25);
+  }
 
   // ---------- mur du fond et enseignes néon ----------
 
@@ -258,31 +274,34 @@ export function buildClub(scene, env) {
   for (let i = 0; i < 9; i++) {
     cyl(0.035, 0.025, 0.1, cocktailMats[i % 4], -3.6 + i * 0.9 + rnd() * 0.3, 1.22, -8.0 + rnd() * 0.15);
   }
-  const velvetRed = std({ color: 0x7a0f2a, roughness: 0.75, envMapIntensity: 0.2 });
   const stoolX = [-3, -2, -1, 0, 1, 2, 3];
-  for (const x of stoolX) {
-    cyl(0.2, 0.2, 0.07, velvetRed, x, 0.78, -7.3);
-    cyl(0.03, 0.03, 0.75, metalMat, x, 0.4, -7.3, scene, 8);
-    cyl(0.2, 0.22, 0.03, metalMat, x, 0.015, -7.3);
-  }
+  for (const x of stoolX) place('barStool', x, -7.3, rnd() * Math.PI);
   neonSign('BAR', '#ff3d7f', 0, 3.55, -9.99, 3.2);
   rect(-4.3, -10, 4.3, -7.05);
 
   const barmen = [0, 1].map((i) => {
-    const h = makeHuman({ top: '#0b0b0b', bottom: '#0b0b0b', sleeves: false, skin: pick(SKINS, rnd()), hair: pick(HAIRS, rnd()) });
+    const h = makeHuman({ rnd, outfit: 'Suit' });
     h.root.position.set(i ? 2 : -2, 0, -9.15);
     add(h.root);
     return { h, x: i ? 2 : -2, target: i ? 2 : -2, wait: 1 + rnd() * 3 };
   });
   for (const i of [0, 2, 3, 5]) {
-    const h = makeHuman({ top: pick(CLOTHES, rnd()), bottom: pick(CLOTHES, rnd()), skin: pick(SKINS, rnd()), hair: pick(HAIRS, rnd()) });
+    const h = makeHuman({ rnd });
     h.root.position.set(stoolX[i], 0, -7.3);
     h.root.rotation.y = Math.PI; // face au bar
     add(h.root);
     crowd.push({ h, mode: 'sit', seatY: 0.82 });
+    place(rnd() < 0.5 ? 'milkshake' : 'sodaCan', stoolX[i] + 0.15, -7.95, 0, 1.17); // sa boisson sur le comptoir
   }
 
   // ---------- carré VIP (coin nord-ouest) ----------
+
+  // tenues habillées, haut dans les tons du carré
+  const vip = () => {
+    const gender = rnd() < 0.5 ? 'men' : 'women';
+    return makeHuman({ rnd, gender, outfit: gender === 'men' ? 'Suit' : pick(['Formal', 'Suit'], rnd()),
+      top: pick(['#111111', '#ffffff', '#b5179e', '#d4a73a'], rnd()) });
+  };
 
   const carpet = std({ color: 0x2a0f3d, roughness: 0.95, envMapIntensity: 0.1 });
   box(5.3, 0.14, 5.3, carpet, -7.25, 0.07, -7.25);
@@ -306,7 +325,7 @@ export function buildClub(scene, env) {
   }
   // cierge magique sur la bouteille (scintillement doux, pas de flash)
   const sparkMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe08a).multiplyScalar(2.2) });
-  const spark = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), sparkMat);
+  const spark = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), sparkMat); // cœur du cierge (les étincelles : particles.js)
   spark.position.set(-7.4, 1.08, -7.5);
   add(spark);
   // potelets dorés et cordons
@@ -334,21 +353,25 @@ export function buildClub(scene, env) {
   rect(-10, -10, -8.9, -5.35);
   rect(-8.95, -10, -5.05, -8.9);
   circle(-7.5, -7.5, 0.62);
+  // de quoi grignoter sur la table, un lampadaire dans le coin
+  place('cake', -7.8, -7.2, 0.4, 0.62); // c'est l'anniversaire de quelqu'un
+  for (const [x, z] of [[-7.15, -7.7], [-7.3, -7.1], [-7.85, -7.75]]) place('soda', x, z, 0, 0.62);
+  place('floorLamp', -4.95, -9.6, 0, 0.14);
   for (const z of [-8.3, -7.2, -6.1]) {
-    const h = makeHuman({ top: pick(['#111111', '#ffffff', '#b5179e', '#d4a73a'], rnd()), bottom: '#111111', skin: pick(SKINS, rnd()), hair: pick(HAIRS, rnd()) });
+    const h = vip();
     h.root.position.set(-9.25, 0, z);
     h.root.rotation.y = Math.PI / 2;
     add(h.root);
     crowd.push({ h, mode: 'sit', seatY: 0.56 });
   }
   for (const x of [-8.0, -6.7, -5.6]) {
-    const h = makeHuman({ top: pick(['#111111', '#ffffff', '#b5179e', '#d4a73a'], rnd()), bottom: '#111111', skin: pick(SKINS, rnd()), hair: pick(HAIRS, rnd()) });
+    const h = vip();
     h.root.position.set(x, 0, -9.25);
     add(h.root);
     crowd.push({ h, mode: 'sit', seatY: 0.56 });
   }
   for (const [x, z] of [[-6.0, -6.4], [-5.5, -7.6]]) {
-    const h = makeHuman({ top: pick(['#d4a73a', '#ffffff', '#b5179e'], rnd()), skin: pick(SKINS, rnd()), hair: pick(HAIRS, rnd()) });
+    const h = vip();
     h.root.position.set(x, 0.14, z);
     h.root.rotation.y = Math.atan2(-x, -z); // tourné vers le DJ
     add(h.root);
@@ -371,11 +394,39 @@ export function buildClub(scene, env) {
     topRing.position.set(x, 4.57, z);
     add(topRing);
     circle(x, z, 1.0);
-    const h = makeHuman({ top: pick(['#ff006e', '#f72585', '#4cc9f0', '#ffbe0b', '#ffffff'], rnd()), bottom: '#111111',
-      skin: pick(SKINS, rnd()), hair: pick(HAIRS, rnd()), sleeves: false });
+    const h = makeHuman({ rnd, gender: 'women', shadow: false, outfit: pick(['Punk', 'Formal', 'Casual'], rnd()),
+      top: pick(['#ff006e', '#f72585', '#4cc9f0', '#ffbe0b', '#ffffff'], rnd()) });
     add(h.root);
     return { h, x, z, speed: 0.7 + rnd() * 0.4 };
   });
+
+  // ---------- mange-debout au bord de la piste ----------
+
+  const DRINKS = ['milkshake', 'sodaCan', 'wine', 'soda'];
+  for (const [x, z] of [[-9.3, -2.6], [-9.3, 3.6], [9.3, -3.6], [9.3, 3.6]]) {
+    cyl(0.25, 0.28, 0.03, chromeMat, x, 0.015, z, scene, 24);   // pied
+    cyl(0.035, 0.035, 1.02, chromeMat, x, 0.53, z, scene, 10);  // fût
+    cyl(0.36, 0.36, 0.04, glossBlack, x, 1.06, z, scene, 32);   // plateau
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.012, 6, 40), ledSoft);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(x, 1.04, z);
+    add(ring);
+    for (let i = 0, n = 2 + Math.floor(rnd() * 2); i < n; i++) {
+      const a = rnd() * Math.PI * 2, r = 0.1 + rnd() * 0.15;
+      place(DRINKS[Math.floor(rnd() * DRINKS.length)], x + Math.cos(a) * r, z + Math.sin(a) * r, rnd() * 6, 1.08);
+    }
+    place('menu', x + 0.2, z - 0.12, Math.atan2(-x, -z), 1.08);
+    circle(x, z, 0.4);
+  }
+  place('blender', 1.6, -8.3, 0.3, 1.17); // pour les cocktails
+  place('blender', -2.4, -8.3, -0.2, 1.17);
+
+  // ---------- plantes dans les coins ----------
+
+  for (const [x, z, name] of [[5.0, -9.5, 'plantTall'], [9.35, -9.4, 'plantBig'], [9.35, 9.35, 'plantTall'], [-9.35, 9.35, 'plantBig']]) {
+    place(name, x, z, rnd() * Math.PI * 2);
+    circle(x, z, 0.45);
+  }
 
   // ---------- foule sur la piste ----------
 
@@ -397,17 +448,18 @@ export function buildClub(scene, env) {
     return 'bounce';
   }
   const dancers = [];
-  for (let tries = 0; dancers.length < 44 && tries < 4000; tries++) {
+  for (let tries = 0; dancers.length < 26 && tries < 4000; tries++) {
     const a = rnd() * Math.PI * 2, r = 4 + rnd() * 5.5;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (!validSpot(x, z, dancers)) continue;
-    const h = makeHuman({ top: pick(CLOTHES, rnd()), bottom: pick(CLOTHES, rnd()), skin: pick(SKINS, rnd()), hair: pick(HAIRS, rnd()),
-      bun: rnd() < 0.35, sleeves: rnd() < 0.5, scale: 0.92 + rnd() * 0.14 });
+    const h = makeHuman({ rnd });
     add(h.root);
     const d = { h, x, z, style: randomStyle(), power: rnd() < 0.2 ? 2 : rnd() < 0.3 ? 0 : 1,
       wander: rnd() < 0.3, walking: false, target: null, timer: 4 + rnd() * 10, heading: Math.atan2(-x, -z) };
     dancers.push(d);
   }
+
+  const particles = createClubParticles(scene, { jets: JETS, sparkler: [-7.4, 1.1, -7.5] });
 
   const turn = (from, to, k) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
 
@@ -418,6 +470,8 @@ export function buildClub(scene, env) {
   const ledHsl = { h: 0, s: 0, l: 0 };
 
   return {
+    /** Déclenche une montée (CO2, confettis) tout de suite. */
+    drop: () => particles.drop(),
     obstacles,
     update({ t, dt, beat, lvl, mode, ledColor }) {
       quietFor = lvl < 0.03 ? quietFor + dt : 0;
@@ -442,6 +496,7 @@ export function buildClub(scene, env) {
       }
       spark.scale.setScalar(0.75 + 0.25 * Math.sin(t * 9) * Math.sin(t * 5.3));
 
+      particles.update({ dt, lvl, beat, silent });
       animate(dj, silent ? 'idle' : 'dj', { t, beat, lvl });
 
       for (const b of barmen) {

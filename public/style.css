@@ -85,73 +85,102 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px
 #login p { margin: 6px 0 4px; }
 #login button { width: 100%; margin-top: 16px; }
 
-/* ----- salle ----- */
-#room { height: 100%; display: flex; flex-direction: column; }
-#room header {
-  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-  padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
-}
-#room header .grow { flex: 1; min-width: 0; }
-#nowplaying { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vol { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-.vol input { width: 110px; }
-#stage { flex: 1; position: relative; min-height: 0; }
+/* ----- salle : la 3D occupe tout l'écran, l'interface flotte dans les coins ----- */
+#room { height: 100%; }
+#stage { position: relative; height: 100%; overflow: hidden; }
 #canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
-#hud {
-  position: absolute; left: 16px; bottom: 16px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: 8px 12px; font-size: 13px; pointer-events: none;
-}
-#hud b { font-variant-numeric: tabular-nums; }
-#banner {
-  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
-  background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
-  padding: 6px 14px; font-size: 13px;
-}
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .note { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 input[type=file] { display: none; }
 details.note summary { cursor: pointer; color: var(--accent); }
 details.note ol { padding-left: 20px; margin: 8px 0; }
+/* icônes Lucide (icons.js) : au trait, de la couleur du texte */
+.icon { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; stroke-width: 2; }
+[data-icon] { display: inline-flex; }
+button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.icon-btn { padding: 7px 9px; }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
-/* ----- barre des lumières ----- */
-.lightbar {
-  position: absolute; right: 16px; bottom: 16px; max-width: calc(100% - 32px);
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: 8px; display: flex; flex-direction: column; gap: 6px;
+/* messages brefs, en haut au centre : problème de connexion, « X a pris la main »… */
+.alert, #banner {
+  position: absolute; left: 50%; transform: translateX(-50%); z-index: 10;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+  padding: 6px 14px; font-size: 13px; white-space: nowrap;
 }
-.lightbar .row { gap: 4px; }
-.lightbar button { padding: 4px 8px; font-size: 12px; }
-.lightbar button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.lightbar .swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
-.lightbar .swatch.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--panel) inset; }
-.lightbar .by { font-size: 11px; min-height: 0; }
-.lightbar .by:empty { display: none; }
-@media (max-width: 640px) {
-  #hud { bottom: auto; top: 12px; left: 12px; }
-}
+.alert { top: 12px; border-color: var(--warn); }
+#banner { top: 52px; }
 
-/* ----- barre « Ma danse » (en bas à gauche, au-dessus de l'indicateur de son) ----- */
-.lightbar.dancebar { right: auto; left: 16px; bottom: 56px; max-width: min(420px, calc(100% - 32px)); }
-@media (max-width: 900px) {
-  .lightbar.dancebar { bottom: auto; top: 56px; }
-}
+/* ----- coins et panneaux repliables (panels.js) ----- */
+.corner { position: absolute; display: flex; gap: 8px; align-items: flex-start; max-width: calc(100% - 24px); pointer-events: none; }
+.corner > * { pointer-events: auto; }
+.corner.top-left { top: 12px; left: 12px; max-width: min(380px, calc(50% - 24px)); }
+.corner.top-right { top: 12px; right: 12px; }
+.corner.bottom-center { bottom: 12px; left: 50%; transform: translateX(-50%); }
+.corner.bottom-right { bottom: 12px; right: 12px; align-items: flex-end; }
 
-/* ----- micro ----- */
-.voicebar {
-  position: absolute; right: 16px; top: 16px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px;
+.pod {
+  display: flex; flex-direction: column; min-width: 0;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); font-size: 13px;
 }
-.voicebar label { display: flex; align-items: center; gap: 8px; margin: 0; }
-.voicebar input[type=range] { width: 110px; }
-.voicebar .by { font-size: 11px; }
+.bottom-center .pod, .bottom-right .pod { flex-direction: column-reverse; } /* s'ouvrent vers le haut */
+.pod-head {
+  display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
+  border: 0; background: none; border-radius: 18px; padding: 6px 12px; font-size: 13px;
+}
+.pod .pod-head { justify-content: flex-start; }
+.pod-head:hover { background: var(--bg); }
+.pod.open .pod-head { color: var(--accent); }
+.pod-body { display: none; padding: 4px 12px 12px; }
+.pod.open .pod-body { display: flex; flex-direction: column; gap: 8px; }
+.pod-body .note { margin: 0; }
+.key { font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.pod.open .pod-head .key { display: none; }
 
-/* ----- indication près du tableau ----- */
+.pod-body .row { gap: 4px; }
+.pod-body .row button, .pod-body > button { padding: 4px 9px; font-size: 12px; }
+.pod-body button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.pod-body .swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
+.pod-body .swatch.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--panel) inset; }
+.pod-body .by { font-size: 11px; }
+.pod-body .by:empty { display: none; }
+#podMusic { max-width: 100%; }
+#podMusic .pod-body { min-width: 240px; }
+#hudVol { font-variant-numeric: tabular-nums; }
+#podDance .pod-body { width: min(440px, calc(100vw - 24px)); }
+#podLights .pod-body { width: min(300px, calc(100vw - 24px)); }
+
+.slider { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
+.slider input { flex: 1; min-width: 90px; }
+
+/* micro : toujours visible, à côté des présents */
+.mic {
+  width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); color: var(--muted);
+}
+.mic.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* présents */
+.people { list-style: none; margin: 0; padding: 0; min-width: 200px; max-height: 40vh; overflow: auto; }
+.people li { display: flex; align-items: center; gap: 2px; padding: 3px 0; white-space: nowrap; }
+.people .dot { background: var(--muted); }
+.people li.dj .dot { background: var(--ok); }
+.people li.speaking .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(79, 193, 131, 0.35); }
+
+/* aide */
+.help h2 { margin: 4px 0 0; }
+.help ul { margin: 0; padding-left: 18px; width: min(340px, calc(100vw - 48px)); }
+.help li { margin: 3px 0; }
+
+/* indication au-dessus du personnage (« E : s'installer ») */
 .hint {
-  position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%);
+  position: absolute; left: 50%; top: 64%; transform: translateX(-50%); /* sous le personnage */
   background: var(--panel); border: 1px solid var(--accent); color: var(--ink);
-  border-radius: 999px; padding: 8px 16px; font-weight: 600; pointer-events: none;
+  border-radius: 999px; padding: 6px 14px; font-weight: 600; pointer-events: none; white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .corner.bottom-center { left: 12px; transform: none; }
 }
 
 /* ----- tableau blanc (éditeur) ----- */
@@ -178,7 +207,7 @@ details.note ol { padding-left: 20px; margin: 8px 0; }
   background: #fff !important; font-weight: 600;
 }
 
-/* ----- panneau « Diffuser ma musique » (ouvert depuis l'en-tête) ----- */
+/* ----- panneau « Diffuser ma musique » (ouvert depuis le panneau Musique) ----- */
 .dj-panel {
   position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20;
   width: min(480px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto;
@@ -190,4 +219,3 @@ details.note ol { padding-left: 20px; margin: 8px 0; }
 .dj-playlist li { padding: 6px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 .dj-playlist li:hover { background: var(--bg); }
 .dj-playlist li.current { color: var(--accent); font-weight: 600; }
-#djName { white-space: nowrap; }

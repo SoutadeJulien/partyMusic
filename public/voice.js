@@ -2,7 +2,7 @@
 // qui ne le relaie qu'aux personnes assez proches. Chaque voix reçue est jouée avec un volume
 // et un placement gauche/droite qui dépendent de la distance entre les personnages.
 // Le micro est coupé par défaut ; il n'est demandé au navigateur qu'au premier clic sur « Micro ».
-import { el, shortcutsBlocked, releaseFocusOnClick } from './common.js';
+import { el, shortcutsBlocked, setIcon } from './common.js';
 import { AUDIO, voiceVolumeAt } from './shared.js';
 import { createEncoder, createPlayer } from './opus.js';
 
@@ -12,14 +12,16 @@ const SPEAKING_RMS = 0.02; // au-dessus de ce niveau, quelqu'un parle (anneau ve
  * @param {object} o
  * @param {AudioContext} o.ctx
  * @param {{send: Function}} o.stream
- * @param {HTMLElement} o.parent          où placer le bouton micro
+ * @param {HTMLButtonElement} o.button   bouton micro (toujours visible)
+ * @param {HTMLElement} o.volumeSlot      où placer le réglage du volume des voix
+ * @param {(msg: string) => void} o.notify message bref (micro refusé…)
  * @param {() => string} o.myId
  * @param {() => {x:number,y:number}} o.getMe
  * @param {(id:string) => {x:number,y:number}|undefined} o.getPeer
  * @param {(speaking:Set<string>) => void} o.onSpeaking
  * @param {() => number} [o.getYaw]   orientation de la caméra (pour le son gauche/droite)
  */
-export function createVoice({ ctx, stream, parent, myId, getMe, getPeer, onSpeaking, getYaw = () => 0 }) {
+export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId, getMe, getPeer, onSpeaking, getYaw = () => 0 }) {
   const voices = new Map(); // id -> { player, gain, pan, analyser, last }
   let micStream = null, micSource = null, encoder = null;
   const master = ctx.createGain();
@@ -29,20 +31,17 @@ export function createVoice({ ctx, stream, parent, myId, getMe, getPeer, onSpeak
   const buf = new Float32Array(256);
 
   // ---------- interface ----------
-  const btn = el('button', { type: 'button' });
   const vol = el('input', { type: 'range', min: '0', max: '1.5', step: '0.01', value: '1' });
   vol.oninput = () => master.gain.setTargetAtTime(+vol.value, ctx.currentTime, 0.05);
-  const tip = el('div', { className: 'by muted', textContent: 'Touche M · casque conseillé' });
-  const box = el('div', { className: 'voicebar' }, btn, el('label', {}, 'Voix', vol), tip);
-  releaseFocusOnClick(box);
-  parent.append(box);
-  const render = (err) => {
-    btn.className = encoder ? 'primary' : '';
-    btn.textContent = encoder ? '🎤 Micro activé' : '🎤 Micro coupé';
-    if (err) tip.textContent = err;
+  volumeSlot.append(el('label', { className: 'slider' }, 'Voix', vol));
+  const render = () => {
+    btn.classList.toggle('on', !!encoder);
+    setIcon(btn.querySelector('[data-icon]'), encoder ? 'mic' : 'mic-off');
+    btn.title = encoder ? 'Micro activé — M pour couper' : 'Micro coupé — M pour parler (casque conseillé)';
+    btn.setAttribute('aria-pressed', String(!!encoder));
   };
   render();
-  btn.onclick = () => setMic(!encoder);
+  btn.onclick = () => { btn.blur(); setMic(!encoder); };
   addEventListener('keydown', (e) => {
     if (e.code !== 'KeyM' || e.repeat || shortcutsBlocked(e)) return;
     setMic(!encoder);
@@ -55,7 +54,7 @@ export function createVoice({ ctx, stream, parent, myId, getMe, getPeer, onSpeak
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
         });
       } catch {
-        render('Micro refusé : autorise-le dans le navigateur (icône du cadenas).');
+        notify('Micro refusé : autorise-le dans le navigateur (icône du cadenas).');
         return;
       }
       await ctx.resume();

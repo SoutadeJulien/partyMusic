@@ -73,15 +73,16 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 
 1. Ouvrir l'adresse, saisir son prénom et le code d'accès.
 2. Se déplacer avec les **flèches**, **ZQSD** (AZERTY) / **WASD** (QWERTY), ou en **cliquant** sur le sol. La **molette** rapproche ou éloigne la caméra, le **clic droit maintenu** la fait tourner, la **touche C** la recentre.
-3. **Diffuser** : bouton **🎵 Diffuser** en haut, puis :
+   L'interface est repliée en pastilles dans les coins : un clic (ou sa touche) ouvre un panneau, **Échap** replie tout. L'aide des commandes est dans le panneau **Réglages** (roue dentée).
+3. **Diffuser** : panneau **Musique** en haut à gauche, bouton **Diffuser ma musique**, puis :
    - **Capturer un onglet** (Spotify web, YouTube…) : choisir l'onglet et cocher *Partager l'audio de l'onglet* — conseillé ;
    - **le son du PC** (Spotify Desktop…) : *Écran entier* + *Partager aussi l'audio du système* — tout le son du PC part, notifications comprises ;
    - **Fichiers…** : une playlist de fichiers audio.
 
    Si quelqu'un diffuse déjà, tu prends sa place (il est prévenu).
-4. Choisir sa danse dans la barre « Ma danse » ou avec les **touches 1 à 8**, et son intensité.
-5. Changer les lumières avec la barre en bas à droite (pour tout le monde).
-6. Parler : bouton **Micro** en haut à droite ou **touche M**. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
+4. Choisir sa danse avec les **touches 1 à 8**, ou dans le panneau **Danse** en bas (avec son intensité).
+5. Changer les lumières (pour tout le monde) : panneau **Lumières** en bas à droite ou **touche L**.
+6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
 7. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
 8. S'installer à un poste : près d'une chaise dans une salle, **touche E**. Touche E ou flèches pour se lever.
 
@@ -103,7 +104,7 @@ Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le
 
 ## Dépannage
 
-- **On n'entend rien** : quelqu'un doit diffuser (bouton 🎵), et il faut être près du DJ. Vérifier le volume en haut.
+- **On n'entend rien** : quelqu'un doit diffuser (bouton 🎵), et il faut être près du DJ. Vérifier le volume dans le panneau Musique.
 - **On n'entend pas un collègue** : il doit avoir activé son micro et être à moins de 12 m.
 - **« Ce navigateur ne sait pas lire le son de la salle »** : utiliser Chrome, Edge ou Firefox à jour.
 - **Écho** : mettre un casque. Pour diffuser, préférer la capture d'un **onglet** à celle du son système.
@@ -134,10 +135,15 @@ public/
   room.js              salle 3D : rendu, déplacements, collisions, caméra, postes, tableau
   club.js              décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
   office.js            open space Gear Productions : salles vitrées, postes double écran, accueil, tableau
-  lightshow.js         jeu de lumières : piste, projecteurs, lasers, boule à facettes
+  lightshow.js         jeu de lumières : piste, projecteurs et faisceaux, lasers, boule à facettes et ses reflets, fumée
+  shadows.js           ombres douces au sol (personnages, meubles)
+  particles.js         particules du club (three.quarks) : canons à CO2 et confettis sur les montées, cierge magique
   avatars.js           avatars des participants (anneau, étiquette, animation)
-  humans.js            personnages et animations (marche, danses, assis, DJ, barman, pole)
-  hud.js               panneaux « lumières » et « ma danse »
+  humans.js            personnages (assemblés tête/buste/jambes/pieds) et animations : clips marche/course/attente, poses calculées (danses, assis, DJ, barman, pole)
+  panels.js            panneaux repliables des coins (fermés par défaut, état mémorisé)
+  hud.js               contenu des panneaux « lumières » et « ma danse »
+  people.js            panneau « présents »
+  icons.js             icônes Lucide (ISC), générées par scripts/build-icons.js : npm run icons
   board.js             tableau blanc partagé (rendu et éditeur)
   obstacles.js         obstacles du décor et collisions
   pathfind.js          calcul du meilleur chemin (A*) pour le déplacement au clic
@@ -148,7 +154,11 @@ public/
   pcm-worklet.js       capture du son brut pour l'encodeur
   beat.js              détection du tempo pour caler les danses
   style.css            styles (thème clair/sombre automatique)
-  vendor/three/        Three.js 0.170.0 (MIT), servi tel quel
+  models/characters.glb personnages Quaternius (CC0), générés par scripts/build-models.js : npm run models
+  models/props.glb     objets du décor (VNB-Leo, Quaternius), générés par scripts/build-props.js : npm run props
+  props.js             chargement des objets du décor : prop(nom), instanced(nom, matrices)
+  vendor/three/        Three.js 0.170.0 (MIT), servi tel quel (+ GLTFLoader, SkeletonUtils)
+  vendor/quarks/       three.quarks 0.16.0 + quarks.core (MIT), imports redirigés vers vendor/three (0.17+ exige Three 0.182)
 test/                  tests (node:test) : syntaxe, modules purs, serveur complet
 .github/workflows/     ci.yml (tests sur chaque pull request), deploy.yml (tests puis déploiement)
 ```
@@ -166,7 +176,10 @@ Conventions :
 - **Une seule source de vérité** : toute règle connue des deux côtés (liste des danses, couleurs du tableau, portée des voix…) va dans `public/shared.js`, importé par le serveur et le navigateur. Le serveur valide tout ce qu'il reçoit (`server/validate.js`).
 - **Unités** : positions échangées en « unités salle » (1 unité = 2 cm), la 3D en mètres ; conversions `toUnits` / `toMeters`.
 - **Nouvelle route** : l'ajouter dans `server/routes.js` (et sa ligne dans l'en-tête du fichier), son appel dans `public/api.js`, un test dans `test/server.test.js`.
-- **Nouveau fichier du front** : rien à déclarer, tout fichier `.html`, `.js`, `.css`, `.svg`, `.png`, `.webp` de `public/` est servi (liste figée au démarrage du serveur).
+- **Nouveau fichier du front** : rien à déclarer, tout fichier `.html`, `.js`, `.css`, `.svg`, `.png`, `.webp`, `.glb` de `public/` est servi (liste figée au démarrage du serveur : relancer `npm run dev` après avoir ajouté un fichier).
+- **Icônes** : uniquement Lucide, via `<span data-icon="nom"></span>` (ou `setIcon`). Pour une nouvelle icône, l'ajouter à la liste de `scripts/build-icons.js`, puis `npm run icons` et commiter `public/icons.js` (un test vérifie qu'aucune icône utilisée ne manque).
+- **Personnages** : packs « Ultimate Modular Men » et « Ultimate Modular Women » de [Quaternius](https://quaternius.com) (CC0), à déposer dans `assets/ultimate_modular_men/` et `assets/ultimate_modular_women/` (dossier non versionné). Après un changement de `scripts/build-models.js` : `npm run models`, puis commiter `public/models/characters.glb`. Les tenues tirées au hasard sont dans `OUTFITS` (`public/humans.js`) ; un joueur a toujours le même personnage, tiré de son prénom.
+- **Objets du décor** : packs « Low Poly Office Set 2 » de [VNB-Leo](https://vnbp.itch.io/) (usage libre, revente interdite), « Ultimate House Interior », « Ultimate Food Pack » et « Junk Food Pack » de Quaternius, « Furniture Kit » de Kenney, « Furniture Bits » et « Restaurant Bits » de KayKit (tous CC0), dans `assets/`. Pour un nouvel objet, l'ajouter à `PROPS` dans `scripts/build-props.js` (fichier, axe vertical, taille voulue), puis `npm run props` et commiter `public/models/props.glb`.
 - Commentaires et textes en français. Fins de ligne LF, indentation 2 espaces (`.editorconfig`).
 
 ### Ne pas casser le déploiement
