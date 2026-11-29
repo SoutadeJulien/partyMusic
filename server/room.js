@@ -286,6 +286,14 @@ export function createRoom({ store }) {
     relayScreen(from, data) {
       if (data.length < 2 || data.length > SCREEN_PACKET_MAX) return;
       const kind = data[0];
+      if (kind === SCREEN.KEY_REQUEST) { // un spectateur demande une image clé à quelqu'un qui partage dans son box
+        if (data.length !== 9 || !from.limits.screen()) return;
+        const target = listeners.get(data.subarray(1).toString('hex'));
+        if (target?.screenWs && target.screen !== null && target.screen === boxAt(from.x, from.y)) {
+          target.screenWs.send(Buffer.concat([Buffer.from([kind]), Buffer.from(from.id, 'hex')]));
+        }
+        return;
+      }
       if ((kind !== SCREEN.VIDEO && kind !== SCREEN.AUDIO) || from.screen === null) return;
       const now = Date.now();
       if (!from.limits.screen(now) || !from.limits.screenBytes?.(now, data.length)) return; // trop de paquets ou d'octets

@@ -346,3 +346,20 @@ test('partage d’écran : la qualité choisie fixe le plafond de débit ; une q
   assert.ok(viewer.screen.packets.length >= n - 1, `${viewer.screen.packets.length} paquets relayés`);
   for (const c of [a, viewer]) { c.screen.ws.close(); c.close(); }
 });
+
+test('partage d’écran : un spectateur du box peut demander une image clé à celui qui partage', async () => {
+  const sharer = await client('Partage'), viewer = await client('Spectatrice'), outside = await client('Dehors');
+  for (const c of [sharer, viewer, outside]) { await c.openEvents(); await c.openScreen(); }
+  await sharer.post('/api/pos', inBox(4));
+  await viewer.post('/api/pos', inBox(4, 40));
+  await outside.post('/api/pos', inBox(5));
+  assert.equal((await sharer.post('/api/screen', { on: true })).status, 204);
+  await sleep(100);
+  const ask = (c) => c.screen.ws.send(new Uint8Array([SCREEN.KEY_REQUEST, ...Buffer.from(sharer.id, 'hex')]));
+  ask(viewer);
+  ask(outside); // autre box : ignoré
+  await sleep(300);
+  const got = sharer.screen.packets.filter((p) => p[0] === SCREEN.KEY_REQUEST).map((p) => Buffer.from(p.subarray(1, 9)).toString('hex'));
+  assert.deepEqual(got, [viewer.id]);
+  for (const c of [sharer, viewer, outside]) { c.screen.ws.close(); c.close(); }
+});

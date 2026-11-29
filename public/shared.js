@@ -95,7 +95,9 @@ export const voiceReaches = (a, b) => sameBox(a, b) || Math.hypot(a.x - b.x, a.y
 // Client -> serveur : [type][données] ; serveur -> clients : [type][id émetteur sur 8 octets][données].
 // Image : [drapeaux][numéro d'ordre sur 4 octets][image compressée] ; drapeaux : bit 0 = image clé,
 // bits 1-2 = codec (SCREEN_CODECS). Son : Opus stéréo.
-export const SCREEN = { VIDEO: 1, AUDIO: 2 };
+// Demande d'image clé (un spectateur qui doit repartir de zéro) : spectateur -> serveur [3][id de celui qui partage] ;
+// serveur -> celui qui partage [3][id du spectateur].
+export const SCREEN = { VIDEO: 1, AUDIO: 2, KEY_REQUEST: 3 };
 export const SCREEN_MAX_PER_BOX = 4;   // mosaïque 2 x 2 sur la télé
 export const SCREEN_PACKET_MAX = 3 * 1024 * 1024; // une image clé en 4K peut dépasser le Mo
 /**
