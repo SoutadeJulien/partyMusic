@@ -1,6 +1,16 @@
 // Utilitaires du navigateur (DOM, clavier). Les règles partagées avec le serveur sont dans shared.js.
 
+import { ICONS } from './icons.js';
+
 export const $ = (s) => document.querySelector(s);
+
+/** Met l'icône `name` (icons.js) dans l'élément. */
+export function setIcon(e, name) {
+  e.dataset.icon = name;
+  e.innerHTML = ICONS[name] ?? ''; // SVG générés par scripts/build-icons.js : contenu sûr
+}
+/** Remplit tous les <span data-icon="…"> de la page. */
+export const applyIcons = (root = document) => root.querySelectorAll('[data-icon]').forEach((e) => setIcon(e, e.dataset.icon));
 
 /** Crée un élément : el('button', { className: 'on', textContent: 'OK', onclick }, ...enfants). */
 export function el(tag, props = {}, ...children) {

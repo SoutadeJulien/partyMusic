@@ -1,6 +1,6 @@
 // Page de la salle (la même pour tout le monde) : connexion, réception de la musique et des voix
 // via le serveur, diffusion par n'importe qui, et salle 3D (room.js).
-import { $ } from './common.js';
+import { $, applyIcons } from './common.js';
 import { api } from './api.js';
 import { AUDIO, SAMPLE_RATE } from './shared.js';
 import { createRoom } from './room.js';
@@ -8,11 +8,14 @@ import { createVoice } from './voice.js';
 import { createDj } from './dj.js';
 import { createStream } from './stream.js';
 import { createPlayer, opusSupported } from './opus.js';
+import { initPanels } from './panels.js';
+import { createPeople } from './people.js';
 
 let ctx, musicIn, gainNode, panNode, masterNode, speakerAnalyser, levels;
 let es = null;
 let stream = null, music = null, voice = null, dj = null;
 let currentDj = null; // { id, name } ou null
+let nowPlaying = '';
 
 const inRoom = () => !$('#room').classList.contains('hidden');
 
@@ -33,7 +36,12 @@ const room = createRoom({
     panNode.pan.setTargetAtTime(pan, ctx.currentTime, 0.06);
     $('#hudVol').textContent = `${Math.round(vol * 100)} %`;
   },
+  ui: { lights: $('#lightsSlot'), dance: $('#danceSlot'), danceLabel: $('#danceLabel') },
 });
+initPanels();
+const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), seatRoom: (id) => room.seatRoom(id) });
+
+applyIcons();
 
 // ---------- connexion ----------
 
@@ -96,6 +104,7 @@ function enterRoom() {
   $('#canvas').focus();
 
   es?.close();
+  setConn('Connexion…');
   es = api.events();
   es.addEventListener('welcome', (e) => {
     const w = JSON.parse(e.data);
@@ -104,18 +113,22 @@ function enterRoom() {
     room.setDance(w.dance);
     room.setBoard(w.board);
     room.setSeat(w.seat);
+    nowPlaying = w.nowPlaying || '';
     setDj(w.dj);
-    $('#nowplaying').textContent = w.nowPlaying || '';
-    setConn('ok', 'connecté');
+    setConn(null);
     stream.start();
   });
-  es.addEventListener('peers', (e) => room.setOthers(JSON.parse(e.data)));
+  es.addEventListener('peers', (e) => {
+    const list = JSON.parse(e.data);
+    room.setOthers(list);
+    people.update(list, room.me.id);
+  });
   es.addEventListener('board', (e) => room.boardRemote(JSON.parse(e.data)));
   es.addEventListener('lights', (e) => room.setLights(JSON.parse(e.data)));
   es.addEventListener('dj', (e) => setDj(JSON.parse(e.data)));
-  es.addEventListener('nowplaying', (e) => { $('#nowplaying').textContent = JSON.parse(e.data).title || ''; });
+  es.addEventListener('nowplaying', (e) => { nowPlaying = JSON.parse(e.data).title || ''; renderMusic(); });
   es.onerror = async () => {
-    setConn('bad', 'reconnexion…');
+    setConn('Connexion perdue, reconnexion…');
     const r = await api.me().catch(() => null);
     if (r && r.status === 401) { leaveRoom(); $('#loginError').textContent = 'Session expirée, reconnectez-vous.'; }
   };
@@ -127,14 +140,23 @@ function setDj(info) {
   currentDj = info;
   if (changed) { music?.close(); music = null; } // on repart d'un flux propre
   if (info && info.id !== room.me.id) dj?.replacedBy(info.name);
-  const mine = info?.id === room.me.id;
-  $('#djName').textContent = !info ? 'Personne ne diffuse — clique sur « 🎵 Diffuser »' : mine ? 'Tu diffuses :' : `DJ : ${info.name} —`;
+  renderMusic();
   room.setDj(info?.id ?? null);
 }
 
-function setConn(cls, text) {
-  $('#conn').innerHTML = `<span class="dot ${cls}"></span>`;
-  $('#conn').append(text);
+/** Panneau « Musique » : titre et DJ (visibles même replié). */
+function renderMusic() {
+  const mine = currentDj?.id === room.me.id;
+  const who = !currentDj ? '' : mine ? 'toi' : currentDj.name;
+  $('#nowplaying').textContent = !currentDj ? 'Personne ne diffuse' : `${nowPlaying || 'En direct'} · ${who}`;
+  $('#djName').textContent = !currentDj ? 'Lance ta musique : toute la salle l’entendra.'
+    : mine ? 'C’est toi qui diffuses.' : `DJ : ${currentDj.name}`;
+}
+
+/** L'état de la connexion ne s'affiche qu'en cas de problème (null : tout va bien). */
+function setConn(problem) {
+  $('#conn').textContent = problem ?? '';
+  $('#conn').classList.toggle('hidden', !problem);
 }
 
 function toast(text) {
@@ -171,16 +193,18 @@ function setupAudio() {
         music.push(bytes);
       } else if (kind === AUDIO.VOICE) voice.receive(id, bytes);
     },
-    onState: (ok) => { if (!ok && es) setConn('warn', 'son : reconnexion…'); else if (es) setConn('ok', 'connecté'); },
+    onState: (ok) => { if (es) setConn(ok ? null : 'Son coupé, reconnexion…'); },
   });
   voice = createVoice({
     ctx,
     stream,
-    parent: $('#stage'),
+    button: $('#micBtn'),
+    volumeSlot: $('#voiceSlot'),
+    notify: toast,
     myId: () => room.me.id,
     getMe: () => room.me,
     getPeer: (id) => room.getPeer(id),
-    onSpeaking: (ids) => room.setSpeaking(ids),
+    onSpeaking: (ids) => { room.setSpeaking(ids); people.setSpeaking(ids); },
     getYaw: () => room.getYaw(),
   });
   dj = createDj({ ctx, musicIn, analyser: speakerAnalyser, stream, notify: toast });

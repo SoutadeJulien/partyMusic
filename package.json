@@ -4,10 +4,16 @@
   "private": true,
   "description": "Boîte de nuit 3D et open space pour écouter de la musique et discuter entre collègues, son spatialisé.",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch-path=server --watch-path=server.js server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "icons": "node scripts/build-icons.js"
+  },
+  "devDependencies": {
+    "lucide-static": "^1.84.0"
   }
 }

@@ -61,7 +61,7 @@ export function createDj({ ctx, musicIn, analyser, stream, notify }) {
 
   function render() {
     $('#djBtn').classList.toggle('primary', live);
-    $('#djBtn').textContent = live ? '🎵 Tu diffuses' : '🎵 Diffuser';
+    $('#djBtnLabel').textContent = live ? 'Tu diffuses : gérer' : 'Diffuser ma musique';
     $('#djStop').disabled = !live;
   }
 

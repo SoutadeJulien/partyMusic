@@ -73,15 +73,16 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 
 1. Ouvrir l'adresse, saisir son prénom et le code d'accès.
 2. Se déplacer avec les **flèches**, **ZQSD** (AZERTY) / **WASD** (QWERTY), ou en **cliquant** sur le sol. La **molette** rapproche ou éloigne la caméra, le **clic droit maintenu** la fait tourner, la **touche C** la recentre.
-3. **Diffuser** : bouton **🎵 Diffuser** en haut, puis :
+   L'interface est repliée en pastilles dans les coins : un clic (ou sa touche) ouvre un panneau, **Échap** replie tout. L'aide des commandes est dans le panneau **Réglages** (roue dentée).
+3. **Diffuser** : panneau **Musique** en haut à gauche, bouton **Diffuser ma musique**, puis :
    - **Capturer un onglet** (Spotify web, YouTube…) : choisir l'onglet et cocher *Partager l'audio de l'onglet* — conseillé ;
    - **le son du PC** (Spotify Desktop…) : *Écran entier* + *Partager aussi l'audio du système* — tout le son du PC part, notifications comprises ;
    - **Fichiers…** : une playlist de fichiers audio.
 
    Si quelqu'un diffuse déjà, tu prends sa place (il est prévenu).
-4. Choisir sa danse dans la barre « Ma danse » ou avec les **touches 1 à 8**, et son intensité.
-5. Changer les lumières avec la barre en bas à droite (pour tout le monde).
-6. Parler : bouton **Micro** en haut à droite ou **touche M**. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
+4. Choisir sa danse avec les **touches 1 à 8**, ou dans le panneau **Danse** en bas (avec son intensité).
+5. Changer les lumières (pour tout le monde) : panneau **Lumières** en bas à droite ou **touche L**.
+6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
 7. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
 8. S'installer à un poste : près d'une chaise dans une salle, **touche E**. Touche E ou flèches pour se lever.
 
@@ -103,7 +104,7 @@ Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le
 
 ## Dépannage
 
-- **On n'entend rien** : quelqu'un doit diffuser (bouton 🎵), et il faut être près du DJ. Vérifier le volume en haut.
+- **On n'entend rien** : quelqu'un doit diffuser (bouton 🎵), et il faut être près du DJ. Vérifier le volume dans le panneau Musique.
 - **On n'entend pas un collègue** : il doit avoir activé son micro et être à moins de 12 m.
 - **« Ce navigateur ne sait pas lire le son de la salle »** : utiliser Chrome, Edge ou Firefox à jour.
 - **Écho** : mettre un casque. Pour diffuser, préférer la capture d'un **onglet** à celle du son système.
@@ -137,7 +138,10 @@ public/
   lightshow.js         jeu de lumières : piste, projecteurs, lasers, boule à facettes
   avatars.js           avatars des participants (anneau, étiquette, animation)
   humans.js            personnages et animations (marche, danses, assis, DJ, barman, pole)
-  hud.js               panneaux « lumières » et « ma danse »
+  panels.js            panneaux repliables des coins (fermés par défaut, état mémorisé)
+  hud.js               contenu des panneaux « lumières » et « ma danse »
+  people.js            panneau « présents »
+  icons.js             icônes Lucide (ISC), générées par scripts/build-icons.js : npm run icons
   board.js             tableau blanc partagé (rendu et éditeur)
   obstacles.js         obstacles du décor et collisions
   pathfind.js          calcul du meilleur chemin (A*) pour le déplacement au clic
@@ -167,6 +171,7 @@ Conventions :
 - **Unités** : positions échangées en « unités salle » (1 unité = 2 cm), la 3D en mètres ; conversions `toUnits` / `toMeters`.
 - **Nouvelle route** : l'ajouter dans `server/routes.js` (et sa ligne dans l'en-tête du fichier), son appel dans `public/api.js`, un test dans `test/server.test.js`.
 - **Nouveau fichier du front** : rien à déclarer, tout fichier `.html`, `.js`, `.css`, `.svg`, `.png`, `.webp` de `public/` est servi (liste figée au démarrage du serveur).
+- **Icônes** : uniquement Lucide, via `<span data-icon="nom"></span>` (ou `setIcon`). Pour une nouvelle icône, l'ajouter à la liste de `scripts/build-icons.js`, puis `npm run icons` et commiter `public/icons.js` (un test vérifie qu'aucune icône utilisée ne manque).
 - Commentaires et textes en français. Fins de ligne LF, indentation 2 espaces (`.editorconfig`).
 
 ### Ne pas casser le déploiement

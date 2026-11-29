@@ -10,7 +10,7 @@ import { RoomEnvironment } from './vendor/three/environments/RoomEnvironment.js'
 import { api } from './api.js';
 import { isModalOpen } from './common.js';
 import {
-  WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS,
+  WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS, DANCES,
   musicVolumeAt, toMeters, toUnits,
 } from './shared.js';
 import { buildClub } from './club.js';
@@ -47,8 +47,9 @@ const MOVE = {
  * @param {() => number} o.getLevel  niveau de la musique 0..1
  * @param {() => AnalyserNode|null} o.getAnalyser  analyse du son, pour suivre le tempo
  * @param {(vol: number, pan: number) => void} o.onFrame  volume et panoramique de la musique à appliquer
+ * @param {{lights: HTMLElement, dance: HTMLElement, danceLabel: HTMLElement}} o.ui  emplacements des panneaux
  */
-export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => null, onFrame }) {
+export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => null, onFrame, ui }) {
   const stage = canvas.parentElement;
   const me = { id: '', x: SPAWN.x, y: SPAWN.y, dance: { ...DEFAULT_DANCE }, seat: null };
   const others = new Map(); // id -> { name, x, y (reçues), dx, dy (affichées), dance, seat, avatar }
@@ -61,22 +62,24 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   // ---------- panneaux ----------
 
-  const lightBar = createLightBar(stage, (next) => {
+  const lightBar = createLightBar(ui.lights, (next) => {
     applyLights({ ...lights, ...next, by: '' });
     api.lights(lights.mode, lights.color);
   });
-  const danceBar = createDanceBar(stage, (next) => {
+  const danceBar = createDanceBar(ui.dance, ui.danceLabel, (next, viaKey) => {
     Object.assign(me.dance, next);
     danceBar.update(me.dance);
     api.dance(me.dance);
+    if (viaKey) flash(`Danse : ${DANCES.find(([k]) => k === me.dance.style)[1]}`); // panneau replié : on confirme
   });
   danceBar.update(me.dance);
 
+  // Indication au-dessus du personnage (« E : s'installer »…), ou message bref (flash).
   const hint = document.createElement('div');
   hint.className = 'hint hidden';
   stage.append(hint);
   let flashUntil = 0, flashText = '';
-  const flash = (text) => { flashText = text; flashUntil = performance.now() + 2000; };
+  function flash(text) { flashText = text; flashUntil = performance.now() + 1500; }
 
   // ---------- moteur 3D ----------
 
@@ -404,6 +407,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       if (st) { me.x = st.x; me.y = st.y; }
     },
     setBoard: (items) => board.setAll(items),
+    /** Salle d'un poste (« Atlas »…), ou null. */
+    seatRoom: (id) => seats[id]?.room ?? null,
     boardRemote: (msg) => board.remote(msg),
     /** Position (unités salle) d'un autre participant, telle qu'affichée. */
     getPeer(id) { const o = others.get(id); return o && { x: o.dx, y: o.dy }; },
