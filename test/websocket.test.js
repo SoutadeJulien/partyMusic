@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeFrame, decodeFrame, MAX_FRAME } from '../server/websocket.js';
+import { EventEmitter } from 'node:events';
+import { encodeFrame, decodeFrame, serveWebSocket, MAX_FRAME } from '../server/websocket.js';
 
 /** Trame telle qu'un navigateur l'envoie : masquée. */
 function clientFrame(opcode, payload, { fin = true, mask = [1, 2, 3, 4] } = {}) {
@@ -33,8 +34,9 @@ test('enchaîne deux trames collées dans le même paquet TCP', () => {
   assert.deepEqual([...a.data, ...b.data], [1, 2, 3]);
 });
 
-test('refuse les trames fragmentées, non masquées ou trop grandes', () => {
-  assert.ok(decodeFrame(clientFrame(0x2, Buffer.from([1]), { fin: false })).error);
+test('refuse les trames non masquées, trop grandes, ou de contrôle fragmentées', () => {
+  assert.equal(decodeFrame(clientFrame(0x2, Buffer.from([1]), { fin: false })).fin, false); // fragment de message : accepté
+  assert.ok(decodeFrame(clientFrame(0x9, Buffer.from([1]), { fin: false })).error); // ping fragmenté
   assert.ok(decodeFrame(Buffer.from([0x82, 0x01, 0x00])).error); // non masquée
   assert.ok(decodeFrame(Buffer.from([0x82, 0xff])).error); // longueur sur 64 bits
   const big = Buffer.from([0x82, 0x80 | 126, (MAX_FRAME + 1) >> 8, (MAX_FRAME + 1) & 255]);
@@ -62,4 +64,44 @@ test('accepte les grandes trames seulement si on le demande (partage d’écran)
   assert.equal(f.data[4], 1); // démasquée (0 ^ 1)
   assert.ok(decodeFrame(frame, 60000).error); // plus grande que la limite donnée
   assert.equal(decodeFrame(frame.subarray(0, 8), 1024 * 1024), null); // en-tête incomplet
+});
+
+/** Socket factice : ce que le serveur écrit, et des données « reçues » à volonté. */
+function fakeSocket() {
+  const s = new EventEmitter();
+  s.written = [];
+  s.writableLength = 0;
+  s.write = (b) => s.written.push(b);
+  s.end = (b) => { if (b) s.written.push(b); s.ended = true; };
+  s.destroy = () => {};
+  return s;
+}
+
+test('reconstitue un message découpé en plusieurs trames (comme Chrome pour les gros messages), même avec un ping au milieu', () => {
+  const socket = fakeSocket(), got = [];
+  serveWebSocket(socket, { onMessage: (m) => got.push(m), onClose: () => {}, maxFrame: 1000 });
+  const a = Buffer.alloc(300, 1), b = Buffer.alloc(300, 2), c = Buffer.alloc(100, 3);
+  const all = Buffer.concat([
+    clientFrame(0x2, a, { fin: false }), clientFrame(0x9, Buffer.from([7])), clientFrame(0x0, b, { fin: false }), clientFrame(0x0, c),
+    clientFrame(0x2, Buffer.from([9])),
+  ]);
+  for (let i = 0; i < all.length; i += 37) socket.emit('data', all.subarray(i, i + 37)); // arrivée par petits bouts
+  assert.equal(got.length, 2);
+  assert.deepEqual(got[0], Buffer.concat([a, b, c]));
+  assert.deepEqual([...got[1]], [9]);
+  assert.equal(socket.written.length, 1); // le pong
+  assert.ok(!socket.ended);
+});
+
+test('un message fragmenté reste limité en taille, et une suite sans début ferme la connexion', () => {
+  for (const frames of [
+    [clientFrame(0x2, Buffer.alloc(600), { fin: false }), clientFrame(0x0, Buffer.alloc(600))], // 1200 > 1000
+    [clientFrame(0x0, Buffer.alloc(10))],
+  ]) {
+    const socket = fakeSocket();
+    let closed = false;
+    serveWebSocket(socket, { onMessage: () => assert.fail('message inattendu'), onClose: () => { closed = true; }, maxFrame: 1000 });
+    socket.emit('data', Buffer.concat(frames));
+    assert.ok(closed && socket.ended);
+  }
 });
