@@ -1,5 +1,5 @@
 // État partagé de la salle : participants, DJ, titre en cours, lumières, tableau blanc, postes,
-// noms des box et partages d'écran.
+// noms des box, partages d'écran et allure des personnages.
 // Les entrées sont déjà validées (validate.js) : ce module ne fait que les transitions d'état et la diffusion.
 import crypto from 'node:crypto';
 import { emit, ssePing } from './http.js';
@@ -24,6 +24,9 @@ const coordsOf = (item) => item.p?.length ?? 2;
  * @property {{style: string, power: number}} dance
  * @property {number|null} seat
  * @property {number|null} screen  box où l'on partage son écran (null : pas de partage)
+ * @property {object|null} look    allure choisie (validLook), null : tirée du prénom
+ * @property {boolean} mic         micro ouvert (affiché au-dessus de la tête : barré sinon)
+ * @property {boolean} deaf        son coupé (casque barré au-dessus de la tête)
  * @property {import('node:http').ServerResponse|null} sse  flux d'événements ouvert (null = hors ligne)
  * @property {{send: Function, ping: Function, close: Function}|null} ws  WebSocket audio
  * @property {{send: Function, ping: Function, close: Function}|null} screenWs  WebSocket du partage d'écran
@@ -90,6 +93,9 @@ export function createRoom({ store }) {
         dance: { ...DEFAULT_DANCE },
         seat: null,
         screen: null,
+        look: store.lookOf(name),
+        mic: false,
+        deaf: false,
         sse: null,
         ws: null,
         screenWs: null,
@@ -100,6 +106,8 @@ export function createRoom({ store }) {
           audio: createRateLimiter(150, 300),
           screen: createRateLimiter(120, 240), // ~12 images + 50 paquets de son par seconde
           boxName: createRateLimiter(1, 5),
+          look: createRateLimiter(1, 5),
+          voiceState: createRateLimiter(5, 10),
         },
       };
       listeners.set(l.id, l);
@@ -114,8 +122,11 @@ export function createRoom({ store }) {
       l.offlineSince = 0;
       emit(res, 'welcome', {
         id: l.id, name: l.name, x: l.x, y: l.y, dance: l.dance, seat: l.seat,
-        nowPlaying, lights, board, dj: djInfo(), boxNames,
+        nowPlaying, lights, board, dj: djInfo(), boxNames, look: l.look,
+        // allures des autres : envoyées à part, pas dans « peers » qui part 10 fois par seconde
+        looks: Object.fromEntries(online().filter((o) => o.look && o.id !== l.id).map((o) => [o.id, o.look])),
       });
+      if (l.look) broadcast('look', { id: l.id, look: l.look }, l.id);
       peersDirty = true;
     },
     disconnectEvents(l, res) {
@@ -123,6 +134,7 @@ export function createRoom({ store }) {
       l.sse = null;
       l.offlineSince = Date.now();
       l.screen = null;
+      l.mic = false; // la page fermée, son micro l'est aussi
       if (dj === l.id) setDj(null);
       peersDirty = true;
     },
@@ -166,6 +178,24 @@ export function createRoom({ store }) {
       if (l.screen !== box && online().filter((o) => o.screen === box).length >= SCREEN_MAX_PER_BOX) return 'full';
       l.screen = box;
       peersDirty = true;
+      return true;
+    },
+
+    /** Micro ouvert / son coupé, montrés aux autres au-dessus de la tête. false si trop rapide. */
+    setVoiceState(l, { mic, deaf }) {
+      if (!l.limits.voiceState()) return false;
+      l.mic = mic;
+      l.deaf = deaf;
+      peersDirty = true;
+      return true;
+    },
+
+    /** Change son personnage (null : celui tiré du prénom), gardé en base pour ce prénom. false si trop rapide. */
+    setLook(l, look) {
+      if (!l.limits.look()) return false;
+      l.look = look;
+      store.setLook(l.name, look);
+      broadcast('look', { id: l.id, look });
       return true;
     },
 
@@ -248,7 +278,7 @@ export function createRoom({ store }) {
     flushPeers() {
       if (!peersDirty) return;
       peersDirty = false;
-      broadcast('peers', online().map(({ id, name, x, y, dance, seat, screen }) => ({ id, name, x, y, dance, seat, screen, dj: id === dj })));
+      broadcast('peers', online().map(({ id, name, x, y, dance, seat, screen, mic, deaf }) => ({ id, name, x, y, dance, seat, screen, mic, deaf, dj: id === dj })));
     },
 
     /** Ménage périodique : sessions hors ligne trop longtemps, et pings pour garder les connexions à travers les proxys. */

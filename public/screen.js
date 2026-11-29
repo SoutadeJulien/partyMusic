@@ -27,8 +27,9 @@ export const screenSupported = () => typeof VideoEncoder !== 'undefined' && type
  * @param {(b: number) => string} o.boxName
  * @param {(msg: string) => void} o.notify
  * @param {() => void} o.onChange    le partage local a commencé ou s'est arrêté
+ * @param {AudioNode} [o.output]     sortie du son des partages (le volume général)
  */
-export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange = () => {} }) {
+export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange = () => {}, output = ctx.destination }) {
   /** id -> { name, canvas, g, fig, dec, needKey, lastSeq, player, last, dirty } (nous compris, id = myId()) */
   const tiles = new Map();
   let sharers = []; // [{ id, name }] qui partagent dans notre box, d'après le serveur
@@ -37,7 +38,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
   let focus = null;  // id affiché seul dans la fenêtre « Écrans » (null : tous)
 
   const shareGain = ctx.createGain();
-  shareGain.connect(ctx.destination);
+  shareGain.connect(output);
 
   const stream = createStream({
     url: api.screenUrl(),

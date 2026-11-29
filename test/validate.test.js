@@ -72,3 +72,16 @@ test('tableau : textes nettoyés et bornés', () => {
   assert.equal(validBoardItem({ t: 'text', c: '#e63946', s: 50, x: 0.2, y: 0.3, text: 'a' }), null);
   assert.equal(validBoardItem({ t: 'image' }), null);
 });
+
+test('personnage : seules les pièces et couleurs proposées passent', async () => {
+  const { validLook } = await import('../server/validate.js');
+  const ok = { gender: 'men', outfit: 'Suit', head: 'Punk', skin: '#f3cfb3', hair: '#151515', top: '#e63946', bottom: null, scale: 1.01234 };
+  assert.deepEqual(validLook(ok), { ...ok, scale: 1.012 });
+  assert.equal(validLook(null), null); // personnage tiré du prénom
+  for (const bad of [
+    undefined, 'Suit', { ...ok, gender: '__proto__' }, { ...ok, gender: 'robots' },
+    { ...ok, outfit: 'Witch' },        // tenue de l'autre silhouette
+    { ...ok, head: 'Nope' }, { ...ok, skin: '#00ff00' }, { ...ok, hair: 'red' },
+    { ...ok, top: '#123456' }, { ...ok, bottom: undefined }, { ...ok, scale: 3 }, { ...ok, scale: '1' },
+  ]) assert.equal(validLook(bad), undefined, JSON.stringify(bad));
+});

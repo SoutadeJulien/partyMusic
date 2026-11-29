@@ -1,11 +1,13 @@
 // Données gardées d'un redémarrage à l'autre : base SQLite (node:sqlite, intégré à Node 22.13+ : aucun
 // paquet à compiler) dans DATA_DIR, dossier exclu du dépôt et du rsync de déploiement.
-// Aujourd'hui : les noms des box. Les fichiers et liens déposés iront ici aussi (fichiers dans DATA_DIR/files).
+// Aujourd'hui : les noms des box et l'allure choisie par chacun (liée au prénom).
+// Les fichiers et liens déposés iront ici aussi (fichiers dans DATA_DIR/files).
 //
 // Sans node:sqlite (Node trop ancien), le serveur démarre quand même : les données restent en mémoire.
 import fs from 'node:fs';
 import path from 'node:path';
 import { BOXES } from '../public/shared.js';
+import { validLook } from './validate.js';
 
 const sqlite = await import('node:sqlite').catch(() => null);
 
@@ -17,7 +19,17 @@ const MIGRATIONS = [
      by TEXT NOT NULL,            -- qui l'a renommé
      at INTEGER NOT NULL          -- quand (ms depuis 1970)
    )`,
+  `CREATE TABLE looks (
+     name TEXT PRIMARY KEY,       -- prénom en minuscules (pas de comptes : le prénom fait office d'identité)
+     look TEXT NOT NULL,          -- JSON, voir validLook
+     at INTEGER NOT NULL
+   )`,
 ];
+
+/** Clé d'un prénom : « Julien », « julien » et « JULIEN » retrouvent le même personnage. */
+const nameKey = (name) => String(name).trim().toLocaleLowerCase('fr');
+/** Allure relue en base, revalidée (les choix possibles ont pu changer depuis) ; null si absente ou devenue invalide. */
+const parseLook = (json) => { try { return validLook(JSON.parse(json)) ?? null; } catch { return null; } };
 
 function migrate(db) {
   const done = db.prepare('PRAGMA user_version').get().user_version;
@@ -36,11 +48,13 @@ function migrate(db) {
 
 /** Stockage en mémoire : même interface, rien n'est gardé (Node sans node:sqlite). */
 function memoryStore() {
-  const names = new Map();
+  const names = new Map(), looks = new Map();
   return {
     persistent: false,
     boxNames: () => names,
     setBoxName(box, name, by) { if (name === null) names.delete(box); else names.set(box, { name, by }); },
+    lookOf: (name) => looks.get(nameKey(name)) ?? null,
+    setLook(name, look) { if (look === null) looks.delete(nameKey(name)); else looks.set(nameKey(name), look); },
     close() {},
   };
 }
@@ -66,6 +80,9 @@ export function createStore(dir) {
     names: db.prepare('SELECT box, name, by FROM box_names'),
     setName: db.prepare('INSERT INTO box_names (box, name, by, at) VALUES (?, ?, ?, ?) ON CONFLICT (box) DO UPDATE SET name = excluded.name, by = excluded.by, at = excluded.at'),
     resetName: db.prepare('DELETE FROM box_names WHERE box = ?'),
+    look: db.prepare('SELECT look FROM looks WHERE name = ?'),
+    setLook: db.prepare('INSERT INTO looks (name, look, at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET look = excluded.look, at = excluded.at'),
+    resetLook: db.prepare('DELETE FROM looks WHERE name = ?'),
   };
 
   return {
@@ -78,6 +95,16 @@ export function createStore(dir) {
     setBoxName(box, name, by) {
       if (name === null) q.resetName.run(box);
       else q.setName.run(box, name, by, Date.now());
+    },
+    /** Allure choisie pour ce prénom, ou null (personnage tiré du prénom). */
+    lookOf(name) {
+      const row = q.look.get(nameKey(name));
+      return row ? parseLook(row.look) : null;
+    },
+    /** look null : on revient au personnage tiré du prénom. */
+    setLook(name, look) {
+      if (look === null) q.resetLook.run(nameKey(name));
+      else q.setLook.run(nameKey(name), JSON.stringify(look), Date.now());
     },
     close: () => db.close(),
   };

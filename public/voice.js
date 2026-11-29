@@ -21,12 +21,15 @@ const SPEAKING_RMS = 0.02; // au-dessus de ce niveau, quelqu'un parle (anneau ve
  * @param {(id:string) => {x:number,y:number}|undefined} o.getPeer
  * @param {(speaking:Set<string>) => void} o.onSpeaking
  * @param {() => number} [o.getYaw]   orientation de la caméra (pour le son gauche/droite)
+ * @param {AudioNode} [o.output]      sortie des voix (le volume général, que « couper le son » met à zéro)
+ * @param {(on: boolean) => void} [o.onMicChange]  micro ouvert ou coupé
  */
-export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId, getMe, getPeer, onSpeaking, getYaw = () => 0 }) {
+export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId, getMe, getPeer, onSpeaking, getYaw = () => 0,
+  output = ctx.destination, onMicChange = () => {} }) {
   const voices = new Map(); // id -> { player, gain, pan, analyser, last }
   let micStream = null, micSource = null, encoder = null;
   const master = ctx.createGain();
-  master.connect(ctx.destination);
+  master.connect(output);
   const micAnalyser = ctx.createAnalyser();
   micAnalyser.fftSize = 256;
   const buf = new Float32Array(256);
@@ -49,6 +52,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   });
 
   async function setMic(on) {
+    const was = !!encoder;
     if (on && !encoder) {
       try {
         micStream = await navigator.mediaDevices.getUserMedia({
@@ -71,6 +75,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
       micStream = micSource = null;
     }
     render();
+    if (was !== !!encoder) onMicChange(!!encoder);
   }
 
   // ---------- voix reçues ----------
@@ -122,8 +127,11 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   }, 80);
 
   return {
-    /** Coupe le micro (on quitte la salle). */
+    /** Coupe le micro (on quitte la salle, ou on coupe le son). */
     mute: () => setMic(false),
+    /** Ouvre ou coupe le micro. */
+    setMic,
+    isOn: () => !!encoder,
     /** Paquet de voix reçu du serveur. */
     receive(id, bytes) {
       const v = voiceOf(id);

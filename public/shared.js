@@ -82,6 +82,34 @@ export const SCREEN_MAX_PER_BOX = 4;   // mosaïque 2 x 2 sur la télé
 export const SCREEN_PACKET_MAX = 1024 * 1024;
 export const SCREEN_VIDEO = { codec: 'vp8', maxWidth: 1920, maxHeight: 1080, fps: 12, bitrate: 2_000_000, keyEvery: 2000 };
 
+// ---------- personnages ----------
+// Pièces et couleurs des personnages (humans.js), et choix possibles dans « Mon personnage ».
+
+export const SKINS = ['#f3cfb3', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a26'];
+export const CLOTHES = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#ff006e', '#fb5607',
+  '#3a86ff', '#06d6a0', '#ffbe0b', '#22223b', '#f1faee', '#9d0208', '#4cc9f0', '#b5179e'];
+export const HAIRS = ['#151515', '#3b2416', '#7a4a24', '#d8b45a', '#a83232', '#e8e8e8', '#5a3fa0', '#2b9fd6'];
+export const GENDERS = [['men', 'Homme'], ['women', 'Femme']];
+/** Tenues complètes par silhouette : [clé, libellé, poids dans le tirage au hasard]. Chacune a sa tête. */
+export const OUTFITS = {
+  men: [['Casual2', 'Décontracté', 4], ['CasualHoodie', 'Sweat à capuche', 4], ['Beach', 'Plage', 2], ['Punk', 'Punk', 2],
+    ['Suit', 'Costume', 3], ['Farmer', 'Fermier', 1], ['Worker', 'Ouvrier', 1], ['Adventurer', 'Aventurier', 1],
+    ['King', 'Roi', 0.3], ['Spacesuit', 'Astronaute', 0.3], ['Swat', 'Intervention', 0.3]],
+  women: [['Casual', 'Décontractée', 5], ['Formal', 'Habillée', 3], ['Punk', 'Punk', 2], ['Suit', 'Tailleur', 3],
+    ['Adventurer', 'Aventurière', 1], ['Witch', 'Sorcière', 0.6], ['Medieval', 'Médiévale', 0.6], ['Worker', 'Ouvrière', 1],
+    ['SciFi', 'Science-fiction', 0.3], ['Soldier', 'Soldate', 0.3]],
+};
+/** Têtes sans casque ni chapeau, échangées entre tenues par le tirage au hasard. */
+export const FREE_HEADS = {
+  men: ['Casual2', 'CasualHoodie', 'Beach', 'Punk', 'Suit', 'Adventurer'],
+  women: ['Casual', 'Formal', 'Punk', 'Suit', 'Adventurer'],
+};
+export const SCALE_RANGE = [0.94, 1.04];
+/**
+ * Allure choisie : { gender, outfit, head (tenue dont on prend la tête), skin, hair,
+ * top, bottom (couleur du haut / du bas, ou null : celle de la tenue), scale }. null : tirée du prénom.
+ */
+
 // ---------- danses ----------
 
 export const DANCES = [

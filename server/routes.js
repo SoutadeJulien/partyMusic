@@ -4,7 +4,7 @@
 //   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, look
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
 //   POST /api/lights      { mode, color }      pour tout le monde
@@ -14,6 +14,8 @@
 //   POST /api/nowplaying  { title }            -> 409 si l'on n'est pas le DJ
 //   POST /api/boxname     { box, name }        renommer le box où l'on est (nom vide : nom d'origine) -> 403 sinon
 //   POST /api/screen      { on: boolean }      partager son écran dans son box -> 409 { error: 'box' | 'full' }
+//   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
+//   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
 //   WS   /api/audio       paquets Opus binaires (voir room.relayAudio)
 //   WS   /api/screen      partage d'écran : images VP8 et son Opus (voir room.relayScreen)
 //
@@ -60,6 +62,21 @@ const ACTIONS = {
       const b = v.validBoxName(body);
       if (!b) return 400;
       if (!room.renameBox(me, b)) return 403;
+    },
+  },
+  '/api/voicestate': {
+    limit: SMALL,
+    run(room, me, body) {
+      if (typeof body?.mic !== 'boolean' || typeof body?.deaf !== 'boolean') return 400;
+      if (!room.setVoiceState(me, { mic: body.mic, deaf: body.deaf })) return 429;
+    },
+  },
+  '/api/look': {
+    limit: 1024,
+    run(room, me, body) {
+      const look = v.validLook(body?.look);
+      if (look === undefined) return 400;
+      if (!room.setLook(me, look)) return 429;
     },
   },
   '/api/screen': {

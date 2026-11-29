@@ -9,6 +9,7 @@ Dans le club :
 - un **carré VIP** (potelets dorés, canapés, seau à champagne) ;
 - **4 scènes de pole dance** ;
 - des **lumières partagées** que tout le monde peut changer (Ambiance, Disco, Lasers, Arc-en-ciel, 8 couleurs) ;
+- **ton personnage** : tiré au hasard de ton prénom, ou réglé dans **Réglages → Mon personnage** (homme ou femme, 21 tenues, tête, peau, cheveux, couleurs du haut et du bas, taille), avec un aperçu 3D ; gardé pour ton prénom, tu le retrouves depuis n'importe quel PC ;
 - **ta propre danse** : 8 styles (Rebond, Balancement, Bras en l'air, Robot, Poulet, Disco, Hélico…) et 3 intensités, visibles par les autres. Toutes les danses suivent le **tempo de la musique**, détecté en direct.
 
 À côté du club, derrière une cloison vitrée avec une porte, l'**open space Gear Productions** (41 × 20 m) :
@@ -21,7 +22,7 @@ Dans le club :
 - un **tableau blanc partagé** dans le hall : feutre, texte et gomme, visible de tous en direct, y compris en 3D ;
 - ailleurs, la musique est presque inaudible : c'est l'endroit pour discuter.
 
-**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux (sauf dans un même box : plein volume). L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
+**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux (sauf dans un même box : plein volume). Le bouton **casque** (touche H) coupe tout le son, et le micro avec (comme sur Discord) ; au-dessus de la tête de chacun, un micro barré signale un micro coupé et un casque barré un son coupé. L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
 
 **Déplacement au clic** : le personnage calcule le meilleur chemin (contourne les murs et les meubles, passe par les portes) et s'arrête de lui-même si un obstacle l'empêche d'avancer. Quand la musique s'arrête, plus personne ne danse et les platines s'arrêtent.
 
@@ -89,10 +90,11 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
    Si quelqu'un diffuse déjà, tu prends sa place (il est prévenu).
 4. Choisir sa danse avec les **touches 1 à 8**, ou dans le panneau **Danse** en bas (avec son intensité).
 5. Changer les lumières (pour tout le monde) : panneau **Lumières** en bas à droite ou **touche L**.
-6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
+6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Couper tout le son : bouton **casque** à côté, ou **touche H** (le micro se coupe aussi, et se rouvre quand on remet le son). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
 7. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
-8. S'asseoir à un poste ou à la table d'un box : près d'une chaise, **touche E**. Touche E ou flèches pour se lever.
-9. Dans un box, panneau **Box** en haut à gauche (**touche B**) : renommer le box, **Partager mon écran** (choisir un onglet et cocher *Partager l'audio de l'onglet* pour le son), **En grand** (ou clic sur la télé), volumes des écrans et de la musique du club. Le partage s'arrête si l'on sort du box. Chrome ou Edge conseillés pour partager : sous Firefox, l'image se fige quand l'onglet partyMusic passe en arrière-plan.
+8. Changer de personnage : panneau **Réglages** (roue dentée), **Mon personnage**. *Au hasard* pour s'inspirer, *Celui de mon prénom* pour revenir au personnage d'origine.
+9. S'asseoir à un poste ou à la table d'un box : près d'une chaise, **touche E**. Touche E ou flèches pour se lever.
+10. Dans un box, panneau **Box** en haut à gauche (**touche B**) : renommer le box, **Partager mon écran** (choisir un onglet et cocher *Partager l'audio de l'onglet* pour le son), **En grand** (ou clic sur la télé), volumes des écrans et de la musique du club. Le partage s'arrête si l'on sort du box. Chrome ou Edge conseillés pour partager : sous Firefox, l'image se fige quand l'onglet partyMusic passe en arrière-plan.
 
 ## Sécurité
 
@@ -106,7 +108,7 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 | Partage d'écran | WebSocket à part (`/api/screen`) aux mêmes règles ; accepté seulement de quelqu'un qui a déclaré partager depuis un box (4 au plus par box), relayé aux seules personnes de ce box ; arrêté s'il en sort ; paquets limités à 1 Mo et en nombre. |
 | Anti-spam | Débit limité par participant (seau à jetons) pour les lumières, le tableau et l'audio. |
 | Navigateur | CSP stricte (aucun script externe ni inline), anti-iframe, anti-CSRF (vérification de l'`Origin`). |
-| Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement), nom de box (depuis l'intérieur seulement). |
+| Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement), nom de box (depuis l'intérieur seulement), personnage (seulement les pièces et couleurs proposées). |
 | Micro, écran | Micro coupé par défaut, demandé seulement au clic sur « Micro » ; écran demandé seulement au clic sur « Partager mon écran » (le navigateur fait choisir quoi partager). La page n'a accès à aucun autre périphérique (caméra, position…). |
 
 Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le serveur pourrait l'écouter). Diffuser Spotify à travers un serveur sort de l'usage personnel prévu par Spotify : garde l'accès réservé à l'équipe avec le code.
@@ -135,7 +137,7 @@ server/
   http.js              en-têtes de sécurité, réponses, JSON, cookies, SSE
   rate-limit.js        anti-spam (seau à jetons)
   cert.js              certificat auto-signé du mode local
-  store.js             données gardées (SQLite node:sqlite dans data/) : noms des box
+  store.js             données gardées (SQLite node:sqlite dans data/) : noms des box, personnage choisi par prénom
 public/
   shared.js            règles communes au serveur et au navigateur (tailles, danses, lumières, tableau, son)
   index.html           la page (la même pour tout le monde)
@@ -155,6 +157,7 @@ public/
   panels.js            panneaux repliables des coins (fermés par défaut, état mémorisé)
   hud.js               contenu des panneaux « lumières » et « ma danse »
   people.js            panneau « présents »
+  look-editor.js       fenêtre « Mon personnage » (réglages et aperçu 3D)
   icons.js             icônes Lucide (ISC), générées par scripts/build-icons.js : npm run icons
   board.js             tableau blanc partagé (rendu et éditeur)
   obstacles.js         obstacles du décor et collisions
@@ -190,7 +193,7 @@ Conventions :
 - **Nouvelle route** : l'ajouter dans `server/routes.js` (et sa ligne dans l'en-tête du fichier), son appel dans `public/api.js`, un test dans `test/server.test.js`.
 - **Nouveau fichier du front** : rien à déclarer, tout fichier `.html`, `.js`, `.css`, `.svg`, `.png`, `.webp`, `.glb` de `public/` est servi (liste figée au démarrage du serveur : relancer `npm run dev` après avoir ajouté un fichier).
 - **Icônes** : uniquement Lucide, via `<span data-icon="nom"></span>` (ou `setIcon`). Pour une nouvelle icône, l'ajouter à la liste de `scripts/build-icons.js`, puis `npm run icons` et commiter `public/icons.js` (un test vérifie qu'aucune icône utilisée ne manque).
-- **Personnages** : packs « Ultimate Modular Men » et « Ultimate Modular Women » de [Quaternius](https://quaternius.com) (CC0), à déposer dans `assets/ultimate_modular_men/` et `assets/ultimate_modular_women/` (dossier non versionné). Après un changement de `scripts/build-models.js` : `npm run models`, puis commiter `public/models/characters.glb`. Les tenues tirées au hasard sont dans `OUTFITS` (`public/humans.js`) ; un joueur a toujours le même personnage, tiré de son prénom.
+- **Personnages** : packs « Ultimate Modular Men » et « Ultimate Modular Women » de [Quaternius](https://quaternius.com) (CC0), à déposer dans `assets/ultimate_modular_men/` et `assets/ultimate_modular_women/` (dossier non versionné). Après un changement de `scripts/build-models.js` : `npm run models`, puis commiter `public/models/characters.glb`. Les tenues (avec leur libellé et leur poids dans le tirage), têtes et couleurs proposées sont dans `public/shared.js` (`OUTFITS`, `SKINS`…), validées par le serveur ; sans choix dans « Mon personnage », un joueur a toujours le même personnage, tiré de son prénom.
 - **Objets du décor** : packs « Low Poly Office Set 2 » de [VNB-Leo](https://vnbp.itch.io/) (usage libre, revente interdite), « Ultimate House Interior », « Ultimate Food Pack » et « Junk Food Pack » de Quaternius, « Furniture Kit » de Kenney, « Furniture Bits » et « Restaurant Bits » de KayKit (tous CC0), dans `assets/`. Pour un nouvel objet, l'ajouter à `PROPS` dans `scripts/build-props.js` (fichier, axe vertical, taille voulue), puis `npm run props` et commiter `public/models/props.glb`.
 - Commentaires et textes en français. Fins de ligne LF, indentation 2 espaces (`.editorconfig`).
 

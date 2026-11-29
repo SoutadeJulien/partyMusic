@@ -2,6 +2,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { makeHuman, animate, disposeHuman, seeded } from './humans.js';
 import { musicVolumeAt, toMeters, SPEAKER } from './shared.js';
+import { ICONS } from './icons.js';
 
 export const AVATAR_COLORS = { me: 0xff7a45, peer: 0x7aa5e8, dj: 0x4fc183, speaking: 0x5cff9d };
 
@@ -9,51 +10,82 @@ export const AVATAR_COLORS = { me: 0xff7a45, peer: 0x7aa5e8, dj: 0x4fc183, speak
 const ringGeo = new THREE.RingGeometry(0.38, 0.46, 40).rotateX(-Math.PI / 2);
 const djColor = new THREE.Color(AVATAR_COLORS.dj);
 
+// Icônes d'état au-dessus de la tête (Lucide, icons.js), dessinées dans l'étiquette du prénom :
+// micro barré (micro coupé), casque barré (son coupé). Chargées une fois, avant la première étiquette.
+const STATUS_ICONS = Object.fromEntries(await Promise.all([['mic', 'mic-off'], ['deaf', 'headphone-off']].map(async ([key, name]) => {
+  const svg = ICONS[name] // trait clair et épais : l'étiquette est atténuée (pas de halo)
+    .replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"')
+    .replaceAll('currentColor', '#ffc2b8')
+    .replace(/stroke-width="[0-9.]+"/, 'stroke-width="2.6"');
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode().catch(() => {});
+  return [key, img];
+})));
+
+/** Étiquette : prénom, puis les icônes d'état (micro coupé, son coupé), dans une pastille sombre. */
 function makeLabel(text) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 96;
-  const g = c.getContext('2d');
-  g.font = '600 44px system-ui, sans-serif';
-  const w = Math.min(500, g.measureText(text).width + 48);
-  g.fillStyle = 'rgba(10, 9, 14, 0.75)';
-  g.beginPath();
-  g.roundRect((512 - w) / 2, 12, w, 72, 36);
-  g.fill();
-  g.fillStyle = '#ffffff';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(text, 256, 50, 460);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   // couleur atténuée : les étiquettes restent nettes, sans halo de bloom
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0x8a8a8a, depthWrite: false, fog: false }));
   sprite.scale.set(2.4, 0.45, 1);
   sprite.renderOrder = 10;
+  sprite.userData.draw = ({ micOff = false, deaf = false } = {}) => {
+    const g = c.getContext('2d');
+    const icons = [micOff && STATUS_ICONS.mic, deaf && STATUS_ICONS.deaf].filter(Boolean);
+    const ICON = 46, GAP = 8;
+    g.clearRect(0, 0, 512, 96);
+    g.font = '600 44px system-ui, sans-serif';
+    const iconsW = icons.length ? icons.length * (ICON + GAP) : 0;
+    const textW = Math.min(g.measureText(text).width, 460 - iconsW);
+    const w = textW + 48 + iconsW;
+    const x0 = (512 - w) / 2;
+    g.fillStyle = 'rgba(10, 9, 14, 0.75)';
+    g.beginPath();
+    g.roundRect(x0, 12, w, 72, 36);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText(text, x0 + 24, 50, textW);
+    icons.forEach((img, i) => g.drawImage(img, x0 + 24 + textW + GAP + i * (ICON + GAP), 48 - ICON / 2, ICON, ICON));
+    tex.needsUpdate = true;
+  };
+  sprite.userData.draw();
   return sprite;
 }
 
+/** Personnage tiré de `seed` (le prénom : même allure chez tout le monde), ou selon l'allure choisie. */
+const human = (seed, look) => makeHuman({ rnd: seeded(seed), ...(look ?? {}) });
+const lookKey = (seed, look) => `${seed}|${JSON.stringify(look ?? null)}`;
+
 /**
  * @param {string} name   prénom affiché
- * @param {string} [look] texte dont est tiré le personnage (le prénom par défaut : même allure chez tout le monde)
+ * @param {string} [seed] texte dont est tiré le personnage (le prénom par défaut)
+ * @param {object|null} [look] allure choisie (« Mon personnage »), null : tirée de `seed`
  */
-export function createAvatar(scene, name, color, look = name) {
+export function createAvatar(scene, name, color, seed = name, look = null) {
   const group = new THREE.Group();
-  const h = makeHuman({ rnd: seeded(look) });
+  const h = human(seed, look);
   const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
   ring.position.y = 0.025; // au-dessus des tapis et des ombres
   const label = makeLabel(name);
   label.position.y = 2.2;
   group.add(ring, h.root, label);
   scene.add(group);
-  return { group, h, look, label, ring, base: new THREE.Color(color), color: new THREE.Color(color), heading: Math.PI, wantHeading: undefined, speed: 0 };
+  return { group, h, look: lookKey(seed, look), label, ring, base: new THREE.Color(color), color: new THREE.Color(color), heading: Math.PI, wantHeading: undefined, speed: 0 };
 }
 
-/** Change l'allure d'un avatar (son personnage est retiré du prénom `look`). */
-export function setLook(av, look) {
-  if (av.look === look) return;
+/** Change l'allure d'un avatar : personnage tiré de `seed`, ou allure choisie `look`. Rien à faire si elle n'a pas changé. */
+export function setLook(av, seed, look = null) {
+  const key = lookKey(seed, look);
+  if (av.look === key) return;
   disposeHuman(av.h);
-  av.h = makeHuman({ rnd: seeded(look) });
-  av.look = look;
+  av.h = human(seed, look);
+  av.look = key;
   av.group.add(av.h.root);
 }
 
@@ -63,6 +95,14 @@ export function disposeAvatar(scene, av) {
   av.label.material.map.dispose();
   av.label.material.dispose();
   av.ring.material.dispose();
+}
+
+/** Micro coupé, son coupé : icônes à côté du prénom (redessinées seulement si l'état change). */
+export function setStatus(av, { mic = false, deaf = false }) {
+  const key = `${mic}|${deaf}`;
+  if (av.status === key) return;
+  av.status = key;
+  av.label.userData.draw({ micOff: !mic, deaf });
 }
 
 /** Anneau vert pour le DJ, couleur d'origine sinon. */

@@ -1,6 +1,6 @@
 // Page de la salle (la même pour tout le monde) : connexion, réception de la musique et des voix
 // via le serveur, diffusion par n'importe qui, et salle 3D (room.js).
-import { $, applyIcons } from './common.js';
+import { $, applyIcons, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
 import { AUDIO, SAMPLE_RATE } from './shared.js';
 import { createRoom } from './room.js';
@@ -11,8 +11,11 @@ import { createPlayer, opusSupported } from './opus.js';
 import { initPanels } from './panels.js';
 import { createPeople } from './people.js';
 import { createBoxPanel } from './boxes.js';
+import { createLookEditor } from './look-editor.js';
 
 let ctx, musicIn, gainNode, panNode, masterNode, speakerAnalyser, levels;
+let speakers = null; // volume général : tout le son de la page passe par là (« couper le son » le met à zéro)
+let deaf = false;
 let es = null;
 let stream = null, music = null, voice = null, dj = null, boxPanel = null;
 let currentDj = null; // { id, name } ou null
@@ -41,6 +44,7 @@ const room = createRoom({
   onTvClick: () => boxPanel?.openScreens(),
 });
 initPanels();
+createLookEditor({ button: $('#lookBtn'), room, notify: (t) => toast(t) });
 const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), boxNameAt: (x, y) => room.boxNameAt(x, y) });
 
 applyIcons();
@@ -116,10 +120,13 @@ function enterRoom() {
     room.setDance(w.dance);
     room.setBoard(w.board);
     room.setSeat(w.seat);
+    room.setPeerLook(w.id, w.look ?? null);
+    for (const [id, look] of Object.entries(w.looks || {})) room.setPeerLook(id, look);
     (w.boxNames || []).forEach((name, b) => room.setBoxName(b, name));
     nowPlaying = w.nowPlaying || '';
     setDj(w.dj);
     setConn(null);
+    reportVoice(); // micro et son : l'état d'avant une reconnexion
     stream.start();
     boxPanel.start();
   });
@@ -129,6 +136,7 @@ function enterRoom() {
     people.update(list, room.me.id);
     boxPanel.update(list);
   });
+  es.addEventListener('look', (e) => { const { id, look } = JSON.parse(e.data); room.setPeerLook(id, look); });
   es.addEventListener('boxname', (e) => {
     const { box, name, by, byId } = JSON.parse(e.data);
     room.setBoxName(box, name);
@@ -170,6 +178,34 @@ function setConn(problem) {
   $('#conn').classList.toggle('hidden', !problem);
 }
 
+// ---------- couper le son (casque) ----------
+// Comme sur Discord : couper le son coupe aussi le micro (on ne parle pas à des gens qu'on n'entend pas),
+// et le remettre rouvre le micro s'il l'était.
+let micBeforeDeaf = false;
+const reportVoice = () => { if (voice) api.voiceState(voice.isOn(), deaf); };
+function renderSound() {
+  const b = $('#soundBtn');
+  b.classList.toggle('muted', deaf);
+  setIcon(b.querySelector('[data-icon]'), deaf ? 'headphone-off' : 'headphones');
+  b.title = deaf ? 'Son coupé — H pour le remettre' : 'Couper tout le son (H)';
+  b.setAttribute('aria-pressed', String(deaf));
+}
+async function setDeaf(on) {
+  if (on === deaf || !speakers) return;
+  deaf = on;
+  speakers.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, 0.02);
+  renderSound();
+  if (on) { micBeforeDeaf = voice.isOn(); if (micBeforeDeaf) await voice.mute(); }
+  else if (micBeforeDeaf) await voice.setMic(true);
+  reportVoice();
+}
+$('#soundBtn').onclick = (e) => { e.currentTarget.blur(); setDeaf(!deaf); };
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyH' || e.repeat || shortcutsBlocked(e) || !inRoom()) return;
+  setDeaf(!deaf);
+});
+renderSound();
+
 function toast(text) {
   const b = $('#banner');
   b.textContent = text;
@@ -189,7 +225,9 @@ function setupAudio() {
   panNode = ctx.createStereoPanner();
   masterNode = ctx.createGain();
   masterNode.gain.value = +$('#master').value;
-  musicIn.connect(gainNode).connect(panNode).connect(masterNode).connect(ctx.destination);
+  speakers = ctx.createGain();
+  speakers.connect(ctx.destination);
+  musicIn.connect(gainNode).connect(panNode).connect(masterNode).connect(speakers);
   speakerAnalyser = ctx.createAnalyser();
   speakerAnalyser.fftSize = 512;
   levels = new Float32Array(speakerAnalyser.fftSize);
@@ -217,7 +255,12 @@ function setupAudio() {
     getPeer: (id) => room.getPeer(id),
     onSpeaking: (ids) => { room.setSpeaking(ids); people.setSpeaking(ids); },
     getYaw: () => room.getYaw(),
+    output: speakers,
+    onMicChange(on) {
+      if (on && deaf) setDeaf(false); // parler, c'est vouloir entendre la réponse
+      reportVoice();
+    },
   });
   dj = createDj({ ctx, musicIn, analyser: speakerAnalyser, stream, notify: toast });
-  boxPanel = createBoxPanel({ ctx, room, notify: toast });
+  boxPanel = createBoxPanel({ ctx, room, notify: toast, output: speakers });
 }
