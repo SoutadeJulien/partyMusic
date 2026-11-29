@@ -1,11 +1,12 @@
-// WebSocket minimal (RFC 6455) pour le relais audio et le partage d'écran : uniquement des messages
-// binaires non fragmentés, comme en envoient les navigateurs.
+// WebSocket minimal (RFC 6455) pour le relais audio et le partage d'écran : messages binaires.
+// Un gros message peut arriver en plusieurs trames (fragmentation) : Chrome découpe ainsi les messages de plus
+// de quelques dizaines de Ko (une image clé de partage d'écran), il faut les reconstituer.
 import crypto from 'node:crypto';
 
 const MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 export const MAX_FRAME = 16 * 1024; // par défaut (audio) ; le partage d'écran en accepte de plus grandes
 const MAX_BUFFERED = 512 * 1024; // client trop lent : au-delà, on jette plutôt que d'accumuler du retard
-const OP = { BINARY: 0x2, CLOSE: 0x8, PING: 0x9, PONG: 0xa };
+const OP = { CONTINUATION: 0x0, TEXT: 0x1, BINARY: 0x2, CLOSE: 0x8, PING: 0x9, PONG: 0xa };
 
 /** Trame serveur -> client (jamais masquée). */
 export function encodeFrame(opcode, payload) {
@@ -25,8 +26,9 @@ export function encodeFrame(opcode, payload) {
 
 /**
  * Lit une trame client -> serveur au début de `buf`.
- * @returns {null | {error: true} | {opcode: number, data: Buffer, size: number}}
- *   null : trame incomplète ; error : trame refusée (fragmentée, non masquée ou trop grande).
+ * @returns {null | {error: true} | {fin: boolean, opcode: number, data: Buffer, size: number}}
+ *   null : trame incomplète ; error : trame refusée (non masquée, trop grande, ou trame de contrôle fragmentée) ;
+ *   fin : dernière trame du message (sinon, la suite arrive en trames de continuation).
  */
 export function decodeFrame(buf, maxFrame = MAX_FRAME) {
   if (buf.length < 2) return null;
@@ -43,12 +45,12 @@ export function decodeFrame(buf, maxFrame = MAX_FRAME) {
     len = buf.readUInt16BE(2);
     off = 4;
   }
-  if (!fin || !masked || len > maxFrame) return { error: true };
+  if (!masked || len > maxFrame || (opcode >= 0x8 && !fin)) return { error: true };
   if (buf.length < off + 4 + len) return null;
   const mask = buf.subarray(off, off + 4);
   const data = Buffer.from(buf.subarray(off + 4, off + 4 + len));
   for (let i = 0; i < data.length; i++) data[i] ^= mask[i & 3];
-  return { opcode, data, size: off + 4 + len };
+  return { fin: !!fin, opcode, data, size: off + 4 + len };
 }
 
 /** Termine la poignée de main : true si la connexion est passée en WebSocket. */
@@ -68,6 +70,7 @@ export function acceptUpgrade(req, socket) {
 export function serveWebSocket(socket, { onMessage, onClose, maxFrame = MAX_FRAME, maxBuffered = MAX_BUFFERED }) {
   let buf = Buffer.alloc(0);
   let closed = false;
+  let parts = null, partsLength = 0, partsOpcode = 0; // message fragmenté en cours de reconstitution
   const finish = () => { if (!closed) { closed = true; onClose(); } };
   const conn = {
     send(payload) {
@@ -89,9 +92,24 @@ export function serveWebSocket(socket, { onMessage, onClose, maxFrame = MAX_FRAM
       if (!frame) return;
       if (frame.error) return conn.close();
       buf = buf.subarray(frame.size);
-      if (frame.opcode === OP.CLOSE) return conn.close();
-      if (frame.opcode === OP.PING) socket.write(encodeFrame(OP.PONG, frame.data));
-      else if (frame.opcode === OP.BINARY) onMessage(frame.data);
+      const { fin, opcode, data } = frame;
+      if (opcode === OP.CLOSE) return conn.close();
+      if (opcode === OP.PING) { socket.write(encodeFrame(OP.PONG, data)); continue; } // permis entre deux fragments
+      if (opcode >= 0x8) continue; // PONG
+      if (opcode === OP.CONTINUATION) { // suite d'un message fragmenté
+        if (!parts) return conn.close();
+        parts.push(data);
+        partsLength += data.length;
+        if (partsLength > maxFrame) return conn.close(); // le message entier reste limité
+        if (!fin) continue;
+        const message = Buffer.concat(parts, partsLength);
+        parts = null;
+        if (partsOpcode === OP.BINARY) onMessage(message);
+        continue;
+      }
+      if (parts) return conn.close(); // nouveau message avant la fin du précédent
+      if (!fin) { parts = [data]; partsLength = data.length; partsOpcode = opcode; continue; }
+      if (opcode === OP.BINARY) onMessage(data);
     }
   });
   socket.on('close', finish);
