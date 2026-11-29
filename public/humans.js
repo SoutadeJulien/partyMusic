@@ -302,7 +302,9 @@ function setMode(h, key) {
   h.current = key;
   h.mixer.stopAllAction();
   if (key === 'move') { h.actions.Walk.play(); h.actions.Run.play(); h.actions.Idle_Neutral.play(); }
-  else h.actions[CLIP_MODES[key]]?.reset().play();
+  // reset() ne remet pas le poids : sans setEffectiveWeight(1), l'attente garderait celui qu'elle avait
+  // en fin de marche (souvent < 1), et Three.js compléterait avec la pose d'origine des os (accroupi…)
+  else h.actions[CLIP_MODES[key]]?.reset().setEffectiveWeight(1).play();
   return true;
 }
 
