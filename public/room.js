@@ -108,7 +108,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.72));
+    // seuil haut : seuls les néons et les lumières du club ont un halo, pas les murs blancs ni les textes du bureau
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.88));
     composer.addPass(new OutputPass());
   }
 

@@ -135,8 +135,9 @@ public/
   room.js              salle 3D : rendu, déplacements, collisions, caméra, postes, tableau
   club.js              décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
   office.js            open space Gear Productions : salles vitrées, postes double écran, accueil, tableau
-  lightshow.js         jeu de lumières : piste, projecteurs, lasers, boule à facettes
-  shadows.js           ombres douces au sol
+  lightshow.js         jeu de lumières : piste, projecteurs et faisceaux, lasers, boule à facettes et ses reflets, fumée
+  shadows.js           ombres douces au sol (personnages, meubles)
+  particles.js         particules du club (three.quarks) : canons à CO2 et confettis sur les montées, cierge magique
   avatars.js           avatars des participants (anneau, étiquette, animation)
   humans.js            personnages (assemblés tête/buste/jambes/pieds) et animations : clips marche/course/attente, poses calculées (danses, assis, DJ, barman, pole)
   panels.js            panneaux repliables des coins (fermés par défaut, état mémorisé)
@@ -154,7 +155,10 @@ public/
   beat.js              détection du tempo pour caler les danses
   style.css            styles (thème clair/sombre automatique)
   models/characters.glb personnages Quaternius (CC0), générés par scripts/build-models.js : npm run models
+  models/props.glb     objets du décor (VNB-Leo, Quaternius), générés par scripts/build-props.js : npm run props
+  props.js             chargement des objets du décor : prop(nom), instanced(nom, matrices)
   vendor/three/        Three.js 0.170.0 (MIT), servi tel quel (+ GLTFLoader, SkeletonUtils)
+  vendor/quarks/       three.quarks 0.16.0 + quarks.core (MIT), imports redirigés vers vendor/three (0.17+ exige Three 0.182)
 test/                  tests (node:test) : syntaxe, modules purs, serveur complet
 .github/workflows/     ci.yml (tests sur chaque pull request), deploy.yml (tests puis déploiement)
 ```
@@ -175,6 +179,7 @@ Conventions :
 - **Nouveau fichier du front** : rien à déclarer, tout fichier `.html`, `.js`, `.css`, `.svg`, `.png`, `.webp`, `.glb` de `public/` est servi (liste figée au démarrage du serveur : relancer `npm run dev` après avoir ajouté un fichier).
 - **Icônes** : uniquement Lucide, via `<span data-icon="nom"></span>` (ou `setIcon`). Pour une nouvelle icône, l'ajouter à la liste de `scripts/build-icons.js`, puis `npm run icons` et commiter `public/icons.js` (un test vérifie qu'aucune icône utilisée ne manque).
 - **Personnages** : packs « Ultimate Modular Men » et « Ultimate Modular Women » de [Quaternius](https://quaternius.com) (CC0), à déposer dans `assets/ultimate_modular_men/` et `assets/ultimate_modular_women/` (dossier non versionné). Après un changement de `scripts/build-models.js` : `npm run models`, puis commiter `public/models/characters.glb`. Les tenues tirées au hasard sont dans `OUTFITS` (`public/humans.js`) ; un joueur a toujours le même personnage, tiré de son prénom.
+- **Objets du décor** : packs « Low Poly Office Set 2 » de [VNB-Leo](https://vnbp.itch.io/) (usage libre, revente interdite), « Ultimate House Interior », « Ultimate Food Pack » et « Junk Food Pack » de Quaternius, « Furniture Kit » de Kenney, « Furniture Bits » et « Restaurant Bits » de KayKit (tous CC0), dans `assets/`. Pour un nouvel objet, l'ajouter à `PROPS` dans `scripts/build-props.js` (fichier, axe vertical, taille voulue), puis `npm run props` et commiter `public/models/props.glb`.
 - Commentaires et textes en français. Fins de ligne LF, indentation 2 espaces (`.editorconfig`).
 
 ### Ne pas casser le déploiement
