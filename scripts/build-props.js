@@ -126,6 +126,7 @@ export const PROPS = {
   tableCoffeeGlass: { ...KENNEY, file: 'tableCoffeeGlass', turn: 2, fit: { w: 1.1 } },
   tableLow: { ...KAYF, file: 'table_low', fit: { w: 1.0 } },
   sideTable: { ...KENNEY, file: 'sideTable', turn: 2, fit: { w: 0.5 } },
+  tableRound: { ...HOUSE, file: 'Table_RoundSmall', fit: { h: 0.75 } }, // cafétéria du hall (cafeteria.js)
   // lumières
   lampRound: { ...KENNEY, file: 'lampRoundFloor', turn: 2, fit: { h: 1.6 } },
   lampSquare: { ...KENNEY, file: 'lampSquareFloor', turn: 2, fit: { h: 1.6 } },

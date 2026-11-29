@@ -1,19 +1,60 @@
 // Partage d'écran dans les box, via le serveur (WebSocket /api/screen) : comme pour le son, pas de
 // connexion directe entre navigateurs, donc ça marche de partout.
-//   - émettre : capture (getDisplayMedia) -> image redimensionnée sur un canvas -> VP8 (WebCodecs),
-//     plus le son de l'onglet en Opus s'il est partagé ;
-//   - recevoir : un décodeur VP8 et un lecteur Opus par personne qui partage dans notre box ;
-//   - afficher : mosaïque sur la télé du box (texture 3D) et vue en grand (fenêtre « Écrans »).
+//   - émettre : capture (getDisplayMedia) -> image (redimensionnée si besoin) -> VP8, VP9 ou H.264 (WebCodecs)
+//     selon la qualité choisie (SCREEN_QUALITIES), plus le son de l'onglet en Opus s'il est partagé ;
+//   - recevoir : un décodeur vidéo et un lecteur Opus par personne qui partage dans notre box ;
+//   - afficher : mosaïque sur la télé du box (texture 3D) et vue en grand (fenêtre « Écrans »), où l'on
+//     peut zoomer (molette) et se déplacer (glisser) dans chaque écran.
 // Le serveur ne relaie qu'aux personnes du box : en sortir coupe la réception (et le partage).
 import * as THREE from './vendor/three/three.module.min.js';
 import { api } from './api.js';
 import { createStream } from './stream.js';
 import { createEncoder, createPlayer } from './opus.js';
 import { el, setIcon, setModalOpen } from './common.js';
-import { SCREEN, SCREEN_VIDEO } from './shared.js';
+import { SCREEN, SCREEN_CODECS, SCREEN_QUALITIES, DEFAULT_SCREEN_QUALITY, SCREEN_KEY_EVERY, SCREEN_MAX_SIZE } from './shared.js';
 
 const TV_W = 1280, TV_H = 720;
 const STALE = 10_000; // ms sans image : le partage est considéré comme coupé
+const QUALITY_KEY = 'pm_screenQuality';
+const SMALL = { pixels: TV_W * TV_H }; // écran affiché seulement sur la télé : inutile de le dessiner en grand
+const ZOOM_MAX = 8;
+
+const qualityOf = (key) => (SCREEN_QUALITIES.find(([k]) => k === key) ?? SCREEN_QUALITIES.find(([k]) => k === DEFAULT_SCREEN_QUALITY))[2];
+/**
+ * Taille d'envoi : celle de la capture, ramenée au nombre de pixels de la qualité en gardant sa forme (un écran
+ * 5120 x 2160 reste très large), en nombres pairs (exigé par les encodeurs).
+ */
+function fit(w, h, q) {
+  const k = Math.min(1, Math.sqrt(q.pixels / (w * h)), SCREEN_MAX_SIZE.width / w, SCREEN_MAX_SIZE.height / h);
+  return [Math.max(2, Math.floor((w * k) / 2) * 2), Math.max(2, Math.floor((h * k) / 2) * 2)];
+}
+/** Chaîne du codec pour l'encodeur, au niveau qu'exige la taille (H.264 : 5.1 jusqu'à la 4K, 6.0 au-delà). */
+function codecString(id, w, h) {
+  if (id === 2) return Math.ceil(w / 16) * Math.ceil(h / 16) > 36864 ? 'avc1.64003C' : 'avc1.640033';
+  if (id === 1) return w * h > 8_912_896 ? 'vp09.00.61.08' : 'vp09.00.51.08';
+  return 'vp8';
+}
+function encoderConfig(codecId, width, height, q) {
+  const codec = codecString(codecId, width, height);
+  const c = { codec, width, height, bitrate: q.bitrate, framerate: q.fps, latencyMode: 'realtime' };
+  if (codecId === 2) c.avc = { format: 'annexb' }; // décodable sans description à part
+  return c;
+}
+/** Premier codec de la qualité que le navigateur sait encoder à cette taille (VP8 sinon). */
+async function pickCodec(q, w, h) {
+  for (const id of q.codecs) {
+    try { if ((await VideoEncoder.isConfigSupported(encoderConfig(id, w, h, q))).supported) return id; } catch { /* suivant */ }
+  }
+  return 0;
+}
+/**
+ * La capture elle-même est demandée à la bonne taille : le navigateur la réduit (sur la carte graphique) et les
+ * images arrivent prêtes à encoder, sans passer par un canvas. `native` : taille réelle de l'écran partagé.
+ */
+function captureConstraints(q, native) {
+  const [w, h] = native ? fit(native.width, native.height, q) : [SCREEN_MAX_SIZE.width, SCREEN_MAX_SIZE.height];
+  return { width: { max: w }, height: { max: h }, frameRate: { max: q.fps } };
+}
 
 export const screenSupported = () => typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined'
   && !!navigator.mediaDevices?.getDisplayMedia;
@@ -36,13 +77,14 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
   let local = null;  // notre partage en cours
   let shownBox = -1; // télé dont la texture est remplacée par la mosaïque
   let focus = null;  // id affiché seul dans la fenêtre « Écrans » (null : tous)
+  let quality = SCREEN_QUALITIES.some(([k]) => k === localStorage.getItem(QUALITY_KEY)) ? localStorage.getItem(QUALITY_KEY) : DEFAULT_SCREEN_QUALITY;
 
   const shareGain = ctx.createGain();
   shareGain.connect(output);
 
   const stream = createStream({
     url: api.screenUrl(),
-    maxBuffered: 2 * 1024 * 1024,
+    maxBuffered: 6 * 1024 * 1024, // une image clé en haute qualité pèse plusieurs centaines de Ko : pas de cercle vicieux de pertes
     onPacket: receive,
   });
 
@@ -53,8 +95,10 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     if (!t) {
       const canvas = el('canvas', { width: 16, height: 9 });
       const caption = el('figcaption', { textContent: name });
-      const fig = el('figure', { className: 'screen-tile', onclick: () => setFocus(focus === id ? null : id) }, canvas, caption);
-      t = { id, name, canvas, g: canvas.getContext('2d', { alpha: false }), fig, caption, dec: null, needKey: true, lastSeq: null, player: null, last: performance.now(), dirty: true };
+      const fig = el('figure', { className: 'screen-tile' }, canvas, caption);
+      t = { id, name, canvas, g: canvas.getContext('2d', { alpha: false }), fig, caption, dec: null, codecId: -1, needKey: true, lastSeq: null,
+        player: null, last: performance.now(), dirty: true, zoom: { s: 1, x: 0, y: 0 } };
+      zoomable(t);
       tiles.set(id, t);
       layoutDirty = true;
     }
@@ -65,12 +109,62 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     const t = tiles.get(id);
     if (!t) return;
     if (t.dec && t.dec.state !== 'closed') t.dec.close();
+    t.frame?.close();
     t.player?.close();
     t.fig.remove();
     tiles.delete(id);
     if (focus === id) focus = null;
     layoutDirty = true;
   }
+  /**
+   * Zoom dans un écran (vue en grand) : molette autour du pointeur, glisser pour se déplacer, double-clic
+   * pour revenir à l'écran entier. Un clic simple (sans glisser) affiche cet écran seul, ou tous.
+   */
+  function zoomable(t) {
+    const { fig } = t;
+    let drag = null;
+    fig.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const r = fig.getBoundingClientRect();
+      zoomAt(t, e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+    fig.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, moved: false };
+      fig.setPointerCapture(e.pointerId);
+    });
+    fig.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+      drag.x = e.clientX; drag.y = e.clientY;
+      if (t.zoom.s > 1) { t.zoom.x += dx; t.zoom.y += dy; applyZoom(t); }
+    });
+    fig.addEventListener('pointerup', () => {
+      if (drag && !drag.moved) setFocus(focus === t.id ? null : t.id);
+      drag = null;
+    });
+    fig.addEventListener('dblclick', () => { t.zoom = { s: 1, x: 0, y: 0 }; applyZoom(t); });
+  }
+  /** Zoome d'un facteur `f` en gardant immobile le point (px, py) de la vignette. */
+  function zoomAt(t, f, px, py) {
+    const z = t.zoom, s = Math.min(ZOOM_MAX, Math.max(1, z.s * f));
+    z.x = px - ((px - z.x) * s) / z.s;
+    z.y = py - ((py - z.y) * s) / z.s;
+    z.s = s;
+    applyZoom(t);
+  }
+  function applyZoom(t) {
+    const z = t.zoom, W = t.fig.clientWidth, H = t.fig.clientHeight;
+    z.x = Math.min(0, Math.max(W * (1 - z.s), z.x)); // l'image couvre toujours la vignette
+    z.y = Math.min(0, Math.max(H * (1 - z.s), z.y));
+    if (z.s === 1) z.x = z.y = 0;
+    t.canvas.style.transform = z.s === 1 ? '' : `translate(${z.x}px, ${z.y}px) scale(${z.s})`;
+    t.fig.classList.toggle('zoomed', z.s > 1);
+    if (zoomTile() === t) zoomLabel.textContent = `${Math.round(z.s * 100)} %`;
+  }
+
   /** Dessine une image (VideoFrame, canvas ou vidéo) dans la vignette, à sa taille. */
   function paint(t, src, w, h) {
     if (t.canvas.width !== w || t.canvas.height !== h) { t.canvas.width = w; t.canvas.height = h; }
@@ -92,20 +186,49 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     }
     if (kind !== SCREEN.VIDEO || bytes.length < 6) return;
     const key = (bytes[0] & 1) === 1;
+    const codecId = (bytes[0] >> 1) & 3;
+    if (codecId !== t.codecId) { // l'émetteur a changé de codec (de qualité) : nouveau décodeur
+      if (t.dec && t.dec.state !== 'closed') t.dec.close();
+      t.dec = null;
+      t.codecId = codecId;
+      t.needKey = true;
+    }
     const seq = new DataView(bytes.buffer, bytes.byteOffset + 1, 4).getUint32(0);
     if (t.lastSeq !== null && seq !== ((t.lastSeq + 1) >>> 0)) t.needKey = true; // image perdue : on attend une image clé
     t.lastSeq = seq;
     if (t.needKey && !key) return;
+    // Décodeur matériel bloqué (carte graphique saturée par la 3D, l'encodage…) : rien ne sort depuis plus d'une
+    // seconde alors que des images attendent. On passe ce partage en décodage logiciel, plus sûr.
+    const now = performance.now();
+    if (t.dec && !t.software && t.dec.decodeQueueSize > 3 && now - t.lastOut > 1000) {
+      console.warn('décodeur vidéo bloqué : passage en décodage logiciel');
+      if (t.dec.state !== 'closed') t.dec.close();
+      t.dec = null;
+      t.software = true;
+      t.needKey = true;
+      if (!key) return;
+    }
     if (!t.dec || t.dec.state === 'closed') {
       t.dec = new VideoDecoder({
-        output: (frame) => { paint(t, frame, frame.displayWidth, frame.displayHeight); frame.close(); },
+        output: (frame) => { t.frame?.close(); t.frame = frame; t.fresh = true; t.last = t.lastOut = performance.now(); },
         error: (e) => { console.warn('décodeur vidéo', e); t.dec = null; t.needKey = true; },
       });
-      t.dec.configure({ codec: SCREEN_VIDEO.codec, optimizeForLatency: true });
+      t.dec.configure({ codec: SCREEN_CODECS[codecId] ?? SCREEN_CODECS[0], optimizeForLatency: true,
+        hardwareAcceleration: t.software ? 'prefer-software' : 'no-preference' });
+      t.lastOut = now; // le compte à rebours du blocage part de la création
     }
-    if (t.dec.decodeQueueSize > 8) { t.needKey = true; return; } // machine saturée : on repart d'une image clé
+    // Machine vraiment saturée (une demi-seconde de retard) : on repart d'une image clé. Un seuil bas ferait
+    // tout jeter à la moindre image clé un peu lourde, et l'écran resterait figé jusqu'à la suivante (2 s).
+    if (t.dec.decodeQueueSize > 30) { t.needKey = true; return; }
     t.needKey = false;
-    t.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: seq * 1000, data: bytes.subarray(5) }));
+    try {
+      t.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: seq * 1000, data: bytes.subarray(5) }));
+    } catch (e) { // image illisible (changement de réglage en cours…) : nouveau décodeur, on attend une image clé
+      console.warn('décodeur vidéo', e);
+      if (t.dec.state !== 'closed') t.dec.close();
+      t.dec = null;
+      t.needKey = true;
+    }
   }
 
   // ---------- émission ----------
@@ -116,7 +239,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     let media;
     try {
       media = await navigator.mediaDevices.getDisplayMedia({
-        video: { width: { max: SCREEN_VIDEO.maxWidth }, height: { max: SCREEN_VIDEO.maxHeight }, frameRate: { max: SCREEN_VIDEO.fps } },
+        video: { frameRate: { max: qualityOf(quality).fps } }, // taille : réglée juste après, d'après l'écran choisi
         audio: true,               // son de l'onglet (case à cocher du navigateur)
         selfBrowserSurface: 'exclude', // pas cet onglet : il se filmerait lui-même
         surfaceSwitching: 'include',
@@ -124,16 +247,21 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     } catch {
       return; // annulé par l'utilisateur
     }
-    const r = await api.screen(true).catch(() => null);
+    const r = await api.screen(true, quality).catch(() => null);
     if (!r?.ok) {
       media.getTracks().forEach((t) => t.stop());
       const why = r && (await r.json().catch(() => ({}))).error;
       notify(why === 'full' ? 'Déjà 4 écrans partagés dans ce box.' : why === 'box' ? 'Entre dans un box pour partager ton écran.' : 'Partage refusé.');
       return;
     }
-    local = { media, confirmed: false, stop: [] };
-    const me = tileOf(myId(), 'Toi');
     const [track] = media.getVideoTracks();
+    const settings = track.getSettings();
+    const native = settings.width && settings.height ? { width: settings.width, height: settings.height } : null;
+    const q = qualityOf(quality);
+    await track.applyConstraints(captureConstraints(q, native)).catch(() => {});
+    const [tw, th] = native ? fit(native.width, native.height, q) : [1920, 1080];
+    local = { media, native, confirmed: false, stop: [], codec: await pickCodec(q, tw, th), restart: () => {} };
+    const me = tileOf(myId(), 'Toi');
     track.addEventListener('ended', () => stopShare());
     local.stop.push(startVideo(track, me));
     const audioTrack = media.getAudioTracks()[0];
@@ -146,48 +274,77 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     onChange();
   }
 
-  /** Image : redimensionnée sur la vignette, puis encodée en VP8. Renvoie la fonction d'arrêt. */
+  /**
+   * Image : encodée telle quelle quand elle a déjà la bonne taille (pas de copie), sinon redimensionnée sur la
+   * vignette d'abord. Réglages (taille, débit, images par seconde, codec) relus à chaque image : changer de
+   * qualité en cours de partage reconfigure l'encodeur. Renvoie la fonction d'arrêt.
+   */
   function startVideo(track, tile) {
-    let encoder = null, cw = 0, ch = 0, seq = 0, lastKey = 0, lastEncode = 0, forceKey = true, running = true;
-    const output = (chunk) => {
+    let encoder = null, cfgKey = '', encCodec = 0, seq = 0, lastKey = 0, lastEncode = 0, lastFrame = 0, lastPreview = 0, forceKey = true, running = true;
+    let held = null; // dernière image envoyée (écran immobile : on la renvoie en image clé)
+    const output = (chunk, meta) => {
+      // Après un changement de réglage, l'encodeur finit d'abord les images en cours avec l'ancien : chaque image
+      // porte le codec qui l'a vraiment produite (annoncé avec la première image de chaque réglage).
+      if (meta?.decoderConfig) encCodec = meta.decoderConfig.codec.startsWith('avc1') ? 2 : meta.decoderConfig.codec.startsWith('vp09') ? 1 : 0;
       const out = new Uint8Array(5 + chunk.byteLength);
-      out[0] = chunk.type === 'key' ? 1 : 0;
+      out[0] = (chunk.type === 'key' ? 1 : 0) | (encCodec << 1);
       new DataView(out.buffer).setUint32(1, seq++ >>> 0);
       chunk.copyTo(out.subarray(5));
-      if (!stream.send(SCREEN.VIDEO, out)) forceKey = true; // connexion encombrée : image sautée
+      if (!stream.send(SCREEN.VIDEO, out)) forceKey = true; // connexion encombrée : image perdue, on repart d'une image clé
     };
-    function encode() {
-      if (!running) return;
-      const w = tile.canvas.width, h = tile.canvas.height;
-      if (!encoder || encoder.state === 'closed' || w !== cw || h !== ch) {
+    function encode(src, w, h) {
+      if (!running || !local) return;
+      const q = qualityOf(quality), want = `${local.codec}|${w}x${h}|${quality}`;
+      if (!encoder || encoder.state === 'closed' || want !== cfgKey) {
         if (!encoder || encoder.state === 'closed') {
-          encoder = new VideoEncoder({ output, error: (e) => { console.warn('encodeur vidéo', e); encoder = null; } });
+          encoder = new VideoEncoder({
+            output,
+            error: (e) => { // codec refusé à cette taille, matériel indisponible… : on se replie sur VP8
+              console.warn('encodeur vidéo', e);
+              encoder = null; cfgKey = '';
+              if (local) local.codec = 0;
+            },
+          });
         }
-        encoder.configure({ codec: SCREEN_VIDEO.codec, width: w, height: h, bitrate: SCREEN_VIDEO.bitrate, framerate: SCREEN_VIDEO.fps, latencyMode: 'realtime' });
-        cw = w; ch = h; forceKey = true;
+        try {
+          encoder.configure(encoderConfig(local.codec, w, h, q));
+        } catch (e) {
+          console.warn('encodeur vidéo', e);
+          encoder = null; cfgKey = ''; local.codec = 0;
+          return;
+        }
+        cfgKey = want;
+        forceKey = true;
       }
-      if (encoder.encodeQueueSize > 2) { forceKey = true; return; } // machine saturée : on saute
+      if (encoder.encodeQueueSize > 3) return; // machine saturée : on saute cette image (le flux reste décodable)
       const now = performance.now();
-      const key = forceKey || now - lastKey > SCREEN_VIDEO.keyEvery;
-      const frame = new VideoFrame(tile.canvas, { timestamp: Math.round(now * 1000) });
+      const key = forceKey || now - lastKey > SCREEN_KEY_EVERY;
+      const frame = new VideoFrame(src, { timestamp: Math.round(now * 1000) });
       encoder.encode(frame, { keyFrame: key });
       frame.close();
       lastEncode = now;
       if (key) { lastKey = now; forceKey = false; }
     }
-    /** Taille d'envoi : celle de la capture, plafonnée, en nombres pairs (exigé par l'encodeur). */
-    const fit = (w, h) => {
-      const k = Math.min(1, SCREEN_VIDEO.maxWidth / w, SCREEN_VIDEO.maxHeight / h);
-      return [Math.max(2, Math.round((w * k) / 2) * 2), Math.max(2, Math.round((h * k) / 2) * 2)];
-    };
-    const minGap = 1000 / SCREEN_VIDEO.fps - 5;
-    let lastFrame = 0;
-    const onSource = (src, w, h) => {
-      const now = performance.now();
-      if (!w || !h || now - lastFrame < minGap) return;
+    /** Une image capturée (VideoFrame, ou balise vidéo sous Firefox) de w x h pixels. */
+    const onSource = (src, w, h, isFrame) => {
+      const now = performance.now(), q = qualityOf(quality);
+      if (!w || !h || now - lastFrame < 1000 / q.fps - 3) return;
       lastFrame = now;
-      paint(tile, src, ...fit(w, h));
-      encode();
+      const [tw, th] = fit(w, h, q);
+      if (isFrame && tw === w && th === h) {
+        encode(src, w, h); // déjà à la bonne taille : envoyée sans passer par un canvas
+        held?.close();
+        held = src.clone();
+        if (now - lastPreview > 250) { // notre propre écran, sur la télé : 4 fois par seconde suffit
+          lastPreview = now;
+          paint(tile, src, ...fit(w, h, SMALL));
+        }
+      } else {
+        paint(tile, src, tw, th);
+        encode(tile.canvas, tw, th);
+        held?.close();
+        held = null;
+      }
     };
 
     let timer = 0, video = null;
@@ -198,7 +355,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
         while (running) {
           const { value: f, done } = await reader.read().catch(() => ({ done: true }));
           if (done) break;
-          onSource(f, f.displayWidth, f.displayHeight);
+          onSource(f, f.displayWidth, f.displayHeight, true);
           f.close();
         }
         reader.cancel().catch(() => {});
@@ -208,21 +365,46 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
       video = el('video', { muted: true, playsInline: true });
       video.srcObject = new MediaStream([track]);
       video.play().catch(() => {});
-      timer = setInterval(() => onSource(video, video.videoWidth, video.videoHeight), 1000 / SCREEN_VIDEO.fps);
+      local.restart = () => {
+        clearInterval(timer);
+        timer = setInterval(() => onSource(video, video.videoWidth, video.videoHeight, false), 1000 / qualityOf(quality).fps);
+      };
+      local.restart();
     }
     // écran immobile : le navigateur n'envoie plus d'image ; on renvoie régulièrement une image clé
     // pour qu'une personne qui entre dans le box voie tout de suite l'écran
     const refresh = setInterval(() => {
-      if (cw && performance.now() - lastEncode > SCREEN_VIDEO.keyEvery) { forceKey = true; encode(); }
+      if (!cfgKey || performance.now() - lastEncode <= SCREEN_KEY_EVERY) return;
+      forceKey = true;
+      if (held) encode(held, held.displayWidth, held.displayHeight);
+      else encode(tile.canvas, tile.canvas.width, tile.canvas.height);
     }, 500);
 
     return () => {
       running = false;
       clearInterval(timer);
       clearInterval(refresh);
+      held?.close();
       if (video) video.srcObject = null;
       if (encoder && encoder.state !== 'closed') encoder.close();
     };
+  }
+
+  /** Qualité du partage (SCREEN_QUALITIES) : retenue pour la prochaine fois, appliquée tout de suite en cours de partage. */
+  async function setQuality(key) {
+    if (!SCREEN_QUALITIES.some(([k]) => k === key)) return;
+    quality = key;
+    localStorage.setItem(QUALITY_KEY, key);
+    if (!local) return;
+    const q = qualityOf(key);
+    const sharing = local;
+    sharing.media.getVideoTracks()[0]?.applyConstraints(captureConstraints(q, sharing.native)).catch(() => {});
+    const [tw, th] = sharing.native ? fit(sharing.native.width, sharing.native.height, q) : [1920, 1080];
+    const codec = await pickCodec(q, tw, th);
+    if (local !== sharing) return;
+    local.codec = codec;
+    local.restart();
+    api.screen(true, key).catch(() => {}); // le serveur ajuste son plafond de débit
   }
 
   function stopShare({ silent = false } = {}) {
@@ -290,10 +472,18 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
   setIcon(fullBtn.firstChild, 'maximize');
   const closeBtn = el('button', { type: 'button', className: 'icon-btn', title: 'Fermer (Échap)', onclick: () => close() }, el('span', {}));
   setIcon(closeBtn.firstChild, 'x');
+  const zoomBtn = (text, title, onclick) => el('button', { type: 'button', className: 'zoom-btn', textContent: text, title, onclick });
+  const zoomLabel = el('span', { className: 'zoom-label muted', textContent: '100 %' });
+  /** Écran que les boutons de zoom commandent : celui affiché seul (ou le seul partagé). */
+  const zoomTile = () => (focus ? tiles.get(focus) : tiles.size === 1 ? [...tiles.values()][0] : null);
+  const zoomCenter = (f) => { const t = zoomTile(); if (t) zoomAt(t, f, t.fig.clientWidth / 2, t.fig.clientHeight / 2); };
+  const zoomBar = el('div', { className: 'row zoom-bar' },
+    zoomBtn('−', 'Dézoomer', () => zoomCenter(1 / 1.25)), zoomLabel, zoomBtn('+', 'Zoomer (ou molette sur l’écran)', () => zoomCenter(1.25)),
+    zoomBtn('Ajuster', 'Écran entier (ou double-clic)', () => { const t = zoomTile(); if (t) { t.zoom = { s: 1, x: 0, y: 0 }; applyZoom(t); } }));
   const grid = el('div', { className: 'screen-grid' });
   const empty = el('p', { className: 'note muted', textContent: 'Personne ne partage son écran dans ce box. Clique sur « Partager mon écran » dans le panneau du box.' });
   const overlay = el('div', { className: 'screen-overlay hidden' },
-    el('div', { className: 'screen-panel' }, el('div', { className: 'row screen-head' }, title, tabs, fullBtn, closeBtn), grid, empty));
+    el('div', { className: 'screen-panel' }, el('div', { className: 'row screen-head' }, title, tabs, zoomBar, fullBtn, closeBtn), grid, empty));
   document.body.append(overlay);
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen() && !document.fullscreenElement) close(); });
 
@@ -323,7 +513,31 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     grid.replaceChildren(...shown.map((t) => t.fig));
     grid.dataset.count = String(shown.length);
     empty.classList.toggle('hidden', list.length > 0);
+    const zt = zoomTile();
+    zoomBar.classList.toggle('hidden', !zt);
+    if (zt) zoomLabel.textContent = `${Math.round(zt.zoom.s * 100)} %`;
   }
+
+  // Images reçues : décodées dès leur arrivée, peintes au rythme de l'écran (la plus récente seulement).
+  // En pleine taille seulement si on regarde la vue en grand ; sinon, en petit et 10 fois par seconde pour la télé.
+  function paintLoop() {
+    requestAnimationFrame(paintLoop);
+    const now = performance.now(), big = isOpen();
+    for (const t of tiles.values()) {
+      if (!t.frame || t.id === myId()) continue;
+      const shown = big && t.fig.isConnected;
+      const needsFull = shown && t.small; // vue en grand ouverte sur une vignette dessinée en petit
+      if (!t.fresh && !needsFull) continue;
+      if (!shown && now - (t.lastPaint ?? 0) < 100) continue;
+      const fw = t.frame.displayWidth, fh = t.frame.displayHeight;
+      const [w, h] = shown ? [fw, fh] : fit(fw, fh, SMALL);
+      paint(t, t.frame, w, h);
+      t.small = !shown;
+      t.fresh = false;
+      t.lastPaint = now;
+    }
+  }
+  requestAnimationFrame(paintLoop);
 
   setInterval(() => {
     const now = performance.now();
@@ -337,6 +551,9 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     close,
     supported: screenSupported,
     isSharing: () => !!local,
+    /** Qualité du partage (clé de SCREEN_QUALITIES) : la nôtre, retenue d'une fois à l'autre. */
+    quality: () => quality,
+    setQuality,
     toggle: () => (local ? stopShare() : startShare()),
     setVolume: (v) => shareGain.gain.setTargetAtTime(v, ctx.currentTime, 0.05),
     /** Personnes qui partagent dans notre box (id, nom), pour le panneau du box. */

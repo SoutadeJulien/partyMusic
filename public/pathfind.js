@@ -10,11 +10,23 @@ export function createNavGrid(obstacles, bounds, radius, cell = 10) {
   const blocked = new Uint8Array(cols * rows);
   const margin = radius - 1;
 
-  const hit = (x, y) =>
-    x < bounds.x0 + margin || x > bounds.x1 - margin || y < bounds.y0 + margin || y > bounds.y1 - margin
-    || obstacles.some((o) => distanceTo(o, x, y) < margin);
+  const cx = (c) => bounds.x0 + (c + 0.5) * cell, cy = (r) => bounds.y0 + (r + 0.5) * cell;
+  // bords du monde
   for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) blocked[r * cols + c] = hit(bounds.x0 + (c + 0.5) * cell, bounds.y0 + (r + 0.5) * cell) ? 1 : 0;
+    for (let c = 0; c < cols; c++) {
+      const x = cx(c), y = cy(r);
+      if (x < bounds.x0 + margin || x > bounds.x1 - margin || y < bounds.y0 + margin || y > bounds.y1 - margin) blocked[r * cols + c] = 1;
+    }
+  }
+  // Chaque obstacle ne teste que les cases de son voisinage (sa boîte englobante gonflée de la marge) :
+  // même résultat que tester chaque case contre chaque obstacle, mais sans parcourir tout le monde à chaque fois.
+  for (const o of obstacles) {
+    const [x0, y0, x1, y1] = o.r !== undefined ? [o.x - o.r, o.y - o.r, o.x + o.r, o.y + o.r] : [o.x0, o.y0, o.x1, o.y1];
+    const c0 = Math.max(0, Math.floor((x0 - margin - bounds.x0) / cell)), c1 = Math.min(cols - 1, Math.ceil((x1 + margin - bounds.x0) / cell));
+    const r0 = Math.max(0, Math.floor((y0 - margin - bounds.y0) / cell)), r1 = Math.min(rows - 1, Math.ceil((y1 + margin - bounds.y0) / cell));
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) if (!blocked[r * cols + c] && distanceTo(o, cx(c), cy(r)) < margin) blocked[r * cols + c] = 1;
+    }
   }
 
   const toCell = (x, y) => [
@@ -138,5 +150,9 @@ export function createNavGrid(obstacles, bounds, radius, cell = 10) {
     return out;
   }
 
-  return { find };
+  return {
+    find,
+    /** La case qui contient (x, y) est-elle praticable ? */
+    isFree: (x, y) => free(...toCell(x, y)),
+  };
 }

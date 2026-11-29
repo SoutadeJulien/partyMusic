@@ -6,11 +6,13 @@
 // Les pièces répétées sont instanciées : une seule commande de dessin par type de pièce.
 import * as THREE from './vendor/three/three.module.min.js';
 import {
-  BOARD_W, BOARD_H, SEAT_COUNT, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, DEFAULT_BOX_THEMES, toUnits, toMeters,
+  BOARD_W, BOARD_H, SEAT_COUNT, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, DEFAULT_BOX_THEMES, GARDEN, CAFETERIA, toUnits, toMeters,
 } from './shared.js';
 import { createObstacles } from './obstacles.js';
 import { prop, instanced, propSize } from './props.js';
 import { buildTheme, disposeTheme } from './themes.js';
+import { buildCafeteria } from './cafeteria.js';
+import { buildGarden } from './garden.js';
 
 const OFFICE = { x0: 10.15, x1: BOX_X[BOX_X.length - 1], z0: -10, z1: 10 };
 export const DOOR = { z0: -1.4, z1: 1.4 };
@@ -89,12 +91,23 @@ export function buildOffice(scene, env) {
   // ---------- murs ----------
   const wallMat = lit('#d2d5db', 0.28);
   box(OFFICE.x1 + 0.3 - 10.3, 4.6, 0.3, wallMat, (10.3 + OFFICE.x1 + 0.3) / 2, 2.3, -10.15); // nord : commence où finit le mur du club (pas de chevauchement)
-  box(0.3, 0.9, 20.3, wallMat, OFFICE.x1 + 0.15, 0.45, 0);      // est (bas, pour la caméra)
-  box(OFFICE.x1 + 0.3 - 10.15, 0.9, 0.3, wallMat, (10.15 + OFFICE.x1 + 0.3) / 2, 0.45, 10.15); // sud (bas)
+  // est (bas, pour la caméra), ouvert au bout du couloir sur le jardin (garden.js)
+  for (const [z0, z1] of [[-10.15, -GARDEN.door], [GARDEN.door, 10.15]]) {
+    box(0.3, 0.9, z1 - z0, wallMat, OFFICE.x1 + 0.15, 0.45, (z0 + z1) / 2);
+    rect(OFFICE.x1, z0, OFFICE.x1 + 0.3, z1);
+  }
+  // sud (bas, pour la caméra) : entre la cafétéria (sa cloison vitrée, cafeteria.js) et le bout de l'open space
+  box(OFFICE.x1 + 0.3 - CAFETERIA.x1, 0.9, 0.3, wallMat, (CAFETERIA.x1 + OFFICE.x1 + 0.3) / 2, 0.45, 10.15);
+  rect(CAFETERIA.x1, 10, OFFICE.x1 + 0.3, 10.3);
+  // bordure sud du club : le monde continue au sud (jardin), on ne sort pas du club par là
+  box(20.3, 0.9, 0.3, lit('#1c1a22', 0.05), 0, 0.45, 10.15);
+  rect(-10, 10, CAFETERIA.x0, 10.3);
 
   // cloison vitrée entre le club et l'open space, avec une porte
   const glass = new THREE.MeshStandardMaterial({ color: 0xbfdcff, transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.2, envMap: env, depthWrite: false });
   const frame = lit('#8a8f99', 0.2, { metalness: 0.8, roughness: 0.3 });
+  for (const z of [-GARDEN.door, GARDEN.door]) box(0.12, 2.6, 0.12, frame, OFFICE.x1 + 0.15, 1.3, z); // montants du passage vers le jardin
+  box(0.12, 0.1, GARDEN.door * 2 + 0.12, frame, OFFICE.x1 + 0.15, 2.6, 0);
   for (const [z0, z1] of [[-10, DOOR.z0], [DOOR.z1, 10]]) {
     const len = z1 - z0, zc = (z0 + z1) / 2;
     box(0.04, 2.6, len, glass, 10.0, 1.3, zc);
@@ -174,7 +187,6 @@ export function buildOffice(scene, env) {
   };
   const PROPS = ['desk', 'officeChair', 'pcCase', 'keyboard', 'mouse', 'mousePad', 'books', 'books2', 'cactus', 'cactus2', 'deskLamp', 'notepad', 'sodaCan', 'cupcakeCherry', 'hotdog', 'plantDesk', 'stickyNote'];
   const GLOW = 0.3; // même clarté que les matériaux `lit`
-  const RUG_Y = 0.015 - propSize('rugStripes').y; // seul le dessus du tapis dépasse de la moquette
   const mats = Object.fromEntries([...Object.keys(parts), ...PROPS].map((k) => [k, []]));
   const deskM = new THREE.Matrix4(), local = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   const put = (key, x, y, z, ry = 0) => mats[key].push(deskM.clone().multiply(
@@ -214,6 +226,10 @@ export function buildOffice(scene, env) {
     // place assise : sur la chaise, tourné vers le bureau
     const sx = x + Math.sin(ry) * 0.62, sz = z + Math.cos(ry) * 0.62;
     seats.push({ id: seats.length, x: toUnits(sx), y: toUnits(sz), heading: ry + Math.PI, box });
+  }
+  /** Place hors des box (cafétéria, jardin) : `info` = { place (nom affiché), pose ('sit'), seatY }. */
+  function addSeat(x, z, heading, info) {
+    seats.push({ id: seats.length, x: toUnits(x), y: toUnits(z), heading, box: -1, ...info });
   }
   /** Place à la table de réunion, tournée vers `heading` (0 = vers +Z) ; la chaise vient du thème (themes.js). */
   function meetingChair(x, z, heading, box) {
@@ -355,7 +371,7 @@ export function buildOffice(scene, env) {
     scene.add(o);
     return o;
   };
-  for (const [x, z, name] of [[10.8, 9.2, 'plantTall'], [18.0, -9.3, 'plantTall'], [18.0, 9.3, 'plantBush'], [OFFICE.x1 - 0.7, 0.9, 'plantTall'], [OFFICE.x1 - 0.7, -0.9, 'plantTall']]) {
+  for (const [x, z, name] of [[18.0, -9.3, 'plantTall']]) {
     place(name, x, z, rnd() * Math.PI * 2);
     circle(x, z, 0.4);
   }
@@ -365,7 +381,8 @@ export function buildOffice(scene, env) {
     place(i % 2 ? 'plantSmall' : 'plantBush', x, z, rnd() * Math.PI * 2);
     circle(x, z, 0.3);
   }
-  // coin d'attente du hall, contre le mur sud
+  // coin d'attente du hall, contre le mur sud (la porte de la cafétéria est plus à l'ouest)
+  const RUG_Y = 0.015 - propSize('rugStripes').y; // seul le dessus du tapis dépasse de la moquette
   place('sofa', 15.4, 9.35, Math.PI);
   place('coffeeTable', 15.4, 8.25, 0);
   place('armchair', 13.7, 8.3, Math.PI / 2);
@@ -374,6 +391,10 @@ export function buildOffice(scene, env) {
   place('donuts', 15.0, 8.25, 0.3, 0.27);
   for (const dx of [0.45, 0.55, 0.5]) place('cookie', 15.4 + dx, 8.2 + (dx - 0.5) * 2, dx * 5, 0.27);
   rect(13.2, 7.7, 17.6, 9.95);
+
+  // cafétéria au sud du hall, jardin autour (places assises : addSeat)
+  buildCafeteria(scene, { lit, rect, circle, addSeat, glassWall, wallMat });
+  buildGarden(scene, { lit, rect, circle, addSeat });
   // sur la banque d'accueil : radio, portable, lampe ; portemanteau à l'entrée
   place('radio', 13.75, 3.6, Math.PI, 1.145);
   place('laptopOpen', 12.3, 3.7, Math.PI, 1.145);

@@ -8,6 +8,8 @@ import { createClubParticles } from './particles.js';
 import { DANCES } from './shared.js';
 import { createObstacles } from './obstacles.js';
 
+const viewSphere = new THREE.Sphere(), viewPos = new THREE.Vector3(); // test « dans le champ de la caméra ? »
+
 // Hasard déterministe : tout le monde voit la même foule au même endroit.
 function seeded(seed) {
   return () => {
@@ -473,7 +475,9 @@ export function buildClub(scene, env) {
     /** Déclenche une montée (CO2, confettis) tout de suite. */
     drop: () => particles.drop(),
     obstacles,
-    update({ t, dt, beat, lvl, mode, ledColor }) {
+    /** frustum : champ de la caméra ; les personnages hors champ ne sont pas animés (ils reprennent en revenant). */
+    update({ t, dt, beat, lvl, mode, ledColor, frustum = null }) {
+      const seen = (h) => !frustum || frustum.intersectsSphere(viewSphere.set(h.root.getWorldPosition(viewPos), 1.8));
       quietFor = lvl < 0.03 ? quietFor + dt : 0;
       if (quietFor > 0.6) silent = true;
       if (lvl > 0.05) silent = false;
@@ -497,20 +501,20 @@ export function buildClub(scene, env) {
       spark.scale.setScalar(0.75 + 0.25 * Math.sin(t * 9) * Math.sin(t * 5.3));
 
       particles.update({ dt, lvl, beat, silent });
-      animate(dj, silent ? 'idle' : 'dj', { t, beat, lvl });
+      if (seen(dj)) animate(dj, silent ? 'idle' : 'dj', { t, beat, lvl });
 
       for (const b of barmen) {
         if (b.wait > 0) {
           b.wait -= dt;
           b.h.root.rotation.y = 0;
-          animate(b.h, 'bartender', { t, beat, lvl });
+          if (seen(b.h)) animate(b.h, 'bartender', { t, beat, lvl });
           if (b.wait <= 0) b.target = -3.4 + rnd() * 6.8;
         } else {
           const dx = b.target - b.x;
           b.x += Math.sign(dx) * Math.min(Math.abs(dx), dt * 0.9);
           b.h.root.position.x = b.x;
           b.h.root.rotation.y = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
-          animate(b.h, 'walk', { t, beat, lvl });
+          if (seen(b.h)) animate(b.h, 'walk', { t, beat, lvl });
           if (Math.abs(dx) < 0.02) b.wait = 1.5 + rnd() * 3;
         }
       }
@@ -522,10 +526,10 @@ export function buildClub(scene, env) {
         const pos = p.h.root.position, k = Math.min(1, dt * 3);
         pos.set(pos.x + (p.x + Math.cos(a) * (silent ? 0.45 : 0.3) - pos.x) * k, pos.y + (y - pos.y) * k, pos.z + (p.z + Math.sin(a) * (silent ? 0.45 : 0.3) - pos.z) * k);
         p.h.root.rotation.y = silent ? 0 : -a;
-        animate(p.h, silent ? 'idle' : 'pole', { t, beat, lvl });
+        if (seen(p.h)) animate(p.h, silent ? 'idle' : 'pole', { t, beat, lvl });
       }
 
-      for (const c of crowd) animate(c.h, silent && c.mode === 'dance' ? 'idle' : c.mode, { t, beat, lvl, style: c.style, power: c.power, seatY: c.seatY });
+      for (const c of crowd) if (seen(c.h)) animate(c.h, silent && c.mode === 'dance' ? 'idle' : c.mode, { t, beat, lvl, style: c.style, power: c.power, seatY: c.seatY });
 
       for (const d of dancers) {
         if (d.wander) {
@@ -554,7 +558,7 @@ export function buildClub(scene, env) {
         if (!d.walking) d.heading = turn(d.heading, Math.atan2(-d.x, -d.z), Math.min(1, dt * 3)); // face au DJ
         d.h.root.position.set(d.x, 0, d.z);
         d.h.root.rotation.y = d.heading;
-        animate(d.h, d.walking ? 'walk' : silent ? 'idle' : 'dance', { t, beat, lvl, style: d.style, power: d.power });
+        if (seen(d.h)) animate(d.h, d.walking ? 'walk' : silent ? 'idle' : 'dance', { t, beat, lvl, style: d.style, power: d.power });
       }
     },
   };

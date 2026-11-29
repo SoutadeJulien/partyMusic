@@ -40,11 +40,12 @@ test('les valeurs par défaut font partie des choix possibles', () => {
   assert.ok(LIGHT_COLORS.includes(DEFAULT_LIGHTS.color));
 });
 
-test('box : chacun a un nom, 9 postes et 11 places à la table', () => {
+test('box : chacun a un nom, 9 postes et 11 places à la table', async () => {
   assert.equal(BOX_NAMES.length, BOXES.length);
   assert.equal(BOX_DESKS, 9);
   assert.equal(BOX_TABLE_SEATS, 11);
-  assert.equal(SEAT_COUNT, BOXES.length * 20);
+  const { CAFETERIA_SEATS, GARDEN_SEATS } = await import('../public/shared.js');
+  assert.equal(SEAT_COUNT, BOXES.length * 20 + CAFETERIA_SEATS + GARDEN_SEATS); // + cafétéria et jardin
 });
 
 test('box : on sait dans quel box on est (et le couloir n’en est pas un)', () => {

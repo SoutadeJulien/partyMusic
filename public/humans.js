@@ -207,7 +207,12 @@ export function makeHuman({ rnd = Math.random, gender, outfit, head, top, bottom
   const skeleton = meshes[0].skeleton;
   for (const m of meshes) {
     m.skeleton = skeleton; // un seul squelette par personnage : calculé une fois par image
-    m.frustumCulled = false; // la sphère englobante de la pose de liaison ne suit pas les danses
+    // Détection hors champ gardée (sinon chaque personnage est dessiné même hors de l'écran) : sphère de la
+    // pose de liaison élargie, pour couvrir les bras levés et les jambes pliées des danses.
+  }
+  for (const m of meshes) {
+    m.computeBoundingSphere();
+    m.boundingSphere.radius *= 1.6;
   }
   recolor(meshes, skin, hair);
   if (top) paint(mainGarment(chosen.Body), top);

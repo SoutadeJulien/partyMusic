@@ -7,7 +7,7 @@ import { createRateLimiter } from './rate-limit.js';
 import { OFFLINE_GRACE } from './config.js';
 import {
   AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
-  BOX_NAMES, DEFAULT_BOX_THEMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, SCREEN_BYTES, boxAt, voiceReaches,
+  BOX_NAMES, DEFAULT_BOX_THEMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, DEFAULT_SCREEN_QUALITY, screenBytes, boxAt, voiceReaches,
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
@@ -106,8 +106,8 @@ export function createRoom({ store }) {
           lights: createRateLimiter(3, 3),
           board: createRateLimiter(25, 50),
           audio: createRateLimiter(150, 300),
-          screen: createRateLimiter(120, 240), // ~12 images + 50 paquets de son par seconde
-          screenBytes: createRateLimiter(SCREEN_BYTES.rate, SCREEN_BYTES.burst), // octets
+          screen: createRateLimiter(150, 300), // jusqu'à 60 images + 50 paquets de son par seconde
+          screenBytes: null, // octets : plafond selon la qualité du partage (setScreen)
           boxName: createRateLimiter(1, 5),
           boxTheme: createRateLimiter(1, 4),
           look: createRateLimiter(1, 5),
@@ -172,14 +172,20 @@ export function createRoom({ store }) {
     },
 
     /**
-     * Partager son écran dans le box où l'on est, ou arrêter.
-     * 'box' : pas dans un box ; 'full' : déjà SCREEN_MAX_PER_BOX partages dans ce box.
+     * Partager son écran dans le box où l'on est (avec sa qualité, SCREEN_QUALITIES), ou arrêter.
+     * Rappelé en cours de partage pour changer de qualité. 'box' : pas dans un box ; 'full' : déjà
+     * SCREEN_MAX_PER_BOX partages dans ce box.
      */
-    setScreen(l, on) {
+    setScreen(l, on, quality = DEFAULT_SCREEN_QUALITY) {
       if (!on) { l.screen = null; peersDirty = true; return true; }
       const box = boxAt(l.x, l.y);
       if (box < 0) return 'box';
       if (l.screen !== box && online().filter((o) => o.screen === box).length >= SCREEN_MAX_PER_BOX) return 'full';
+      if (l.screenQuality !== quality || !l.limits.screenBytes) {
+        const cap = screenBytes(quality);
+        l.limits.screenBytes = createRateLimiter(cap.rate, cap.burst);
+        l.screenQuality = quality;
+      }
       l.screen = box;
       peersDirty = true;
       return true;
@@ -282,7 +288,7 @@ export function createRoom({ store }) {
       const kind = data[0];
       if ((kind !== SCREEN.VIDEO && kind !== SCREEN.AUDIO) || from.screen === null) return;
       const now = Date.now();
-      if (!from.limits.screen(now) || !from.limits.screenBytes(now, data.length)) return; // trop de paquets ou d'octets
+      if (!from.limits.screen(now) || !from.limits.screenBytes?.(now, data.length)) return; // trop de paquets ou d'octets
       const out = Buffer.concat([Buffer.from([kind]), Buffer.from(from.id, 'hex'), data.subarray(1)]);
       for (const l of listeners.values()) {
         if (l.screenWs && l.id !== from.id && boxAt(l.x, l.y) === from.screen) l.screenWs.send(out);
