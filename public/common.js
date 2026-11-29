@@ -26,8 +26,9 @@ export const setModalOpen = (open) => document.body.classList.toggle('modal-open
 /** Le raccourci clavier doit-il être ignoré (fenêtre modale, saisie de texte en cours) ? */
 export const shortcutsBlocked = (e) => isModalOpen() || typing(e.target);
 
-const typing = (t) => t instanceof HTMLInputElement && t.type !== 'range';
+/** Champ où l'on écrit ou choisit au clavier (texte, menu déroulant) : il garde le focus et les touches. */
+const typing = (t) => (t instanceof HTMLInputElement && t.type !== 'range') || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement;
 /** Après un clic dans ce panneau, rend le focus : les flèches servent à se déplacer, pas à naviguer entre boutons. */
 export const releaseFocusOnClick = (panel) => panel.addEventListener('click', (e) => {
-  if (!typing(e.target)) document.activeElement?.blur(); // sauf pour écrire dans un champ
+  if (!typing(e.target)) document.activeElement?.blur(); // sauf dans un champ (sinon un menu déroulant se refermerait aussitôt)
 });

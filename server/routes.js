@@ -4,7 +4,7 @@
 //   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, look
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, look
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
 //   POST /api/lights      { mode, color }      pour tout le monde
@@ -13,6 +13,7 @@
 //   POST /api/dj          { on: boolean }      prendre la main / la rendre
 //   POST /api/nowplaying  { title }            -> 409 si l'on n'est pas le DJ
 //   POST /api/boxname     { box, name }        renommer le box où l'on est (nom vide : nom d'origine) -> 403 sinon
+//   POST /api/boxtheme    { box, theme }       décoration du box où l'on est (BOX_THEMES) -> 403 sinon
 //   POST /api/screen      { on: boolean }      partager son écran dans son box -> 409 { error: 'box' | 'full' }
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
 //   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
@@ -77,6 +78,14 @@ const ACTIONS = {
       const look = v.validLook(body?.look);
       if (look === undefined) return 400;
       if (!room.setLook(me, look)) return 429;
+    },
+  },
+  '/api/boxtheme': {
+    limit: SMALL,
+    run(room, me, body) {
+      const t = v.validBoxTheme(body);
+      if (!t) return 400;
+      if (!room.setBoxTheme(me, t)) return 403;
     },
   },
   '/api/screen': {

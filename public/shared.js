@@ -28,6 +28,13 @@ export const BOX_CORRIDOR = 1.6;             // couloir central : z de -1.6 à 1
 export const BOX_BACK = 9.95;                // mur du fond
 export const BOX_NAMES = ['Atlas', 'Boréal', 'Cobalt', 'Delta', 'Écho', 'Fjord'];
 export const BOX_NAME_MAX = 24;
+/** Thèmes de décoration des box (public/themes.js) : [clé, libellé]. */
+export const BOX_THEMES = [
+  ['office', 'Bureau'], ['zen', 'Jungle zen'], ['lounge', 'Lounge'], ['cafe', 'Café'], ['library', 'Bibliothèque'],
+  ['neon', 'Gaming néon'], ['space', 'Espace'], ['medieval', 'Médiéval'], ['chalet', 'Chalet'],
+];
+/** Thème de chaque box tant que personne n'en a choisi un autre. */
+export const DEFAULT_BOX_THEMES = ['office', 'zen', 'library', 'lounge', 'cafe', 'neon'];
 export const BOX_DESKS = 9;
 export const BOX_TABLE_SEATS = 11;
 /** side -1 : au nord du couloir, 1 : au sud. Limites intérieures en unités salle (ux0..ux1, uy0..uy1). */

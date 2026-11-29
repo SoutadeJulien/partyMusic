@@ -17,6 +17,7 @@ Dans le club :
   - **9 postes à deux écrans** et une **table de réunion de 11 places** face à une télé murale ; on peut **s'asseoir** à chaque place (touche E) : les autres te voient assis, et une place occupée est réservée ;
   - **tout le monde s'entend à plein volume** dans un box, où qu'il soit (pas de son de proximité) ; dans le couloir, juste derrière la vitre, on entend encore un peu, selon la distance ;
   - **partage d'écran** sur la télé, son de l'onglet compris : jusqu'à 4 personnes à la fois (mosaïque), visibles seulement dans le box ; un clic sur la télé les montre en grand, un onglet par partage ;
+  - une **décoration au choix**, parmi 9 thèmes (Bureau, Jungle zen, Lounge, Café, Bibliothèque, Gaming néon, Espace, Médiéval, Chalet) : sol, table et chaises, meubles, lumières ; choisie par n'importe qui dans le box (panneau Box), vue de tous et gardée d'un redémarrage à l'autre ; les 6 box démarrent avec des thèmes différents ;
   - n'importe qui dans le box peut le **renommer** (plaques de la porte, télé, liste des présents) ; le nom est gardé d'un redémarrage à l'autre (nom vide : nom d'origine) ;
   - la **musique du club** y est coupée par défaut, avec son propre volume (panneau du box) ;
 - un **tableau blanc partagé** dans le hall : feutre, texte et gomme, visible de tous en direct, y compris en 3D ;
@@ -88,13 +89,13 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
    - **Fichiers…** : une playlist de fichiers audio.
 
    Si quelqu'un diffuse déjà, tu prends sa place (il est prévenu).
-4. Choisir sa danse avec les **touches 1 à 8**, ou dans le panneau **Danse** en bas (avec son intensité).
-5. Changer les lumières (pour tout le monde) : panneau **Lumières** en bas à droite ou **touche L**.
+4. Dans le club, choisir sa danse avec les **touches 1 à 8**, ou dans le panneau **Danse** en bas à gauche (avec son intensité). Danse et lumières ne s'affichent que dans le club.
+5. Changer les lumières (pour tout le monde) : panneau **Lumières**, à côté de la danse, ou **touche L**.
 6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Couper tout le son : bouton **casque** à côté, ou **touche H** (le micro se coupe aussi, et se rouvre quand on remet le son). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
 7. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
 8. Changer de personnage : panneau **Réglages** (roue dentée), **Mon personnage**. *Au hasard* pour s'inspirer, *Celui de mon prénom* pour revenir au personnage d'origine.
 9. S'asseoir à un poste ou à la table d'un box : près d'une chaise, **touche E**. Touche E ou flèches pour se lever.
-10. Dans un box, panneau **Box** en haut à gauche (**touche B**) : renommer le box, **Partager mon écran** (choisir un onglet et cocher *Partager l'audio de l'onglet* pour le son), **En grand** (ou clic sur la télé), volumes des écrans et de la musique du club. Le partage s'arrête si l'on sort du box. Chrome ou Edge conseillés pour partager : sous Firefox, l'image se fige quand l'onglet partyMusic passe en arrière-plan.
+10. Dans un box, panneau **Box** en haut à gauche (**touche B**) : renommer le box, **Partager mon écran** (choisir un onglet et cocher *Partager l'audio de l'onglet* pour le son), **En grand** (ou clic sur la télé), volumes des écrans et de la musique du club, et **Décor** pour changer la décoration du box (pour tout le monde). Le partage s'arrête si l'on sort du box. Chrome ou Edge conseillés pour partager : sous Firefox, l'image se fige quand l'onglet partyMusic passe en arrière-plan.
 
 ## Sécurité
 
@@ -108,7 +109,7 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 | Partage d'écran | WebSocket à part (`/api/screen`) aux mêmes règles ; accepté seulement de quelqu'un qui a déclaré partager depuis un box (4 au plus par box), relayé aux seules personnes de ce box ; arrêté s'il en sort ; paquets limités à 1 Mo, en nombre (120/s) et en débit (1,5 Mo/s par personne, réserve de 4 Mo : un partage normal en utilise ~0,25). Comme le son, les images passent en clair par le serveur (chiffrées pendant le transport) : un box n'est pas un lieu confidentiel. |
 | Anti-spam | Débit limité par participant (seau à jetons) pour les lumières, le tableau et l'audio. |
 | Navigateur | CSP stricte (aucun script externe ni inline), anti-iframe, anti-CSRF (vérification de l'`Origin`). |
-| Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement), nom de box (depuis l'intérieur seulement), personnage (seulement les pièces et couleurs proposées). |
+| Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement), nom et thème de box (depuis l'intérieur seulement), personnage (seulement les pièces et couleurs proposées). |
 | Micro, écran | Micro coupé par défaut, demandé seulement au clic sur « Micro » ; écran demandé seulement au clic sur « Partager mon écran » (le navigateur fait choisir quoi partager). La page n'a accès à aucun autre périphérique (caméra, position…). |
 
 Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le serveur pourrait l'écouter). Diffuser Spotify à travers un serveur sort de l'usage personnel prévu par Spotify : garde l'accès réservé à l'équipe avec le code.
@@ -137,7 +138,7 @@ server/
   http.js              en-têtes de sécurité, réponses, JSON, cookies, SSE
   rate-limit.js        anti-spam (seau à jetons)
   cert.js              certificat auto-signé du mode local
-  store.js             données gardées (SQLite node:sqlite dans data/) : noms des box, personnage choisi par prénom
+  store.js             données gardées (SQLite node:sqlite dans data/) : noms et thèmes des box, personnage choisi par prénom
 public/
   shared.js            règles communes au serveur et au navigateur (tailles, danses, lumières, tableau, son)
   index.html           la page (la même pour tout le monde)
@@ -146,7 +147,8 @@ public/
   common.js            utilitaires du navigateur (DOM, raccourcis clavier)
   room.js              salle 3D : rendu, déplacements, collisions, caméra, postes, tableau
   club.js              décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
-  office.js            open space Gear Productions : box vitrés (postes, table de réunion, télé), accueil, tableau
+  office.js            open space Gear Productions : box vitrés (postes, places de la table, télé), accueil, tableau
+  themes.js            thèmes de décoration des box : sol, table et chaises, meubles, lumières (fusionnés par matériau)
   boxes.js             panneau du box : renommer, partager son écran, volumes
   screen.js            partage d'écran : capture, VP8 (WebCodecs), télé en mosaïque, vue en grand
   lightshow.js         jeu de lumières : piste, projecteurs et faisceaux, lasers, boule à facettes et ses reflets, fumée
@@ -194,7 +196,8 @@ Conventions :
 - **Nouveau fichier du front** : rien à déclarer, tout fichier `.html`, `.js`, `.css`, `.svg`, `.png`, `.webp`, `.glb` de `public/` est servi (liste figée au démarrage du serveur : relancer `npm run dev` après avoir ajouté un fichier).
 - **Icônes** : uniquement Lucide, via `<span data-icon="nom"></span>` (ou `setIcon`). Pour une nouvelle icône, l'ajouter à la liste de `scripts/build-icons.js`, puis `npm run icons` et commiter `public/icons.js` (un test vérifie qu'aucune icône utilisée ne manque).
 - **Personnages** : packs « Ultimate Modular Men » et « Ultimate Modular Women » de [Quaternius](https://quaternius.com) (CC0), à déposer dans `assets/ultimate_modular_men/` et `assets/ultimate_modular_women/` (dossier non versionné). Après un changement de `scripts/build-models.js` : `npm run models`, puis commiter `public/models/characters.glb`. Les tenues (avec leur libellé et leur poids dans le tirage), têtes et couleurs proposées sont dans `public/shared.js` (`OUTFITS`, `SKINS`…), validées par le serveur ; sans choix dans « Mon personnage », un joueur a toujours le même personnage, tiré de son prénom.
-- **Objets du décor** : packs « Low Poly Office Set 2 » de [VNB-Leo](https://vnbp.itch.io/) (usage libre, revente interdite), « Ultimate House Interior », « Ultimate Food Pack » et « Junk Food Pack » de Quaternius, « Furniture Kit » de Kenney, « Furniture Bits » et « Restaurant Bits » de KayKit (tous CC0), dans `assets/`. Pour un nouvel objet, l'ajouter à `PROPS` dans `scripts/build-props.js` (fichier, axe vertical, taille voulue), puis `npm run props` et commiter `public/models/props.glb`.
+- **Objets du décor** : packs « Low Poly Office Set 2 » de [VNB-Leo](https://vnbp.itch.io/) (usage libre, revente interdite), « Ultimate House Interior », « Ultimate Food Pack » et « Junk Food Pack » de Quaternius, « Furniture Kit » de Kenney, « Furniture Bits » et « Restaurant Bits » de KayKit (tous CC0), dans `assets/`. Pour un nouvel objet, l'ajouter à `PROPS` dans `scripts/build-props.js` (fichier, axe vertical, taille voulue, `turn` pour qu'il regarde vers +Z : les modèles Kenney regardent vers -Z), puis `npm run props` et commiter `public/models/props.glb`.
+- **Thèmes des box** : un thème est une fonction de `THEMES` (`public/themes.js`) qui meuble le box dans son repère (u, w) : `floor`, `table` (style et chaise), `put` (objet de props.js), `rect` / `circle` (obstacles), `picture`, `bulb`, `ledStrips`. Seuls les espaces libres décrits en tête du fichier peuvent être meublés (les places assises et les postes ne bougent pas). Ajouter sa clé et son libellé à `BOX_THEMES` (`shared.js`).
 - Commentaires et textes en français. Fins de ligne LF, indentation 2 espaces (`.editorconfig`).
 
 ### Ne pas casser le déploiement

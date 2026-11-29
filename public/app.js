@@ -2,7 +2,7 @@
 // via le serveur, diffusion par n'importe qui, et salle 3D (room.js).
 import { $, applyIcons, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
-import { AUDIO, SAMPLE_RATE } from './shared.js';
+import { AUDIO, SAMPLE_RATE, WORLD } from './shared.js';
 import { createRoom } from './room.js';
 import { createVoice } from './voice.js';
 import { createDj } from './dj.js';
@@ -48,6 +48,10 @@ createLookEditor({ button: $('#lookBtn'), room, notify: (t) => toast(t) });
 const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), boxNameAt: (x, y) => room.boxNameAt(x, y) });
 
 applyIcons();
+
+// Danse et lumières ne servent que dans le club (au-delà de sa cloison vitrée, x = WORLD) : masquées ailleurs.
+// Masquées, leurs raccourcis (1 à 8, L) sont ignorés aussi (hud.js, panels.js).
+setInterval(() => $('#clubControls').classList.toggle('hidden', room.me.x > WORLD), 250);
 
 // ---------- connexion ----------
 
@@ -123,6 +127,7 @@ function enterRoom() {
     room.setPeerLook(w.id, w.look ?? null);
     for (const [id, look] of Object.entries(w.looks || {})) room.setPeerLook(id, look);
     (w.boxNames || []).forEach((name, b) => room.setBoxName(b, name));
+    (w.boxThemes || []).forEach((theme, b) => room.setBoxTheme(b, theme));
     nowPlaying = w.nowPlaying || '';
     setDj(w.dj);
     setConn(null);
@@ -137,6 +142,11 @@ function enterRoom() {
     boxPanel.update(list);
   });
   es.addEventListener('look', (e) => { const { id, look } = JSON.parse(e.data); room.setPeerLook(id, look); });
+  es.addEventListener('boxtheme', (e) => {
+    const { box, theme, by, byId } = JSON.parse(e.data);
+    room.setBoxTheme(box, theme);
+    boxPanel.themed(box, theme, by, byId);
+  });
   es.addEventListener('boxname', (e) => {
     const { box, name, by, byId } = JSON.parse(e.data);
     room.setBoxName(box, name);

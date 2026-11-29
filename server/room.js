@@ -7,7 +7,7 @@ import { createRateLimiter } from './rate-limit.js';
 import { OFFLINE_GRACE } from './config.js';
 import {
   AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
-  BOX_NAMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, SCREEN_BYTES, boxAt, voiceReaches,
+  BOX_NAMES, DEFAULT_BOX_THEMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, SCREEN_BYTES, boxAt, voiceReaches,
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
@@ -46,6 +46,8 @@ export function createRoom({ store }) {
   let boardCoords = 0;
   const saved = store.boxNames(); // noms gardés en base (store.js)
   const boxNames = BOX_NAMES.map((name, b) => saved.get(b)?.name ?? name);
+  const savedThemes = store.boxThemes();
+  const boxThemes = DEFAULT_BOX_THEMES.map((theme, b) => savedThemes.get(b)?.theme ?? theme);
   let peersDirty = false;
 
   const online = () => [...listeners.values()].filter((l) => l.sse);
@@ -107,6 +109,7 @@ export function createRoom({ store }) {
           screen: createRateLimiter(120, 240), // ~12 images + 50 paquets de son par seconde
           screenBytes: createRateLimiter(SCREEN_BYTES.rate, SCREEN_BYTES.burst), // octets
           boxName: createRateLimiter(1, 5),
+          boxTheme: createRateLimiter(1, 4),
           look: createRateLimiter(1, 5),
           voiceState: createRateLimiter(5, 10),
         },
@@ -123,7 +126,7 @@ export function createRoom({ store }) {
       l.offlineSince = 0;
       emit(res, 'welcome', {
         id: l.id, name: l.name, x: l.x, y: l.y, dance: l.dance, seat: l.seat,
-        nowPlaying, lights, board, dj: djInfo(), boxNames, look: l.look,
+        nowPlaying, lights, board, dj: djInfo(), boxNames, boxThemes, look: l.look,
         // allures des autres : envoyées à part, pas dans « peers » qui part 10 fois par seconde
         looks: Object.fromEntries(online().filter((o) => o.look && o.id !== l.id).map((o) => [o.id, o.look])),
       });
@@ -197,6 +200,15 @@ export function createRoom({ store }) {
       l.look = look;
       store.setLook(l.name, look);
       broadcast('look', { id: l.id, look });
+      return true;
+    },
+
+    /** Change la décoration d'un box (seulement depuis l'intérieur), gardée en base. false si refusé. */
+    setBoxTheme(l, { box, theme }) {
+      if (boxAt(l.x, l.y) !== box || !l.limits.boxTheme()) return false;
+      boxThemes[box] = theme;
+      store.setBoxTheme(box, theme === DEFAULT_BOX_THEMES[box] ? null : theme, l.name);
+      broadcast('boxtheme', { box, theme, by: l.name, byId: l.id });
       return true;
     },
 

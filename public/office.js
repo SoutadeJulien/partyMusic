@@ -6,10 +6,11 @@
 // Les pièces répétées sont instanciées : une seule commande de dessin par type de pièce.
 import * as THREE from './vendor/three/three.module.min.js';
 import {
-  BOARD_W, BOARD_H, SEAT_COUNT, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, toUnits, toMeters,
+  BOARD_W, BOARD_H, SEAT_COUNT, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, DEFAULT_BOX_THEMES, toUnits, toMeters,
 } from './shared.js';
 import { createObstacles } from './obstacles.js';
 import { prop, instanced, propSize } from './props.js';
+import { buildTheme, disposeTheme } from './themes.js';
 
 const OFFICE = { x0: 10.15, x1: BOX_X[BOX_X.length - 1], z0: -10, z1: 10 };
 export const DOOR = { z0: -1.4, z1: 1.4 };
@@ -173,9 +174,7 @@ export function buildOffice(scene, env) {
   };
   const PROPS = ['desk', 'officeChair', 'pcCase', 'keyboard', 'mouse', 'mousePad', 'books', 'books2', 'cactus', 'cactus2', 'deskLamp', 'notepad', 'sodaCan', 'cupcakeCherry', 'hotdog', 'plantDesk', 'stickyNote'];
   const GLOW = 0.3; // même clarté que les matériaux `lit`
-  const CABINET_H = propSize('cabinet').y;
   const RUG_Y = 0.015 - propSize('rugStripes').y; // seul le dessus du tapis dépasse de la moquette
-  const CARPET_Y = 0.01; // centre du tapis juste au-dessus de la moquette, sous les ombres (shadows.js)
   const mats = Object.fromEntries([...Object.keys(parts), ...PROPS].map((k) => [k, []]));
   const deskM = new THREE.Matrix4(), local = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   const put = (key, x, y, z, ry = 0) => mats[key].push(deskM.clone().multiply(
@@ -216,10 +215,8 @@ export function buildOffice(scene, env) {
     const sx = x + Math.sin(ry) * 0.62, sz = z + Math.cos(ry) * 0.62;
     seats.push({ id: seats.length, x: toUnits(sx), y: toUnits(sz), heading: ry + Math.PI, box });
   }
-  /** Chaise de la table de réunion, tournée vers `heading` (0 = vers +Z) ; on s'assied un peu vers la table. */
+  /** Place à la table de réunion, tournée vers `heading` (0 = vers +Z) ; la chaise vient du thème (themes.js). */
   function meetingChair(x, z, heading, box) {
-    deskM.identity();
-    put('officeChair', x, 0, z, heading);
     seats.push({ id: seats.length, x: toUnits(x + Math.sin(heading) * 0.1), y: toUnits(z + Math.cos(heading) * 0.1), heading, box });
   }
 
@@ -277,8 +274,6 @@ export function buildOffice(scene, env) {
   };
 
   const TV = { w: 2.6, h: 1.4625, y: 1.6 }; // 16:9
-  const tableWood = lit('#d9cbb5', 0.25, { roughness: 0.5 });
-  const tableLeg = lit('#3a3d44', 0.1, { metalness: 0.6, roughness: 0.35 });
   const tvBody = lit('#111216', 0.02, { roughness: 0.3, metalness: 0.4 });
   const boxes = []; // par box : plaques, télé, points pour l'habillage
 
@@ -318,10 +313,8 @@ export function buildOffice(scene, env) {
     scene.add(screen);
     rect(MX - TV.w / 2 - 0.05, wallZ - 0.06, MX + TV.w / 2 + 0.05, wallZ + 0.15);
 
-    // table de réunion : 5 places de chaque côté, 1 en bout face à la télé
-    const tz0 = wallZ + 1.4, tz1 = wallZ + 5.4, tzc = (tz0 + tz1) / 2;
-    box(1.2, 0.05, tz1 - tz0, tableWood, MX, 0.745, tzc);
-    for (const dz of [-1, 1]) box(0.9, 0.7, 0.06, tableLeg, MX, 0.36, tzc + dz * ((tz1 - tz0) / 2 - 0.35));
+    // table de réunion : 5 places de chaque côté, 1 en bout face à la télé (table et chaises : thème du box)
+    const tz0 = wallZ + 1.4, tz1 = wallZ + 5.4;
     rect(MX - 0.62, tz0 - 0.02, MX + 0.62, tz1 + 0.02);
     for (let k = 0; k < 5; k++) {
       const z = tz0 + 0.4 + k * 0.8;
@@ -339,12 +332,11 @@ export function buildOffice(scene, env) {
       for (const s of [1, -1]) for (const dx of [-0.72, 0.72]) workstation(WX + dx, iz + s * 0.42, s > 0 ? 0 : Math.PI, b);
       rect(WX - 1.45, iz - 0.82, WX + 1.45, iz + 0.82);
     }
-    const iz = islands[1];
     const sz = side * 5.7;
     workstation(x1 - 0.5, sz, -Math.PI / 2, b);
     rect(x1 - 0.95, sz - 0.78, x1, sz + 0.78);
 
-    boxes.push({ x0, x1, side, MX, WX, islands, iz, tzc, plate, standby, screen });
+    boxes.push({ x0, side, wallZ, islands, plate, standby, screen });
   });
 
   for (const [k, [geo, material]] of Object.entries(parts)) {
@@ -388,46 +380,19 @@ export function buildOffice(scene, env) {
   place('tableLamp', 11.35, 3.6, 0, 1.145);
   place('coatRack', 10.55, 2.6, 0.4);
   circle(10.55, 2.6, 0.25);
-  // étagères garnies (livres, plantes, cadres) : `ry` oriente l'étagère, ses planches sont à SHELF_LEVELS
-  const SHELF_LEVELS = [0.47, 0.85, 1.22];
-  const SHELF_ITEMS = [['books', 0.3], ['books2', 0.3], ['booksAlt', 0.3], ['books2Alt', 0.26], ['bookSet', 0.3], ['cactus', 0.1], ['cactus3', 0.1],
-    ['cactus4', 0.1], ['photo', 0.2], ['plantDesk', 0.15]];
-  function shelf(x, z, ry) {
-    place('shelves', x, z, ry);
-    const ax = Math.cos(ry), az = -Math.sin(ry); // axe de la longueur de l'étagère
-    for (const y of SHELF_LEVELS) {
-      for (let u = -0.52; u < 0.5;) {
-        if (rnd() < 0.2) { u += 0.18; continue; } // un vide de temps en temps
-        const [name, w] = SHELF_ITEMS[Math.floor(rnd() * SHELF_ITEMS.length)];
-        if (u + w > 0.56) break;
-        place(name, x + ax * (u + w / 2), z + az * (u + w / 2), ry + (rnd() - 0.5) * 0.4, y);
-        u += w + 0.04;
-      }
-    }
-    if (rnd() < 0.6) place('plantDesk', x + ax * 0.35, z + az * 0.35, rnd() * 6, 1.6);
+  // ---------- thèmes des box (themes.js) : sol, table et chaises, meubles et objets ----------
+  // Leurs obstacles sont à part : ils changent avec le thème (room.js refait alors la grille des chemins).
+  const themes = BOXES.map(() => ({ group: null, obstacles: [] }));
+  function setBoxTheme(b, key) {
+    const t = themes[b];
+    if (!t) return;
+    if (t.group) disposeTheme(t.group);
+    const { list, rect: r, circle: c } = createObstacles();
+    t.group = buildTheme(key, boxes[b], r, c);
+    t.obstacles = list;
+    scene.add(t.group);
   }
-
-  // box : tableau au-dessus du poste du fond (nord), étagères, tapis, rangement, poubelle, plante
-  for (const { x0, x1, side, MX, WX, islands, iz, tzc } of boxes) {
-    if (side < 0) place(x0 < 27 ? 'painting' : 'paintingSmall', WX, -9.98, 0, 1.55);
-    shelf(x1 - 0.85, side * 9.8, side < 0 ? 0 : Math.PI);
-    rect(x1 - 1.5, side < 0 ? -9.95 : 9.6, x1 - 0.2, side < 0 ? -9.6 : 9.95);
-    for (const z of islands) place('carpetRect', WX, z, 0, CARPET_Y);
-    place('carpetRect', MX, tzc, Math.PI / 2, CARPET_Y);
-    place('cabinet', x0 + 0.65, side * 9.7, side < 0 ? 0 : Math.PI); // buffet à tiroirs, une plante ou des livres dessus
-    const onCabinet = rnd();
-    place(onCabinet < 0.35 ? 'plantDesk' : onCabinet < 0.7 ? 'books2Alt' : 'tableLamp', x0 + 0.65, side * 9.7, rnd() * 6, CABINET_H);
-    rect(x0 + 0.1, side < 0 ? -9.95 : 9.2, x0 + 1.2, side < 0 ? -9.2 : 9.95);
-    if (side > 0 && rnd() < 0.6) { // cartons pas encore déballés (pas sous la télé des box du nord)
-      place('boxClosed', x0 + 1.55, 9.62, rnd() * 0.4);
-      place(rnd() < 0.5 ? 'boxOpen' : 'boxClosed', x0 + 1.5, 9.6, rnd() * 0.6, propSize('boxClosed').y);
-      rect(x0 + 1.25, 9.3, x0 + 1.85, 9.95);
-    }
-    place('trash', WX + 1.75, iz + side * 0.45, rnd() * 6);
-    const pz = side * (CORRIDOR + 0.45);
-    place('plantSlim', x0 + 0.42, pz, rnd() * 6);
-    circle(x0 + 0.42, pz, 0.3);
-  }
+  BOXES.forEach((_, b) => setBoxTheme(b, DEFAULT_BOX_THEMES[b]));
 
   // ---------- coin café du hall, contre le mur nord ----------
   const COUNTER = 0.96; // hauteur du plan de travail
@@ -473,7 +438,10 @@ export function buildOffice(scene, env) {
   if (seats.length !== SEAT_COUNT) console.warn(`office.js : ${seats.length} postes, SEAT_COUNT (shared.js) en attend ${SEAT_COUNT}`);
 
   return {
-    obstacles,
+    /** Obstacles du décor, thèmes des box compris (à relire après setBoxTheme). */
+    obstacles: () => [...obstacles, ...themes.flatMap((t) => t.obstacles)],
+    /** Change le décor d'un box (thème de BOX_THEMES). */
+    setBoxTheme,
     seats,
     boardMesh,
     boardCanvas,
