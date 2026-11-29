@@ -6,7 +6,7 @@ process.env.HOSTED = '1';
 process.env.PARTY_CODE = 'TEST-2345';
 process.env.DATA_DIR = ':memory:'; // base jetable : les tests ne touchent pas data/
 const { createApp } = await import('../server/app.js');
-const { AUDIO, SCREEN, SPAWN, VOICE_RELAY_RANGE, BOXES, BOX_NAMES, SCREEN_MAX_PER_BOX } = await import('../public/shared.js');
+const { AUDIO, SCREEN, SPAWN, VOICE_RELAY_RANGE, BOXES, BOX_NAMES, SCREEN_MAX_PER_BOX, SCREEN_BYTES } = await import('../public/shared.js');
 /** Une position dans le box n° b (unités salle), décalée de `dx`. */
 const inBox = (b, dx = 0, dy = 0) => ({ x: Math.round((BOXES[b].ux0 + BOXES[b].ux1) / 2 + dx), y: Math.round((BOXES[b].uy0 + BOXES[b].uy1) / 2 + dy) });
 
@@ -285,4 +285,34 @@ test('micro et son coupé : montrés à tous dans la liste des présents', async
   await b.next('peers', (list) => list.some((p) => p.id === a.id && p.mic === false && p.deaf === true));
   assert.equal((await a.post('/api/voicestate', { mic: 'oui', deaf: false })).status, 400);
   a.close(); b.close();
+});
+
+test('partage d’écran : un envoi anormal est plafonné en octets, pas un partage normal', async () => {
+  const a = await client('Flot'), viewer = await client('Spectateur');
+  for (const c of [a, viewer]) { await c.openEvents(); await c.openScreen(); await c.post('/api/pos', inBox(4, c === a ? 0 : 40)); }
+  assert.equal((await a.post('/api/screen', { on: true })).status, 204);
+  await sleep(100);
+  const size = 500_000;
+  for (let i = 0; i < 20; i++) { // 10 Mo d'un coup : bien au-delà de la réserve
+    const big = new Uint8Array(size);
+    big[0] = SCREEN.VIDEO;
+    a.screen.ws.send(big);
+  }
+  await sleep(1500);
+  const got = viewer.screen.packets.length;
+  const max = Math.floor(SCREEN_BYTES.burst / size) + 2; // la réserve, plus ce qui revient pendant l'envoi
+  assert.ok(got >= SCREEN_BYTES.burst / size - 1 && got <= max, `${got} paquets relayés`);
+
+  // un partage normal (~0,25 Mo/s, en paquets de 20 Ko) passe en entier une fois la réserve revenue
+  await sleep(3000);
+  viewer.screen.packets.length = 0;
+  for (let i = 0; i < 12; i++) {
+    const frame = new Uint8Array(20_000);
+    frame[0] = SCREEN.VIDEO;
+    a.screen.ws.send(frame);
+    await sleep(80);
+  }
+  await sleep(300);
+  assert.equal(viewer.screen.packets.length, 12);
+  for (const c of [a, viewer]) { c.screen.ws.close(); c.close(); }
 });

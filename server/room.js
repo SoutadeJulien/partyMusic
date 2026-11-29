@@ -7,7 +7,7 @@ import { createRateLimiter } from './rate-limit.js';
 import { OFFLINE_GRACE } from './config.js';
 import {
   AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
-  BOX_NAMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, boxAt, voiceReaches,
+  BOX_NAMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, SCREEN_BYTES, boxAt, voiceReaches,
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
@@ -105,6 +105,7 @@ export function createRoom({ store }) {
           board: createRateLimiter(25, 50),
           audio: createRateLimiter(150, 300),
           screen: createRateLimiter(120, 240), // ~12 images + 50 paquets de son par seconde
+          screenBytes: createRateLimiter(SCREEN_BYTES.rate, SCREEN_BYTES.burst), // octets
           boxName: createRateLimiter(1, 5),
           look: createRateLimiter(1, 5),
           voiceState: createRateLimiter(5, 10),
@@ -267,7 +268,9 @@ export function createRoom({ store }) {
     relayScreen(from, data) {
       if (data.length < 2 || data.length > SCREEN_PACKET_MAX) return;
       const kind = data[0];
-      if ((kind !== SCREEN.VIDEO && kind !== SCREEN.AUDIO) || from.screen === null || !from.limits.screen()) return;
+      if ((kind !== SCREEN.VIDEO && kind !== SCREEN.AUDIO) || from.screen === null) return;
+      const now = Date.now();
+      if (!from.limits.screen(now) || !from.limits.screenBytes(now, data.length)) return; // trop de paquets ou d'octets
       const out = Buffer.concat([Buffer.from([kind]), Buffer.from(from.id, 'hex'), data.subarray(1)]);
       for (const l of listeners.values()) {
         if (l.screenWs && l.id !== from.id && boxAt(l.x, l.y) === from.screen) l.screenWs.send(out);

@@ -80,6 +80,12 @@ export const voiceReaches = (a, b) => sameBox(a, b) || Math.hypot(a.x - b.x, a.y
 export const SCREEN = { VIDEO: 1, AUDIO: 2 };
 export const SCREEN_MAX_PER_BOX = 4;   // mosaïque 2 x 2 sur la télé
 export const SCREEN_PACKET_MAX = 1024 * 1024;
+/**
+ * Plafond de débit d'un partage (image + son), en octets : 1,5 Mo/s en moyenne, réserve de 4 Mo pour les
+ * images clés. Un partage normal tourne autour de 0,25 Mo/s (0,5 Mo/s sur une vidéo qui bouge beaucoup) :
+ * le plafond n'arrête qu'un envoi anormal, qui saturerait sinon la bande passante du serveur.
+ */
+export const SCREEN_BYTES = { rate: 1.5e6, burst: 4e6 };
 export const SCREEN_VIDEO = { codec: 'vp8', maxWidth: 1920, maxHeight: 1080, fps: 12, bitrate: 2_000_000, keyEvery: 2000 };
 
 // ---------- personnages ----------
