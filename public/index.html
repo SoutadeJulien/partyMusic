@@ -21,7 +21,9 @@
       <label for="code">Code d'accès</label>
       <input type="password" id="code" maxlength="16" autocomplete="off">
     </div>
-    <button class="primary" type="submit" id="joinBtn">Entrer dans la salle</button>
+    <!-- Désactivé tant que app.js n'est pas prêt (modèles 3D en cours de chargement) : sinon Entrée
+         enverrait le formulaire au navigateur, qui rechargerait la page (adresse « /? »). -->
+    <button class="primary" type="submit" id="joinBtn" disabled>Chargement…</button>
     <p class="error" id="loginError"></p>
   </form>
 </section>

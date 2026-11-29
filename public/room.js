@@ -333,9 +333,9 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   }
 
   function updateHint() {
-    let text = '';
+    let text = '', seated = false;
     if (performance.now() < flashUntil) text = flashText;
-    else if (me.seat !== null) text = `E ou flèches : se lever (${boxNames[seats[me.seat].box]})`;
+    else if (me.seat !== null) { text = `E ou flèches : se lever (${boxNames[seats[me.seat].box]})`; seated = true; }
     else if (office.nearBoard(me.x, me.y)) text = 'E : écrire au tableau';
     else {
       const st = nearSeat();
@@ -343,6 +343,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     }
     hint.textContent = text;
     hint.classList.toggle('hidden', !text || board.isOpen());
+    hint.classList.toggle('seated', seated); // reste affichée tant qu'on est assis : en bas, discrète
   }
 
   // ---------- rendu ----------

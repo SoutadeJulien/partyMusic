@@ -79,3 +79,13 @@ test('thèmes des box : chaque box démarre avec un thème qui existe, tous diff
   assert.equal(new Set(DEFAULT_BOX_THEMES).size, DEFAULT_BOX_THEMES.length);
   assert.equal(new Set(keys).size, keys.length);
 });
+
+test('on arrive dans le hall de l’open space : ni dans le club, ni dans un box', async () => {
+  const { SPAWN, WORLD, BOX_X } = await import('../public/shared.js');
+  for (const dx of [-SPAWN.spread / 2, 0, SPAWN.spread / 2]) {
+    const x = SPAWN.x + dx;
+    assert.ok(x > WORLD + 50, 'après la cloison du club');               // 1 m de marge
+    assert.ok(toMeters(x) < BOX_X[0] - 1, 'avant les box');
+    assert.equal(boxAt(x, SPAWN.y), -1);
+  }
+});

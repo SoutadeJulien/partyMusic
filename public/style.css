@@ -213,6 +213,11 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
   background: var(--panel); border: 1px solid var(--accent); color: var(--ink);
   border-radius: 999px; padding: 6px 14px; font-weight: 600; pointer-events: none; white-space: nowrap;
 }
+/* assis : l'indication reste affichée tout du long, elle descend en bas de l'écran et se fait discrète */
+.hint.seated {
+  top: auto; bottom: 60px; border-color: var(--line); color: var(--muted);
+  font-weight: 500; font-size: 12px; padding: 4px 12px; opacity: 0.85;
+}
 
 @media (max-width: 640px) {
   .corner.bottom-left { max-width: calc(100% - 24px); }
