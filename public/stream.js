@@ -17,7 +17,7 @@ export function createStream({ url = api.audioUrl(), maxBuffered = 256 * 1024, o
     ws.onopen = () => onState(true);
     ws.onmessage = (e) => {
       const b = new Uint8Array(e.data);
-      if (b.length <= 1 + ID_BYTES) return;
+      if (b.length < 1 + ID_BYTES) return; // (un paquet peut n'avoir que l'identifiant : demande d'image clé)
       const id = Array.from(b.subarray(1, 1 + ID_BYTES), (x) => x.toString(16).padStart(2, '0')).join('');
       onPacket(b[0], id, b.subarray(1 + ID_BYTES));
     };

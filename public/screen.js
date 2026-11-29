@@ -97,7 +97,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
       const caption = el('figcaption', { textContent: name });
       const fig = el('figure', { className: 'screen-tile' }, canvas, caption);
       t = { id, name, canvas, g: canvas.getContext('2d', { alpha: false }), fig, caption, dec: null, codecId: -1, needKey: true, lastSeq: null,
-        player: null, last: performance.now(), dirty: true, zoom: { s: 1, x: 0, y: 0 } };
+        player: null, last: performance.now(), dirty: true, zoom: { s: 1, x: 0, y: 0 }, pendingSince: null, software: false };
       zoomable(t);
       tiles.set(id, t);
       layoutDirty = true;
@@ -175,7 +175,18 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
 
   // ---------- réception ----------
 
+  /** Demande une image clé à celui qui partage (au plus 2 fois par seconde) : pas besoin d'attendre la suivante. */
+  function askKey(t) {
+    const now = performance.now();
+    if (now - (t.askedKey ?? 0) < 500) return;
+    t.askedKey = now;
+    const out = new Uint8Array(8);
+    for (let i = 0; i < 8; i++) out[i] = parseInt(t.id.slice(i * 2, i * 2 + 2), 16);
+    stream.send(SCREEN.KEY_REQUEST, out);
+  }
+
   function receive(kind, id, bytes) {
+    if (kind === SCREEN.KEY_REQUEST) { local?.requestKey(); return; } // un spectateur veut repartir d'une image clé
     const who = sharers.find((s) => s.id === id);
     if (!who) return; // pas (ou plus) dans notre box
     const t = tileOf(id, who.name);
@@ -196,11 +207,13 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     const seq = new DataView(bytes.buffer, bytes.byteOffset + 1, 4).getUint32(0);
     if (t.lastSeq !== null && seq !== ((t.lastSeq + 1) >>> 0)) t.needKey = true; // image perdue : on attend une image clé
     t.lastSeq = seq;
-    if (t.needKey && !key) return;
-    // Décodeur matériel bloqué (carte graphique saturée par la 3D, l'encodage…) : rien ne sort depuis plus d'une
-    // seconde alors que des images attendent. On passe ce partage en décodage logiciel, plus sûr.
+    if (t.needKey && !key) { askKey(t); return; }
+    // Décodeur matériel bloqué (carte graphique saturée par la 3D, l'encodage…) : des images attendent depuis plus
+    // d'une seconde sans qu'aucune ne sorte. On passe ce partage en décodage logiciel, plus sûr. (On compte depuis
+    // la première image en attente, pas depuis la dernière sortie : un écran immobile n'envoie presque rien, et
+    // la reprise du mouvement ne doit pas passer pour un blocage.)
     const now = performance.now();
-    if (t.dec && !t.software && t.dec.decodeQueueSize > 3 && now - t.lastOut > 1000) {
+    if (t.dec && !t.software && t.dec.decodeQueueSize > 3 && t.pendingSince !== null && now - t.pendingSince > 1000) {
       console.warn('décodeur vidéo bloqué : passage en décodage logiciel');
       if (t.dec.state !== 'closed') t.dec.close();
       t.dec = null;
@@ -210,24 +223,26 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     }
     if (!t.dec || t.dec.state === 'closed') {
       t.dec = new VideoDecoder({
-        output: (frame) => { t.frame?.close(); t.frame = frame; t.fresh = true; t.last = t.lastOut = performance.now(); },
+        output: (frame) => { t.frame?.close(); t.frame = frame; t.fresh = true; t.last = performance.now(); t.pendingSince = null; },
         error: (e) => { console.warn('décodeur vidéo', e); t.dec = null; t.needKey = true; },
       });
       t.dec.configure({ codec: SCREEN_CODECS[codecId] ?? SCREEN_CODECS[0], optimizeForLatency: true,
         hardwareAcceleration: t.software ? 'prefer-software' : 'no-preference' });
-      t.lastOut = now; // le compte à rebours du blocage part de la création
+      t.pendingSince = null;
     }
     // Machine vraiment saturée (une demi-seconde de retard) : on repart d'une image clé. Un seuil bas ferait
     // tout jeter à la moindre image clé un peu lourde, et l'écran resterait figé jusqu'à la suivante (2 s).
-    if (t.dec.decodeQueueSize > 30) { t.needKey = true; return; }
+    if (t.dec.decodeQueueSize > 30) { t.needKey = true; askKey(t); return; }
     t.needKey = false;
     try {
+      t.pendingSince ??= now;
       t.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: seq * 1000, data: bytes.subarray(5) }));
     } catch (e) { // image illisible (changement de réglage en cours…) : nouveau décodeur, on attend une image clé
       console.warn('décodeur vidéo', e);
       if (t.dec.state !== 'closed') t.dec.close();
       t.dec = null;
       t.needKey = true;
+      askKey(t);
     }
   }
 
@@ -260,7 +275,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     const q = qualityOf(quality);
     await track.applyConstraints(captureConstraints(q, native)).catch(() => {});
     const [tw, th] = native ? fit(native.width, native.height, q) : [1920, 1080];
-    local = { media, native, confirmed: false, stop: [], codec: await pickCodec(q, tw, th), restart: () => {} };
+    local = { media, native, confirmed: false, stop: [], codec: await pickCodec(q, tw, th), restart: () => {}, requestKey: () => {} };
     const me = tileOf(myId(), 'Toi');
     track.addEventListener('ended', () => stopShare());
     local.stop.push(startVideo(track, me));
@@ -328,13 +343,18 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     /** Une image capturée (VideoFrame, ou balise vidéo sous Firefox) de w x h pixels. */
     const onSource = (src, w, h, isFrame) => {
       const now = performance.now(), q = qualityOf(quality);
-      if (!w || !h || now - lastFrame < 1000 / q.fps - 3) return;
+      // La capture est déjà plafonnée à q.fps, mais ses images arrivent avec du jeu (29 ms, puis 37…) : un filtre
+      // strict en jetterait une sur quatre, au hasard, d'où des saccades. On ne coupe que les vrais excès.
+      if (!w || !h || now - lastFrame < (1000 / q.fps) * (isFrame ? 0.6 : 1) - 3) return;
       lastFrame = now;
       const [tw, th] = fit(w, h, q);
-      if (isFrame && tw === w && th === h) {
-        encode(src, w, h); // déjà à la bonne taille : envoyée sans passer par un canvas
+      if (isFrame && tw <= w && th <= h && w - tw <= 2 && h - th <= 2) {
+        // Déjà à la bonne taille (à un ou deux pixels près : on recadre, sans copie) : envoyée sans passer par un
+        // canvas, dont la copie à chaque image coûte cher à la machine qui partage.
+        const frame = tw === w && th === h ? src : new VideoFrame(src, { visibleRect: { x: 0, y: 0, width: tw, height: th } });
+        encode(frame, tw, th);
         held?.close();
-        held = src.clone();
+        held = frame === src ? src.clone() : frame;
         if (now - lastPreview > 250) { // notre propre écran, sur la télé : 4 fois par seconde suffit
           lastPreview = now;
           paint(tile, src, ...fit(w, h, SMALL));
@@ -371,14 +391,24 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
       };
       local.restart();
     }
-    // écran immobile : le navigateur n'envoie plus d'image ; on renvoie régulièrement une image clé
-    // pour qu'une personne qui entre dans le box voie tout de suite l'écran
-    const refresh = setInterval(() => {
-      if (!cfgKey || performance.now() - lastEncode <= SCREEN_KEY_EVERY) return;
+    // Écran immobile : le navigateur n'envoie plus d'image ; on renvoie régulièrement une image clé pour qu'une
+    // personne qui entre dans le box voie tout de suite l'écran. Un spectateur peut aussi en demander une.
+    const resend = () => {
       forceKey = true;
       if (held) encode(held, held.displayWidth, held.displayHeight);
-      else encode(tile.canvas, tile.canvas.width, tile.canvas.height);
+      else if (tile.canvas.width > 16) encode(tile.canvas, tile.canvas.width, tile.canvas.height);
+    };
+    const refresh = setInterval(() => {
+      if (cfgKey && performance.now() - lastEncode > SCREEN_KEY_EVERY) resend();
     }, 500);
+    let lastAsked = 0;
+    local.requestKey = () => {
+      const now = performance.now();
+      if (now - lastAsked < 300) return; // plusieurs spectateurs à la fois : une seule image clé
+      lastAsked = now;
+      if (now - lastEncode > 100) resend(); // écran immobile : tout de suite
+      else forceKey = true;                 // sinon avec la prochaine image
+    };
 
     return () => {
       running = false;
@@ -576,7 +606,11 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
       const changed = JSON.stringify(next) !== JSON.stringify(sharers);
       sharers = next;
       for (const id of [...tiles.keys()]) if (id !== me && !sharers.some((s) => s.id === id)) dropTile(id);
-      for (const s of sharers) tileOf(s.id, s.name); // vignette noire en attendant la première image
+      for (const s of sharers) {
+        const known = tiles.has(s.id);
+        const t = tileOf(s.id, s.name); // vignette noire en attendant la première image
+        if (!known) askKey(t); // partage qui apparaît (on entre dans le box…) : son image tout de suite, même immobile
+      }
       if (changed) { layoutDirty = true; renderOverlay(); }
       return changed;
     },
