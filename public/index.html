@@ -12,7 +12,7 @@
 <section id="login">
   <form class="card" id="loginForm" autocomplete="off">
     <h1>partyMusic</h1>
-    <p class="muted">Approchez-vous de l'enceinte pour monter le son.</p>
+    <p class="muted">Approchez-vous du DJ pour monter le son.</p>
     <label for="name">Votre prénom</label>
     <input type="text" id="name" maxlength="24" required>
     <div id="codeField">
@@ -27,7 +27,8 @@
 <section id="room" class="hidden">
   <header>
     <span id="conn"><span class="dot warn"></span>connexion…</span>
-    <div class="grow"><span class="muted">En cours :</span> <span id="nowplaying">—</span></div>
+    <div class="grow"><span class="muted" id="djName">Personne ne diffuse</span> <span id="nowplaying"></span></div>
+    <button id="djBtn">🎵 Diffuser</button>
     <div class="vol"><span>Volume</span><input type="range" id="master" min="0" max="1" step="0.01" value="0.8"></div>
     <button id="leaveBtn">Quitter</button>
   </header>
@@ -35,6 +36,36 @@
     <canvas id="canvas" tabindex="0"></canvas>
     <div id="banner" class="hidden"></div>
     <div id="hud">Son : <b id="hudVol">0 %</b> · flèches, ZQSD/WASD ou clic pour se déplacer · clic droit glissé : caméra · molette : zoom · C : recentrer</div>
+
+    <section class="card dj-panel hidden" id="djPanel">
+      <div class="row dj-head">
+        <h2>Diffuser ma musique</h2>
+        <button id="djClose" title="Fermer">✕</button>
+      </div>
+      <p class="note">Si quelqu'un d'autre diffuse déjà, tu prends sa place.</p>
+      <div class="row">
+        <button class="primary" id="djCapture">Capturer un onglet / le son du PC</button>
+        <button id="djFilesBtn">Fichiers…</button>
+        <input type="file" id="djFiles" accept="audio/*" multiple>
+      </div>
+      <details class="note">
+        <summary>Spotify ?</summary>
+        <ol>
+          <li><b>Spotify web</b> (conseillé) : choisis l'onglet Spotify et coche « Partager l'audio de l'onglet ».</li>
+          <li><b>Spotify Desktop</b> : « Écran entier » + « Partager aussi l'audio du système ». Tout le son du PC part (notifications, Teams…).</li>
+        </ol>
+      </details>
+      <p class="note" id="djInfo">Tu ne diffuses pas.</p>
+      <div class="row" id="transport">
+        <button id="djPrev" title="Précédent">⏮</button>
+        <button id="djPlay" title="Lecture / pause">⏯</button>
+        <button id="djNext" title="Suivant">⏭</button>
+        <button id="djStop">Arrêter de diffuser</button>
+      </div>
+      <label for="djVol">Volume diffusé</label>
+      <input type="range" id="djVol" min="0" max="1.5" step="0.01" value="1">
+      <ul id="djPlaylist" class="dj-playlist"></ul>
+    </section>
   </div>
 </section>
 </body>

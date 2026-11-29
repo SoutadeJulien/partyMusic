@@ -218,3 +218,21 @@ details.note ol { padding-left: 20px; margin: 8px 0; }
   position: absolute; width: 260px !important; transform: translateY(-4px);
   background: #fff !important; font-weight: 600;
 }
+
+/* ----- connexion hôte (mode hébergé) ----- */
+.host-login { width: min(360px, 100%); }
+.host-login button { width: 100%; margin-top: 16px; }
+
+/* ----- panneau « Diffuser ma musique » (ouvert depuis l'en-tête) ----- */
+.dj-panel {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20;
+  width: min(480px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto;
+}
+.dj-panel .dj-head { justify-content: space-between; margin-bottom: 4px; }
+.dj-panel .dj-head h2 { margin: 0; }
+.dj-panel #transport { margin-top: 8px; }
+.dj-playlist { list-style: none; padding: 0; margin: 12px 0 0; max-height: 200px; overflow: auto; }
+.dj-playlist li { padding: 6px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.dj-playlist li:hover { background: var(--bg); }
+.dj-playlist li.current { color: var(--accent); font-weight: 600; }
+#djName { white-space: nowrap; }

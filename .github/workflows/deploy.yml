@@ -1,0 +1,77 @@
+name: Deploy to AlwaysData
+
+# Déploiement : push sur main → rsync du code vers AlwaysData → redémarrage du site.
+# Même principe que gastalBike. partyMusic n'a ni build ni dépendance npm : on envoie les fichiers tels quels.
+#
+# Secrets du dépôt (Settings → Secrets and variables → Actions) :
+#   ALWAYSDATA_SSH_KEY     clé privée SSH de l'utilisateur de déploiement
+#   ALWAYSDATA_SSH_HOST    ex. ssh-moncompte.alwaysdata.net
+#   ALWAYSDATA_SSH_USER    utilisateur SSH de déploiement
+#   ALWAYSDATA_DEPLOY_PATH dossier du site sur AlwaysData, ex. /home/moncompte/www/partymusic
+# Facultatifs, pour redémarrer le site automatiquement (sinon : redémarrage manuel dans l'admin) :
+#   ALWAYSDATA_API_TOKEN   jeton d'API AlwaysData
+#   ALWAYSDATA_ACCOUNT     nom du compte AlwaysData
+#   ALWAYSDATA_SITE_ID     numéro du site (visible dans l'adresse de sa page d'administration)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # déclenchement manuel possible depuis l'onglet Actions
+
+concurrency:
+  group: deploy-alwaysdata
+  cancel-in-progress: false # ne pas couper un déploiement en cours
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check syntax
+        run: for f in server.js public/*.js; do node --check "$f"; done
+
+      - name: Setup SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.ALWAYSDATA_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.ALWAYSDATA_SSH_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      # -rlz (et non -a) : on ne préserve ni dates ni propriétaire (l'utilisateur de déploiement
+      # n'est pas forcément propriétaire des fichiers existants). --delete nettoie les anciens fichiers,
+      # sauf les chemins exclus : certificats locaux, .env, node_modules.
+      - name: Deploy files via rsync
+        run: |
+          rsync -rlz --delete \
+            -e "ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes" \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.claude/' \
+            --exclude='certs/' \
+            --exclude='node_modules/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            ./ "${{ secrets.ALWAYSDATA_SSH_USER }}@${{ secrets.ALWAYSDATA_SSH_HOST }}:${{ secrets.ALWAYSDATA_DEPLOY_PATH }}/"
+
+      - name: Restart site (if API token configured)
+        env:
+          TOKEN: ${{ secrets.ALWAYSDATA_API_TOKEN }}
+          ACCOUNT: ${{ secrets.ALWAYSDATA_ACCOUNT }}
+          SITE_ID: ${{ secrets.ALWAYSDATA_SITE_ID }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ] || [ -z "$SITE_ID" ]; then
+            echo "⚠️  Pas de jeton d'API : redémarre le site depuis l'admin AlwaysData (Sites → partyMusic → Redémarrer)."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST \
+            --basic --user "$TOKEN account=$ACCOUNT:" \
+            "https://api.alwaysdata.com/v1/site/$SITE_ID/restart/"
+          echo "✅ Site redémarré."

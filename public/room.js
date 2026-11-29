@@ -33,7 +33,7 @@ export const LIGHT_MODES = [
 ];
 export const LIGHT_COLORS = ['#ff7a45', '#ff3d7f', '#b44dff', '#4d7cff', '#2ad4ff', '#2bd97c', '#ffd43b', '#ffffff'];
 
-const COLOR_ME = 0xff7a45, COLOR_PEER = 0x7aa5e8, COLOR_HOST = 0x4fc183;
+const COLOR_ME = 0xff7a45, COLOR_PEER = 0x7aa5e8, COLOR_DJ = 0x4fc183;
 
 /**
  * @param {object} o
@@ -295,7 +295,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, boardUrl, seat
     label.position.y = 2.2;
     group.add(blob, ring, h.root, label);
     scene.add(group);
-    return { group, h, label, ring, color: new THREE.Color(color), heading: Math.PI };
+    return { group, h, label, ring, base: new THREE.Color(color), color: new THREE.Color(color), heading: Math.PI };
   }
 
   function makeLabel(text) {
@@ -328,6 +328,15 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, boardUrl, seat
   }
 
   const meAvatar = makeAvatar('Vous', COLOR_ME);
+  let djId = null;
+  function paintDj() {
+    const paint = (av, isDj) => {
+      av.color.copy(isDj ? new THREE.Color(COLOR_DJ) : av.base);
+      av.ring.material.color.copy(av.color);
+    };
+    paint(meAvatar, !!djId && djId === me.id);
+    for (const [id, o] of others) paint(o.avatar, id === djId);
+  }
   const to3 = (x, y) => [(x - WORLD / 2) * M, (y - WORLD / 2) * M];
 
   // ---------- entrées ----------
@@ -648,6 +657,8 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, boardUrl, seat
     boardRemote: (msg) => board.remote(msg),
     /** Position (unités salle) d'un autre participant, telle qu'affichée. */
     getPeer(id) { const o = others.get(id); return o && { x: o.dx, y: o.dy }; },
+    /** Le DJ (n'importe quel participant) a un anneau vert. */
+    setDj(id) { djId = id; paintDj(); },
     /** Met en valeur l'anneau des personnes qui parlent. */
     setSpeaking(ids) {
       const mark = (av, on) => {
@@ -665,7 +676,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, boardUrl, seat
         let o = others.get(p.id);
         if (o && o.name !== p.name) { disposeAvatar(o.avatar); o = null; }
         if (!o) {
-          o = { name: p.name, dx: p.x, dy: p.y, avatar: makeAvatar(p.name, p.host ? COLOR_HOST : COLOR_PEER) };
+          o = { name: p.name, dx: p.x, dy: p.y, avatar: makeAvatar(p.name, COLOR_PEER) };
           others.set(p.id, o);
         }
         o.x = p.x; o.y = p.y;
@@ -673,6 +684,7 @@ export function createRoom({ canvas, posUrl, lightsUrl, danceUrl, boardUrl, seat
         o.seat = Number.isInteger(p.seat) && seats[p.seat] ? p.seat : null;
       }
       for (const [id, o] of others) if (!seen.has(id)) { disposeAvatar(o.avatar); others.delete(id); }
+      paintDj();
     },
   };
 }

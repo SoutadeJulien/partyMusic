@@ -1,6 +1,6 @@
 # partyMusic
 
-Diffusez la musique de votre PC à vos collègues sur le réseau local. Chacun se déplace dans une boîte de nuit en 3D : plus on s'approche du DJ et de sa ceinture d'enceintes au centre, plus le son est fort. Le son est aussi spatialisé gauche/droite.
+Une boîte de nuit en 3D pour écouter de la musique et discuter entre collègues. Chacun se déplace dans le club : plus on s'approche du DJ et de sa ceinture d'enceintes au centre, plus le son est fort, avec un placement gauche/droite. **N'importe qui peut diffuser sa musique** : le dernier qui lance la sienne prend la main.
 
 Dans le club :
 - un **DJ** aux platines, avec un vumètre géant, entouré de **8 piles d'enceintes** dont les membranes battent avec la musique ;
@@ -17,18 +17,21 @@ Dans le club :
 - un **tableau blanc partagé** : feutre, texte et gomme, visible de tous en direct, y compris en 3D ;
 - la musique y est presque inaudible : c'est l'endroit pour discuter.
 
-**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux, à gauche ou à droite selon leur position. L'anneau de la personne qui parle devient vert.
+**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux. L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
 
-**Déplacement au clic** : le personnage calcule le meilleur chemin (contourne les murs et les meubles, passe par les portes pour changer de salle) et s'arrête de lui-même si un obstacle l'empêche d'avancer.
+**Déplacement au clic** : le personnage calcule le meilleur chemin (contourne les murs et les meubles, passe par les portes) et s'arrête de lui-même si un obstacle l'empêche d'avancer. Quand la musique s'arrête, plus personne ne danse et les platines s'arrêtent.
 
-Quand la musique s'arrête, plus personne ne danse et les platines du DJ s'arrêtent. Ton personnage ne danse que là où il entend la musique.
+**Zéro dépendance npm** : uniquement Node.js et le navigateur. La 3D utilise [Three.js](https://threejs.org) 0.170.0 (licence MIT), copié dans `public/vendor/three/` et servi par le serveur : aucun CDN.
 
-L'hôte est dans la salle lui aussi.
+## Comment passe le son
 
-- **Zéro service tiers, zéro dépendance npm** : uniquement Node.js et le navigateur. La 3D utilise [Three.js](https://threejs.org) 0.170.0 (licence MIT), copié dans `public/vendor/three/` et servi par votre serveur : aucun CDN.
-- **Hébergé chez vous** : votre PC sert la page et envoie l'audio.
+La musique et les voix sont compressées en **Opus** dans le navigateur, envoyées au serveur par **WebSocket**, puis relayées :
+- la musique du DJ vers tout le monde ;
+- la voix de chacun vers les personnes assez proches pour l'entendre (au-delà de 12 m, elle n'est pas envoyée).
 
-## Lancer
+Ça fonctionne donc **de partout** (bureau, télétravail, 4G), sans connexion directe entre navigateurs. Il faut un navigateur récent : **Chrome, Edge ou Firefox**. Latence : environ 0,4 s pour la musique, 0,15 s pour les voix.
+
+## Lancer en local (sur ton PC)
 
 Prérequis : Node.js 20+ et `openssl` (fourni avec Git pour Windows) pour générer le certificat au premier lancement.
 
@@ -36,94 +39,94 @@ Prérequis : Node.js 20+ et `openssl` (fourni avec Git pour Windows) pour géné
 node server.js
 ```
 
-La console affiche :
-- l'adresse de la **page hôte** : `https://localhost:8443/host` (accessible uniquement depuis votre PC) ;
-- les **adresses à donner aux collègues** (`https://<votre-ip>:8443/`) ;
-- le **code d'accès** (nouveau à chaque lancement) ;
-- l'**empreinte SHA-256 du certificat**.
-
-Options (variables d'environnement) :
+La console affiche les adresses (`https://localhost:8443/` et `https://<ton-ip>:8443/`), le **code d'accès** (nouveau à chaque lancement) et l'**empreinte SHA-256 du certificat** auto-signé. Options :
 
 ```powershell
 $env:PORT = "9443"; $env:PARTY_CODE = "MONCODE1"; node server.js
 ```
 
-Au premier lancement, Windows demande d'autoriser Node.js sur le pare-feu : cochez **réseau privé** uniquement.
+Au premier lancement, Windows demande d'autoriser Node.js sur le pare-feu : coche **réseau privé** uniquement. Les navigateurs affichent un avertissement de certificat (il est auto-signé) : *Paramètres avancés → Continuer*, ou importe `certs/cert.pem` dans les certificats de confiance de Windows.
 
-## Diffuser (hôte)
+## Déployer sur AlwaysData (mise à jour automatique)
 
-Ouvrez `https://localhost:8443/host` dans **Chrome ou Edge**. La page affiche la salle (vous y êtes, en vert pour les autres) et les réglages à droite.
+Le serveur passe tout seul en **mode hébergé** quand AlwaysData lui fournit la variable `IP` : il parle HTTP derrière le proxy HTTPS d'AlwaysData (vrai certificat, plus d'avertissement) et lit la vraie IP des visiteurs.
 
-Sources possibles :
+**Une seule fois, sur AlwaysData** (même compte et même utilisateur SSH de déploiement que gastalBike possible) :
+1. *Web → Sites → Ajouter un site* : type **Node.js**, commande `node server.js`, répertoire de travail = le dossier de déploiement (ex. `~/www/partymusic`), même version de Node que pour le SSH.
+2. Dans *Environnement* du site : `PARTY_CODE` = le code d'accès des collègues (sinon il change à chaque redémarrage).
+3. Vérifier que l'utilisateur SSH de déploiement peut écrire dans ce dossier.
 
-| Source | Comment | Ce que vous entendez |
-|---|---|---|
-| **Spotify Desktop** (ou toute appli) | *Capturer Spotify / son du PC* → *Écran entier* → cocher *Partager aussi l'audio du système* | Le son directement, **sans effet de distance** |
-| **Onglet** (Spotify web, YouTube…) | *Capturer…* → onglet *Onglet Chrome* → cocher *Partager l'audio de l'onglet* | Avec effet de distance |
-| **Fichiers locaux** | *Fichiers…* | Avec effet de distance |
+**Une seule fois, sur GitHub** : les secrets du dépôt (mêmes noms que gastalBike) :
 
-Pourquoi pas d'effet de distance pour Spotify Desktop ? Windows ne laisse pas un navigateur capturer une seule application : on capture tout le son du système, qui sort déjà de vos haut-parleurs. Le rejouer avec l'effet de distance le doublerait et créerait un écho en boucle. Conséquence aussi : **les notifications, Teams, etc. sont diffusés** pendant la capture. Le lecteur web Spotify dans un onglet évite ces deux problèmes.
+```powershell
+gh secret set ALWAYSDATA_SSH_HOST --repo SoutadeJulien/partyMusic
+gh secret set ALWAYSDATA_SSH_USER --repo SoutadeJulien/partyMusic
+gh secret set ALWAYSDATA_DEPLOY_PATH --repo SoutadeJulien/partyMusic
+Get-Content "$env:USERPROFILE\.ssh\<ta_cle_de_deploiement>" -Raw | gh secret set ALWAYSDATA_SSH_KEY --repo SoutadeJulien/partyMusic
+```
 
-Gardez cet onglet ouvert : c'est lui qui envoie la musique.
+Facultatif, pour que le site **redémarre tout seul** après chaque déploiement : `ALWAYSDATA_API_TOKEN` (*Profil → Jetons d'API*), `ALWAYSDATA_ACCOUNT` et `ALWAYSDATA_SITE_ID` (numéro visible dans l'adresse de la page du site). Sans eux, redémarre le site à la main dans l'admin après un déploiement.
 
-## Écouter (collègues)
+**Ensuite** : chaque push ou merge sur `main` lance `.github/workflows/deploy.yml` (vérification, envoi des fichiers par rsync, redémarrage). Suivi dans l'onglet *Actions* du dépôt ; relance manuelle possible avec *Run workflow*.
 
-1. Ouvrir l'adresse donnée par l'hôte.
-2. Le navigateur affiche un avertissement de certificat (il est auto-signé) : *Paramètres avancés → Continuer*. Pour vérifier qu'il s'agit bien du vôtre, comparez l'empreinte SHA-256 (cadenas → certificat) avec celle affichée par la console.
-3. Saisir son prénom et le code d'accès.
-4. Se déplacer avec les **flèches**, **ZQSD** (AZERTY) / **WASD** (QWERTY), ou en **cliquant** sur le sol. La **molette** rapproche ou éloigne la caméra, le **clic droit maintenu** la fait tourner autour de soi, et la **touche C** la remet par défaut. Les déplacements au clavier suivent l'orientation de la caméra.
-5. Choisir sa danse dans la barre « Ma danse » ou avec les **touches 1 à 8**, et son intensité (Doucement, Normal, À fond). On danse dès qu'on s'arrête de marcher.
-6. Changer les lumières avec la barre en bas à droite : le changement s'applique chez tout le monde, avec le nom de la personne qui l'a fait.
-7. Parler : bouton **Micro** en haut à droite ou **touche M**. Le navigateur demande l'autorisation la première fois. Un **casque** est conseillé, sinon les autres risquent d'entendre la musique et leur propre voix en écho.
-8. Écrire au tableau : aller devant le tableau du hall de l'open space, puis **touche E** ou clic sur le tableau. Échap pour fermer.
-9. S'installer à un poste : s'approcher d'une chaise dans une salle, puis **touche E**. Touche E ou flèches pour se lever.
+## Utiliser
+
+1. Ouvrir l'adresse, saisir son prénom et le code d'accès.
+2. Se déplacer avec les **flèches**, **ZQSD** (AZERTY) / **WASD** (QWERTY), ou en **cliquant** sur le sol. La **molette** rapproche ou éloigne la caméra, le **clic droit maintenu** la fait tourner, la **touche C** la recentre.
+3. **Diffuser** : bouton **🎵 Diffuser** en haut, puis :
+   - **Capturer un onglet** (Spotify web, YouTube…) : choisir l'onglet et cocher *Partager l'audio de l'onglet* — conseillé ;
+   - **le son du PC** (Spotify Desktop…) : *Écran entier* + *Partager aussi l'audio du système* — tout le son du PC part, notifications comprises ;
+   - **Fichiers…** : une playlist de fichiers audio.
+
+   Si quelqu'un diffuse déjà, tu prends sa place (il est prévenu).
+4. Choisir sa danse dans la barre « Ma danse » ou avec les **touches 1 à 8**, et son intensité.
+5. Changer les lumières avec la barre en bas à droite (pour tout le monde).
+6. Parler : bouton **Micro** en haut à droite ou **touche M**. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
+7. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
+8. S'installer à un poste : près d'une chaise dans une salle, **touche E**. Touche E ou flèches pour se lever.
 
 ## Sécurité
 
-Ce que le serveur expose, et rien d'autre :
-
 | Élément | Protection |
 |---|---|
-| Fichiers servis | Liste blanche de 15 fichiers dans `public/`, plus les `.js` de `public/vendor/` présents au démarrage. Aucune navigation possible dans le disque. |
-| Page et API hôte (`/host`, `/api/host/*`) | Répondent **uniquement aux connexions venant du PC lui-même** (127.0.0.1). Personne d'autre ne peut diffuser ni lire le code. |
-| Accès auditeurs | Code d'accès obligatoire, comparé en temps constant ; blocage 5 min après 5 échecs par IP ; 50 auditeurs max. |
+| Accès | Code d'accès obligatoire, comparé en temps constant ; blocage 5 min après 5 échecs par IP (vraie IP derrière le proxy) ; 50 participants max. |
 | Session | Cookie aléatoire 256 bits, `HttpOnly`, `Secure`, `SameSite=Strict`, expire en 12 h. |
-| Transport | HTTPS (TLS 1.2+). L'audio passe en WebRTC, toujours chiffré (DTLS-SRTP), directement de votre navigateur à ceux des collègues. |
+| Fichiers servis | Liste blanche de fichiers dans `public/` (plus les `.js` de `public/vendor/` présents au démarrage). Aucune navigation possible dans le disque. |
+| Transport | HTTPS (certificat auto-signé en local, Let's Encrypt via AlwaysData en ligne). L'audio passe par le WebSocket du même site, chiffré lui aussi. |
+| Relais audio | WebSocket réservé aux participants connectés et à la page elle-même (vérification de l'origine) ; seul le DJ du moment peut envoyer de la musique ; paquets limités en taille et en nombre ; voix envoyées seulement aux personnes proches. |
 | Navigateur | CSP stricte (aucun script externe ni inline), anti-iframe, anti-CSRF (vérification de l'`Origin`). |
-| Messages relayés | Validés champ par champ ; un auditeur ne peut qu'envoyer une réponse WebRTC, des candidats réseau, sa position, sa danse (style pris dans une liste fixe, intensité 0 à 2) un réglage de lumière (effet pris dans une liste fixe, couleur `#rrggbb`, 1 changement max toutes les 300 ms), des éléments de tableau (couleurs, tailles et coordonnées contrôlées, texte de 120 caractères max, tableau plafonné) des messages WebRTC « voix » adressés à un participant présent, et un numéro de poste (un poste ne peut être pris que par une personne à la fois). |
-| Micro | Coupé par défaut, demandé seulement au clic sur « Micro ». La voix va directement d'un navigateur à l'autre (chiffrée), jamais par le serveur. La page n'a accès à aucun autre périphérique (caméra, position…). |
+| Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement). |
+| Micro | Coupé par défaut, demandé seulement au clic sur « Micro ». La page n'a accès à aucun autre périphérique (caméra, position…). |
 
-Les collègues n'ont donc accès qu'au flux audio et aux positions/prénoms des autres personnes présentes dans la salle. Votre navigateur hôte n'accepte aucun flux entrant : les connexions WebRTC sont en émission seule.
-
-Le certificat est régénéré si vous supprimez le dossier `certs/` (utile si votre IP change).
+Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le serveur pourrait l'écouter). Diffuser Spotify à travers un serveur sort de l'usage personnel prévu par Spotify : garde l'accès réservé à l'équipe avec le code.
 
 ## Dépannage
 
-- **On n'entend pas un collègue** : il doit avoir activé son micro et être assez près (au-delà de 12 m, on ne l'entend plus).
-- **Écho de la musique dans les voix** : mettre un casque. Côté hôte, préférer la capture d'un **onglet** à celle du son système, sinon les voix repartent dans la musique.
-- **Salle noire ou message « WebGL désactivé »** : activer l'accélération matérielle du navigateur (Paramètres → Système). Le son fonctionne quand même.
-
-- **Pas de son chez un collègue** : vérifier qu'il a cliqué sur *Entrer dans la salle* (le navigateur exige un clic pour jouer du son) et qu'il est proche de l'enceinte.
-- **Connexion bloquée sur « connexion… »** : le pare-feu Windows bloque probablement WebRTC. Autorisez Chrome/Edge et Node.js sur les réseaux privés. Certains réseaux d'entreprise isolent les postes entre eux (« client isolation ») : dans ce cas aucune solution locale ne fonctionnera.
-- **Capture sans son** : la case *Partager l'audio* n'était pas cochée dans la fenêtre de partage.
+- **On n'entend rien** : quelqu'un doit diffuser (bouton 🎵), et il faut être près du DJ. Vérifier le volume en haut.
+- **On n'entend pas un collègue** : il doit avoir activé son micro et être à moins de 12 m.
+- **« Ce navigateur ne sait pas lire le son de la salle »** : utiliser Chrome, Edge ou Firefox à jour.
+- **Écho** : mettre un casque. Pour diffuser, préférer la capture d'un **onglet** à celle du son système.
+- **Salle noire ou message « WebGL désactivé »** : activer l'accélération matérielle du navigateur. Le son fonctionne quand même.
 
 ## Structure
 
 ```
-server.js          serveur HTTPS + signalisation (Node.js, sans dépendance)
-public/index.html  salle 2D pour les auditeurs
-public/app.js      connexion, volume selon la distance, réception WebRTC
-public/host.html   page de diffusion
-public/host.js     capture / playlist, mixage, envoi WebRTC à chaque auditeur
-public/room.js     moteur 3D partagé : déplacements, collisions, caméra, lumières, joueurs
-public/club.js     décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
-public/humans.js   personnages et animations (marche, danses, assis, DJ, barman, pole)
-public/office.js   open space Gear Productions : salles vitrées, postes double écran, accueil, tableau
-public/board.js    tableau blanc partagé (rendu et éditeur)
-public/voice.js    chat vocal de proximité (WebRTC entre participants)
-public/beat.js     détection du tempo pour caler les danses
-public/pathfind.js calcul du meilleur chemin (A*) pour le déplacement au clic
-public/vendor/     Three.js 0.170.0 (build + bloom + environnement), intégrité vérifiée
-public/common.js   constantes de la salle et utilitaires partagés
-public/style.css   styles (thème clair/sombre automatique)
+server.js            serveur web, état de la salle, relais audio WebSocket (Node.js, sans dépendance)
+public/index.html    la page (la même pour tout le monde)
+public/app.js        connexion, réception de la musique et des voix, volume selon la distance
+public/dj.js         diffusion : capture d'onglet / son du PC / fichiers, prise de main
+public/voice.js      chat vocal de proximité
+public/opus.js       compression / décompression Opus (WebCodecs)
+public/pcm-worklet.js capture du son brut pour l'encodeur
+public/stream.js     liaison WebSocket avec le serveur
+public/room.js       moteur 3D : déplacements, collisions, caméra, lumières, joueurs
+public/club.js       décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
+public/humans.js     personnages et animations (marche, danses, assis, DJ, barman, pole)
+public/office.js     open space Gear Productions : salles vitrées, postes double écran, accueil, tableau
+public/board.js      tableau blanc partagé (rendu et éditeur)
+public/beat.js       détection du tempo pour caler les danses
+public/pathfind.js   calcul du meilleur chemin (A*) pour le déplacement au clic
+public/common.js     constantes de la salle et utilitaires partagés
+public/style.css     styles (thème clair/sombre automatique)
+.github/workflows/deploy.yml  déploiement automatique sur AlwaysData
 ```

@@ -2,7 +2,7 @@
   "name": "partymusic",
   "version": "1.0.0",
   "private": true,
-  "description": "Diffusion audio en réseau local dans une salle 2D avec son spatialisé. Zéro dépendance.",
+  "description": "Boîte de nuit 3D et open space pour écouter de la musique et discuter entre collègues, son spatialisé. Zéro dépendance.",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
