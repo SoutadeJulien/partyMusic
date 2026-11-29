@@ -39,7 +39,7 @@ export function buildOffice(scene, env) {
     g.font = font.replace('{s}', Math.round(c.height * 0.55));
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    if (glow) { g.shadowColor = glow; g.shadowBlur = c.height * 0.12; }
+    if (glow) { g.shadowColor = glow; g.shadowBlur = c.height * 0.07; } // halo dessiné, discret
     g.fillStyle = color;
     g.fillText(text, c.width / 2, c.height * 0.54, c.width * 0.94);
     const tex = new THREE.CanvasTexture(c);
@@ -106,13 +106,16 @@ export function buildOffice(scene, env) {
   rect(9.85, DOOR.z1, 10.3, 10);
 
   // ---------- identité Gear Productions ----------
-  const signBack = box(13, 2.0, 0.08, lit('#1c1f26', 0.05), 31.8, 3.0, -9.97);
+  // En haut du mur nord, au-dessus des cloisons vitrées (2,6 m) et des télés des box : rien ne passe devant.
+  // Couleurs sous le seuil du halo (bloom) : un rétroéclairage discret, pas un néon qui bave sur le mur.
+  const SIGN = { x: (OFFICE.x0 + OFFICE.x1) / 2, y: 3.72, w: 10, h: 1.2 };
+  const signBack = box(SIGN.w, SIGN.h, 0.08, lit('#1c1f26', 0.05), SIGN.x, SIGN.y, -9.97);
   signBack.material.envMapIntensity = 0.1;
-  const sign = textPlane(BRAND, { w: 12, h: 1.4, font: '800 {s}px system-ui, sans-serif', color: '#ffffff', glow: '#ff7a45', px: 2048 });
-  sign.material.color.setScalar(1.0); // lettres rétroéclairées : le halo vient du dégradé dessiné, pas du bloom
-  sign.position.set(31.8, 3.05, -9.89);
+  const sign = textPlane(BRAND, { w: SIGN.w - 0.8, h: SIGN.h * 0.75, font: '800 {s}px system-ui, sans-serif', color: '#ffffff', glow: '#ff7a45', px: 2048 });
+  sign.material.color.setScalar(0.72); // sous le seuil du halo
+  sign.position.set(SIGN.x, SIGN.y + 0.03, -9.89);
   scene.add(sign);
-  box(12, 0.05, 0.05, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a45).multiplyScalar(1.4) }), 31.8, 2.08, -9.87);
+  box(SIGN.w - 1, 0.04, 0.04, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a45).multiplyScalar(0.75) }), SIGN.x, SIGN.y - SIGN.h / 2 + 0.1, -9.89);
 
   // banque d'accueil près de la porte, au nom de la société
   const deskWood = lit('#efeae2', 0.3);
