@@ -33,7 +33,7 @@ export const LIGHT_MODES = [
 ];
 export const LIGHT_COLORS = ['#ff7a45', '#ff3d7f', '#b44dff', '#4d7cff', '#2ad4ff', '#2bd97c', '#ffd43b', '#ffffff'];
 
-const COLOR_ME = 0xe02424, COLOR_PEER = 0x7aa5e8, COLOR_DJ = 0x4fc183;
+const COLOR_ME = 0xff7a45, COLOR_PEER = 0x7aa5e8, COLOR_DJ = 0x4fc183;
 
 /**
  * @param {object} o
