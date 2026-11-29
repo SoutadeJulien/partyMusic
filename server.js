@@ -1,4 +1,4 @@
-// partyMusic — serveur web + relais audio. Aucune dépendance externe.
+// partyMusic — serveur web + relais audio.
 //
 // Ce que le serveur expose, et rien d'autre (détail dans server/routes.js) :
 //   - les fichiers de public/ (liste blanche figée au démarrage) ;

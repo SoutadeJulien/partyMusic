@@ -1,5 +1,5 @@
 // WebSocket minimal (RFC 6455) pour le relais audio : uniquement de petits messages binaires
-// non fragmentés, comme en envoient les navigateurs. Aucune dépendance.
+// non fragmentés, comme en envoient les navigateurs.
 import crypto from 'node:crypto';
 
 const MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
