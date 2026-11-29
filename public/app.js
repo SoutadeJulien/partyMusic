@@ -49,6 +49,22 @@ const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), 
 
 applyIcons();
 
+// Diagnostic (adresse se terminant par #stats) : images par seconde, appels de dessin et triangles.
+if (location.hash === '#stats') {
+  const box = document.createElement('div');
+  box.className = 'stats';
+  document.body.append(box);
+  let frames = 0, since = performance.now();
+  const count = () => { frames++; requestAnimationFrame(count); };
+  requestAnimationFrame(count);
+  setInterval(() => {
+    const now = performance.now(), info = room.stats();
+    window.pmStats = { fps: Math.round((frames * 1000) / (now - since)), calls: info?.calls ?? 0, triangles: info?.triangles ?? 0 };
+    box.textContent = `${pmStats.fps} i/s · ${pmStats.calls} appels · ${Math.round(pmStats.triangles / 1000)} k triangles`;
+    frames = 0; since = now;
+  }, 1000);
+}
+
 // Danse et lumières ne servent que dans le club (au-delà de sa cloison vitrée, x = WORLD) : masquées ailleurs.
 // Masquées, leurs raccourcis (1 à 8, L) sont ignorés aussi (hud.js, panels.js).
 setInterval(() => $('#clubControls').classList.toggle('hidden', room.me.x > WORLD), 250);

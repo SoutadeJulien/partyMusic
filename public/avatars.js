@@ -14,13 +14,12 @@ const djColor = new THREE.Color(AVATAR_COLORS.dj);
 // micro barré (micro coupé), casque barré (son coupé). Chargées une fois, avant la première étiquette.
 const STATUS_ICONS = Object.fromEntries(await Promise.all([['mic', 'mic-off'], ['deaf', 'headphone-off']].map(async ([key, name]) => {
   const svg = ICONS[name] // trait clair et épais : l'étiquette est atténuée (pas de halo)
-    .replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"')
+    .replace('<svg', '<svg width="64" height="64"') // (xmlns est déjà là : un attribut en double rendrait le SVG invalide)
     .replaceAll('currentColor', '#ffc2b8')
     .replace(/stroke-width="[0-9.]+"/, 'stroke-width="2.6"');
   const img = new Image();
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await img.decode().catch(() => {});
-  return [key, img];
+  await new Promise((done) => { img.onload = img.onerror = done; img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
+  return [key, img.naturalWidth ? img : null]; // image illisible : pas d'icône plutôt qu'une erreur à chaque étiquette
 })));
 
 /** Étiquette : prénom, puis les icônes d'état (micro coupé, son coupé), dans une pastille sombre. */
@@ -120,14 +119,15 @@ export function paintSpeaking(av, on) {
 /**
  * Place et anime un avatar pour l'image courante.
  * @param {object} av
- * @param {object} o  { x, y (unités salle), moving, dance, seat (poste occupé ou null), lvl, t, dt, beat }
+ * @param {object} o  { x, y (unités salle), moving, dance, seat (place occupée ou null : pose 'work' au clavier par défaut,
+ *                    'sit' pour une chaise ou un banc, seatY hauteur d'assise), lvl, t, dt, beat }
  */
 export function updateAvatar(av, { x, y, moving, dance, seat, lvl, t, dt, beat }) {
   if (seat) {
     av.group.position.set(toMeters(seat.x), 0, toMeters(seat.y));
     av.heading = seat.heading;
     av.h.root.rotation.y = seat.heading;
-    animate(av.h, 'work', { t, beat, lvl, seatY: 0.52 });
+    animate(av.h, seat.pose ?? 'work', { t, beat, lvl, seatY: seat.seatY ?? 0.52 });
     return;
   }
   // vitesse mesurée sur le déplacement (lissée) : règle la cadence des pas, et la course

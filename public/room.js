@@ -100,8 +100,18 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   }
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x07060a);
-  scene.fog = new THREE.FogExp2(0x07060a, 0.028);
+  scene.background = new THREE.Color(0x0b0f22);
+  // Ciel de nuit (Kenney, CC0 : npm run sky) tout autour : il n'y a pas de plafond, on le voit depuis
+  // le club, l'open space et le jardin. Le brouillard prend la couleur de son horizon.
+  new THREE.TextureLoader().load('/sky-night.png', (sky) => {
+    sky.mapping = THREE.EquirectangularReflectionMapping;
+    sky.colorSpace = THREE.SRGBColorSpace;
+    scene.background = sky;
+    scene.backgroundIntensity = 0.85;
+  });
+  // Brouillard de la couleur de l'horizon du ciel (atténué comme lui) : au loin, le sol se fond dans le ciel,
+  // sans bande noire entre les deux.
+  scene.fog = new THREE.FogExp2(0x29355f, 0.02);
   const camera = new THREE.PerspectiveCamera(48, 1, 0.5, 200); // plan proche à 0,5 m : meilleure précision de profondeur
   camera.position.set(0, 8, 18);
 
@@ -123,9 +133,10 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   scene.add(new THREE.HemisphereLight(0x8890ff, 0x0a0a10, 0.35));
 
   // sol extérieur, puis sol du club
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(130, 80), new THREE.MeshStandardMaterial({ color: 0x0a090d, roughness: 0.9 }));
+  // sol extérieur : une grande plaine sombre jusqu'à l'horizon (voir le brouillard)
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(260, 64), new THREE.MeshLambertMaterial({ color: 0x1b2a22 }));
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(12, -0.03, 0);
+  ground.position.set(35, -0.03, 10);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(HALF * 2, HALF * 2),
     new THREE.MeshStandardMaterial({ color: 0x111017, roughness: 0.3, metalness: 0.4, envMap: env, envMapIntensity: 0.15 }),
@@ -332,14 +343,17 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     return [musicVolumeAt(d), pan];
   }
 
+  /** Où est une place : nom du box, ou « Cafétéria », « Jardin ». */
+  const placeOf = (st) => (st.box >= 0 ? boxNames[st.box] : st.place);
+
   function updateHint() {
     let text = '', seated = false;
     if (performance.now() < flashUntil) text = flashText;
-    else if (me.seat !== null) { text = `E ou flèches : se lever (${boxNames[seats[me.seat].box]})`; seated = true; }
+    else if (me.seat !== null) { text = `E ou flèches : se lever (${placeOf(seats[me.seat])})`; seated = true; }
     else if (office.nearBoard(me.x, me.y)) text = 'E : écrire au tableau';
     else {
       const st = nearSeat();
-      if (st) text = seatTaken(st.id) ? 'Place occupée' : `E : s’asseoir (${boxNames[st.box]})`;
+      if (st) text = seatTaken(st.id) ? 'Place occupée' : `E : s’asseoir (${placeOf(st)})`;
     }
     hint.textContent = text;
     hint.classList.toggle('hidden', !text || board.isOpen());
@@ -363,6 +377,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   let smoothLevel = 0;
   const tracker = createBeatTracker();
   const camTarget = new THREE.Vector3();
+  const frustum = new THREE.Frustum(), projView = new THREE.Matrix4();
   const camPos = new THREE.Vector3();
   let last = performance.now();
 
@@ -371,7 +386,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     const lvl = smoothLevel;
     const beat = tracker.update(t, getAnalyser());
     lightShow.update(lights.mode, lvl, t, beat);
-    club.update({ t, dt, beat, lvl, mode: lights.mode, ledColor: lightShow.color });
+    frustum.setFromProjectionMatrix(projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); // caméra de l'image précédente
+    club.update({ t, dt, beat, lvl, mode: lights.mode, ledColor: lightShow.color, frustum });
     updateAvatar(meAvatar, { x: me.x, y: me.y, moving: walking, dance: me.dance, seat: seats[me.seat] ?? null, lvl, t, dt, beat });
     const k = Math.min(1, dt * 10); // interpolation : les positions arrivent 10 fois par seconde
     for (const p of others.values()) {

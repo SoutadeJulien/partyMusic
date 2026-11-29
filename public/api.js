@@ -36,8 +36,8 @@ export const api = {
   boxName: (box, name) => post('/api/boxname', { box, name }),
   /** Résout avec la réponse : 403 si l'on n'est pas dans ce box (ou trop vite). */
   boxTheme: (box, theme) => post('/api/boxtheme', { box, theme }),
-  /** Résout avec la réponse : 409 { error: 'box' | 'full' } si refusé. */
-  screen: (on) => post('/api/screen', { on }),
+  /** Résout avec la réponse : 409 { error: 'box' | 'full' } si refusé. Rappelé pour changer de qualité. */
+  screen: (on, quality) => post('/api/screen', quality ? { on, quality } : { on }),
   /** Micro ouvert, son coupé : montrés aux autres au-dessus de la tête. */
   voiceState: (mic, deaf) => send('/api/voicestate', { mic, deaf }),
   /** Son personnage (null : celui tiré du prénom). Résout avec la réponse. */

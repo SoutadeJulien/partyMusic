@@ -12,18 +12,22 @@ Dans le club :
 - **ton personnage** : tiré au hasard de ton prénom, ou réglé dans **Réglages → Mon personnage** (homme ou femme, 21 tenues, tête, peau, cheveux, couleurs du haut et du bas, taille), avec un aperçu 3D ; gardé pour ton prénom, tu le retrouves depuis n'importe quel PC ;
 - **ta propre danse** : 8 styles (Rebond, Balancement, Bras en l'air, Robot, Poulet, Disco, Hélico…) et 3 intensités, visibles par les autres. Toutes les danses suivent le **tempo de la musique**, détecté en direct.
 
-À côté du club, derrière une cloison vitrée avec une porte, l'**open space Gear Productions** (41 × 20 m) :
+À côté du club, derrière une cloison vitrée avec une porte, l'**open space Gear Productions** (41 × 20 m), avec une cafétéria au sud du hall et un grand jardin tout autour :
 - un hall d’accueil, puis **6 box vitrés de 11 × 8 m** (Atlas, Boréal, Cobalt…) de part et d'autre d'un couloir, comme des salons Discord :
   - **9 postes à deux écrans** et une **table de réunion de 11 places** face à une télé murale ; on peut **s'asseoir** à chaque place (touche E) : les autres te voient assis, et une place occupée est réservée ;
   - **tout le monde s'entend à plein volume** dans un box, où qu'il soit (pas de son de proximité) ; dans le couloir, juste derrière la vitre, on entend encore un peu, selon la distance ;
-  - **partage d'écran** sur la télé, son de l'onglet compris : jusqu'à 4 personnes à la fois (mosaïque), visibles seulement dans le box ; un clic sur la télé les montre en grand, un onglet par partage ;
+  - **partage d'écran** sur la télé, son de l'onglet compris : jusqu'à 4 personnes à la fois (mosaïque), visibles seulement dans le box ; un clic sur la télé les montre en grand, un onglet par partage, avec **zoom** (molette, glisser pour se déplacer, double-clic pour revenir) ; **4 qualités** au choix de celui qui partage, modifiables en cours de partage : Économique (≈ 720p, 15 images/s), Standard (≈ 1080p, 30 i/s), Haute (≈ 1440p, 60 i/s) et Maximum (résolution native, 60 i/s) ; elles fixent un nombre de pixels, si bien qu'un écran très large (5120 × 2160…) garde sa forme ; H.264 ou VP9 quand le navigateur sait les encoder, VP8 sinon ; si le décodage matériel d'un spectateur se bloque, il passe tout seul en décodage logiciel ;
   - une **décoration au choix**, parmi 9 thèmes (Bureau, Jungle zen, Lounge, Café, Bibliothèque, Gaming néon, Espace, Médiéval, Chalet) : sol, table et chaises, meubles, lumières ; choisie par n'importe qui dans le box (panneau Box), vue de tous et gardée d'un redémarrage à l'autre ; les 6 box démarrent avec des thèmes différents ;
   - n'importe qui dans le box peut le **renommer** (plaques de la porte, télé, liste des présents) ; le nom est gardé d'un redémarrage à l'autre (nom vide : nom d'origine) ;
   - la **musique du club** y est coupée par défaut, avec son propre volume (panneau du box) ;
 - un **tableau blanc partagé** dans le hall : feutre, texte et gomme, visible de tous en direct, y compris en 3D ;
+- une **cafétéria**, pièce à part au sud du hall (20 × 14 m, porte depuis le hall, baie vers la terrasse du jardin) : long comptoir (cafés, viennoiseries, frigos), mange-debout, 8 tables rondes de 4 places, suspensions ;
+- un grand **jardin** en L (environ 1 500 m²), qu'on rejoint par le bout du couloir ou la terrasse de la cafétéria : fontaine sur une place ronde, bassin aux nénuphars, aire de pique-nique, terrasse, allées éclairées et guirlandes, une quarantaine d'arbres, massifs fleuris ; 40 places assises (bancs, tables) ;
 - ailleurs, la musique est presque inaudible : c'est l'endroit pour discuter.
 
 **Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux (sauf dans un même box : plein volume). Le bouton **casque** (touche H) coupe tout le son, et le micro avec (comme sur Discord) ; au-dessus de la tête de chacun, un micro barré signale un micro coupé et un casque barré un son coupé. L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
+
+**Ciel de nuit** tout autour (Kenney, CC0) : il n'y a pas de plafond, on le voit en relevant la caméra.
 
 **Déplacement au clic** : le personnage calcule le meilleur chemin (contourne les murs et les meubles, passe par les portes) et s'arrête de lui-même si un obstacle l'empêche d'avancer. Quand la musique s'arrête, plus personne ne danse et les platines s'arrêtent.
 
@@ -94,7 +98,7 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Couper tout le son : bouton **casque** à côté, ou **touche H** (le micro se coupe aussi, et se rouvre quand on remet le son). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
 7. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
 8. Changer de personnage : panneau **Réglages** (roue dentée), **Mon personnage**. *Au hasard* pour s'inspirer, *Celui de mon prénom* pour revenir au personnage d'origine.
-9. S'asseoir à un poste ou à la table d'un box : près d'une chaise, **touche E**. Touche E ou flèches pour se lever.
+9. S'asseoir à un poste, à la table d'un box, à la cafétéria, sur un banc ou à une table du jardin : près d'une chaise, **touche E**. Touche E ou flèches pour se lever.
 10. Dans un box, panneau **Box** en haut à gauche (**touche B**) : renommer le box, **Partager mon écran** (choisir un onglet et cocher *Partager l'audio de l'onglet* pour le son), **En grand** (ou clic sur la télé), volumes des écrans et de la musique du club, et **Décor** pour changer la décoration du box (pour tout le monde). Le partage s'arrête si l'on sort du box. Chrome ou Edge conseillés pour partager : sous Firefox, l'image se fige quand l'onglet partyMusic passe en arrière-plan.
 
 ## Sécurité
@@ -106,7 +110,7 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 | Fichiers servis | Liste blanche figée au démarrage : les fichiers de `public/` de types connus (`.html`, `.js`, `.css`, images). Aucune navigation possible dans le disque. |
 | Transport | HTTPS (certificat auto-signé en local, Let's Encrypt via AlwaysData en ligne). L'audio passe par le WebSocket du même site, chiffré lui aussi. |
 | Relais audio | WebSocket réservé aux participants connectés et à la page elle-même (vérification de l'origine) ; seul le DJ du moment peut envoyer de la musique ; paquets limités en taille et en nombre ; voix envoyées seulement aux personnes proches (ou du même box). |
-| Partage d'écran | WebSocket à part (`/api/screen`) aux mêmes règles ; accepté seulement de quelqu'un qui a déclaré partager depuis un box (4 au plus par box), relayé aux seules personnes de ce box ; arrêté s'il en sort ; paquets limités à 1 Mo, en nombre (120/s) et en débit (1,5 Mo/s par personne, réserve de 4 Mo : un partage normal en utilise ~0,25). Comme le son, les images passent en clair par le serveur (chiffrées pendant le transport) : un box n'est pas un lieu confidentiel. |
+| Partage d'écran | WebSocket à part (`/api/screen`) aux mêmes règles ; accepté seulement de quelqu'un qui a déclaré partager depuis un box (4 au plus par box), relayé aux seules personnes de ce box ; arrêté s'il en sort ; paquets limités à 3 Mo, en nombre (150/s) et en débit selon la qualité déclarée (2,5 fois le débit visé, 1,5 Mo/s au moins : 5 Mo/s en qualité maximale). Comme le son, les images passent en clair par le serveur (chiffrées pendant le transport) : un box n'est pas un lieu confidentiel. |
 | Anti-spam | Débit limité par participant (seau à jetons) pour les lumières, le tableau et l'audio. |
 | Navigateur | CSP stricte (aucun script externe ni inline), anti-iframe, anti-CSRF (vérification de l'`Origin`). |
 | Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement), nom et thème de box (depuis l'intérieur seulement), personnage (seulement les pièces et couleurs proposées). |
@@ -148,6 +152,9 @@ public/
   room.js              salle 3D : rendu, déplacements, collisions, caméra, postes, tableau
   club.js              décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
   office.js            open space Gear Productions : box vitrés (postes, places de la table, télé), accueil, tableau
+  cafeteria.js         cafétéria, au sud du hall (cloisons, comptoir, tables où l'on s'assied, suspensions)
+  sky-night.png        ciel de nuit (Skyboxes de Kenney, CC0), généré par scripts/build-sky.js : npm run sky
+  garden.js            jardin en L (fontaine, bassin, pique-nique, terrasse, bancs, arbres et fleurs instanciés, guirlandes)
   themes.js            thèmes de décoration des box : sol, table et chaises, meubles, lumières (fusionnés par matériau)
   boxes.js             panneau du box : renommer, partager son écran, volumes
   screen.js            partage d'écran : capture, VP8 (WebCodecs), télé en mosaïque, vue en grand
@@ -187,6 +194,8 @@ npm run dev   # serveur relancé à chaque modification de server/ ; le front es
 npm test      # syntaxe de tous les fichiers, tests unitaires, test d'intégration du serveur (Node 22+)
 ```
 
+Pour surveiller les performances, ouvrir la page avec `#stats` à la fin de l'adresse : images par seconde, appels de dessin et triangles s'affichent en haut de l'écran.
+
 Conventions :
 - **Dépendances** : autorisées, n'hésite pas si un paquet fait mieux que du code maison. Commite `package-lock.json` ; les dépendances dont le serveur a besoin vont dans `dependencies` (seules installées en prod), les outils de test dans `devDependencies`.
 - **Modules ES**, imports relatifs (`./shared.js`) : les modules purs du navigateur (`shared.js`, `obstacles.js`, `pathfind.js`) sont aussi testables sous Node.
@@ -197,6 +206,7 @@ Conventions :
 - **Icônes** : uniquement Lucide, via `<span data-icon="nom"></span>` (ou `setIcon`). Pour une nouvelle icône, l'ajouter à la liste de `scripts/build-icons.js`, puis `npm run icons` et commiter `public/icons.js` (un test vérifie qu'aucune icône utilisée ne manque).
 - **Personnages** : packs « Ultimate Modular Men » et « Ultimate Modular Women » de [Quaternius](https://quaternius.com) (CC0), à déposer dans `assets/ultimate_modular_men/` et `assets/ultimate_modular_women/` (dossier non versionné). Après un changement de `scripts/build-models.js` : `npm run models`, puis commiter `public/models/characters.glb`. Les tenues (avec leur libellé et leur poids dans le tirage), têtes et couleurs proposées sont dans `public/shared.js` (`OUTFITS`, `SKINS`…), validées par le serveur ; sans choix dans « Mon personnage », un joueur a toujours le même personnage, tiré de son prénom.
 - **Objets du décor** : packs « Low Poly Office Set 2 » de [VNB-Leo](https://vnbp.itch.io/) (usage libre, revente interdite), « Ultimate House Interior », « Ultimate Food Pack » et « Junk Food Pack » de Quaternius, « Furniture Kit » de Kenney, « Furniture Bits » et « Restaurant Bits » de KayKit (tous CC0), dans `assets/`. Pour un nouvel objet, l'ajouter à `PROPS` dans `scripts/build-props.js` (fichier, axe vertical, taille voulue, `turn` pour qu'il regarde vers +Z : les modèles Kenney regardent vers -Z), puis `npm run props` et commiter `public/models/props.glb`.
+- **Ciel** : image équirectangulaire tirée des « Skyboxes » de Kenney (CC0), à déposer dans `assets/skyboxes/`. Après un changement de `scripts/build-sky.js` : `npm run sky`, puis commiter `public/sky-night.png`.
 - **Thèmes des box** : un thème est une fonction de `THEMES` (`public/themes.js`) qui meuble le box dans son repère (u, w) : `floor`, `table` (style et chaise), `put` (objet de props.js), `rect` / `circle` (obstacles), `picture`, `bulb`, `ledStrips`. Seuls les espaces libres décrits en tête du fichier peuvent être meublés (les places assises et les postes ne bougent pas). Ajouter sa clé et son libellé à `BOX_THEMES` (`shared.js`).
 - Commentaires et textes en français. Fins de ligne LF, indentation 2 espaces (`.editorconfig`).
 

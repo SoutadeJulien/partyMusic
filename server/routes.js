@@ -14,7 +14,7 @@
 //   POST /api/nowplaying  { title }            -> 409 si l'on n'est pas le DJ
 //   POST /api/boxname     { box, name }        renommer le box où l'on est (nom vide : nom d'origine) -> 403 sinon
 //   POST /api/boxtheme    { box, theme }       décoration du box où l'on est (BOX_THEMES) -> 403 sinon
-//   POST /api/screen      { on: boolean }      partager son écran dans son box -> 409 { error: 'box' | 'full' }
+//   POST /api/screen      { on, quality? }     partager son écran dans son box (qualité : SCREEN_QUALITIES) -> 409 { error: 'box' | 'full' }
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
 //   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
 //   WS   /api/audio       paquets Opus binaires (voir room.relayAudio)
@@ -24,7 +24,7 @@
 import { send, readJson, sameOrigin, clientIp, openSse, HttpError } from './http.js';
 import { codeMatches, sessionToken, sessionCookie, clearedSessionCookie, createLoginGuard } from './auth.js';
 import { acceptUpgrade, serveWebSocket } from './websocket.js';
-import { SCREEN_PACKET_MAX } from '../public/shared.js';
+import { SCREEN_PACKET_MAX, SCREEN_QUALITIES, DEFAULT_SCREEN_QUALITY } from '../public/shared.js';
 import * as v from './validate.js';
 
 const SMALL = 256; // octets : la plupart des messages tiennent largement
@@ -91,8 +91,9 @@ const ACTIONS = {
   '/api/screen': {
     limit: SMALL,
     run(room, me, body) {
-      if (typeof body?.on !== 'boolean') return 400;
-      const r = room.setScreen(me, body.on);
+      const quality = body?.quality ?? DEFAULT_SCREEN_QUALITY;
+      if (typeof body?.on !== 'boolean' || !SCREEN_QUALITIES.some(([k]) => k === quality)) return 400;
+      const r = room.setScreen(me, body.on, quality);
       if (r !== true) return [409, r]; // [statut, motif]
     },
   },
@@ -175,7 +176,7 @@ export function createRoutes({ room, statics }) {
       onMessage: (data) => room.relayScreen(me, data),
       onClose: () => room.detachScreen(me, conn),
       maxFrame: SCREEN_PACKET_MAX,
-      maxBuffered: 4 * 1024 * 1024,
+      maxBuffered: 8 * 1024 * 1024, // qualité maximale : quelques Mo par seconde
     });
     room.attachScreen(me, conn);
   }

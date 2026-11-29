@@ -13,7 +13,8 @@
     "test": "node --test",
     "icons": "node scripts/build-icons.js",
     "models": "node scripts/build-models.js",
-    "props": "node scripts/build-props.js"
+    "props": "node scripts/build-props.js",
+    "sky": "node scripts/build-sky.js"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",

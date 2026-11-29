@@ -59,3 +59,20 @@ test('repousse le joueur hors d’un cercle et d’un rectangle', () => {
   pushOut({ x: 0, y: 0, r: 10 }, far, 5);
   assert.deepEqual(far, { x: 500, y: 500 });
 });
+
+test('la grille marque exactement les cases trop proches d’un obstacle (comparée au calcul case par case)', () => {
+  let seed = 42;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const obstacles = [];
+  for (let i = 0; i < 120; i++) {
+    const x = rnd() * 1000, y = rnd() * 1000;
+    obstacles.push(i % 2 ? { x, y, r: 5 + rnd() * 30 } : { x0: x, y0: y, x1: x + rnd() * 80, y1: y + rnd() * 60 });
+  }
+  const cell = 10, nav = createNavGrid(obstacles, BOUNDS, R, cell), margin = R - 1;
+  for (let y = cell / 2; y < 1000; y += cell) {
+    for (let x = cell / 2; x < 1000; x += cell) {
+      const blocked = x < margin || x > 1000 - margin || y < margin || y > 1000 - margin || obstacles.some((o) => distanceTo(o, x, y) < margin);
+      assert.equal(nav.isFree(x, y), !blocked, `case (${x}, ${y})`);
+    }
+  }
+});

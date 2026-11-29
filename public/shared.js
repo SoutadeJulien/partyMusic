@@ -2,12 +2,13 @@
 // Ce module doit rester pur : ni DOM, ni Three.js, ni API Node.
 //
 // Unités : les positions échangées sont en « unités salle » (1 unité = 2 cm). Le club fait
-// WORLD x WORLD unités (20 m x 20 m), l'open space s'étend à l'est jusqu'à BOUNDS.x1 (51,6 m).
+// WORLD x WORLD unités (20 m x 20 m) ; à l'est l'open space (jusqu'à 51,6 m), au sud du hall la cafétéria, et
+// tout autour le jardin, jusqu'à BOUNDS (80 m à l'est, 30 m au sud).
 // La 3D travaille en mètres, centre du club = (0, 0) : voir toMeters / toUnits.
 
 export const WORLD = 1000;
 export const METERS_PER_UNIT = 1 / 50;
-export const BOUNDS = { x0: 0, x1: 3080, y0: 0, y1: 1000 }; // x1 = toUnits(51.6), fin des box
+export const BOUNDS = { x0: 0, x1: 4500, y0: 0, y1: 2000 }; // x1 = toUnits(80), y1 = toUnits(30) : fond du jardin
 /** Point d'arrivée : le hall de l'open space (x = 15,5 m, dans l'axe de la porte du club), à ± 1 m près en x. */
 export const SPAWN = { x: 1275, y: 500, spread: 100 };
 
@@ -48,7 +49,15 @@ export const boxAt = (x, y) => BOXES.findIndex((b) => x > b.ux0 && x < b.ux1 && 
 /** Deux personnes dans le même box ? */
 export const sameBox = (a, b) => { const k = boxAt(a.x, a.y); return k >= 0 && k === boxAt(b.x, b.y); };
 
-export const SEAT_COUNT = BOXES.length * (BOX_DESKS + BOX_TABLE_SEATS); // office.js
+// Places où l'on peut s'asseoir hors des box : tables de la cafétéria (cafeteria.js), bancs, tables de pique-nique
+// et terrasse du jardin (garden.js).
+export const CAFETERIA_SEATS = 32; // 8 tables rondes de 4
+export const GARDEN_SEATS = 40;    // 8 bancs de 2, 2 tables de pique-nique de 6, 3 tables de terrasse de 4
+/** Cafétéria (mètres) : pièce au sud du hall, porte depuis le hall (x), baie vers la terrasse du jardin (z). */
+export const CAFETERIA = { x0: 10.15, x1: 30.15, z0: 10.15, z1: 24.15, hallDoor: [11.0, 13.0], gardenDoor: [16.0, 18.0] };
+/** Jardin (mètres), en L : à l'est de l'open space (porte au bout du couloir), et au sud jusqu'à z1. */
+export const GARDEN = { x0: 51.9, x1: 80, z1: 30, door: 1.6 };
+export const SEAT_COUNT = BOXES.length * (BOX_DESKS + BOX_TABLE_SEATS) + CAFETERIA_SEATS + GARDEN_SEATS; // office.js
 
 // ---------- son ----------
 
@@ -84,17 +93,41 @@ export const voiceReaches = (a, b) => sameBox(a, b) || Math.hypot(a.x - b.x, a.y
 // ---------- partage d'écran (box seulement) ----------
 // WebSocket /api/screen, à part de l'audio pour qu'une grosse image ne retarde pas les voix.
 // Client -> serveur : [type][données] ; serveur -> clients : [type][id émetteur sur 8 octets][données].
-// Image (VP8) : [drapeaux (1 = image clé)][numéro d'ordre sur 4 octets][VP8]. Son : Opus stéréo.
+// Image : [drapeaux][numéro d'ordre sur 4 octets][image compressée] ; drapeaux : bit 0 = image clé,
+// bits 1-2 = codec (SCREEN_CODECS). Son : Opus stéréo.
 export const SCREEN = { VIDEO: 1, AUDIO: 2 };
 export const SCREEN_MAX_PER_BOX = 4;   // mosaïque 2 x 2 sur la télé
-export const SCREEN_PACKET_MAX = 1024 * 1024;
+export const SCREEN_PACKET_MAX = 3 * 1024 * 1024; // une image clé en 4K peut dépasser le Mo
 /**
- * Plafond de débit d'un partage (image + son), en octets : 1,5 Mo/s en moyenne, réserve de 4 Mo pour les
- * images clés. Un partage normal tourne autour de 0,25 Mo/s (0,5 Mo/s sur une vidéo qui bouge beaucoup) :
- * le plafond n'arrête qu'un envoi anormal, qui saturerait sinon la bande passante du serveur.
+ * Familles de codecs (numéro dans les drapeaux) : VP8 partout ; H.264 (souvent accéléré par la carte graphique)
+ * et VP9 sinon. Chaînes données au décodeur : niveaux assez hauts pour les écrans très larges (jusqu'à 8K).
  */
-export const SCREEN_BYTES = { rate: 1.5e6, burst: 4e6 };
-export const SCREEN_VIDEO = { codec: 'vp8', maxWidth: 1920, maxHeight: 1080, fps: 12, bitrate: 2_000_000, keyEvery: 2000 };
+export const SCREEN_CODECS = ['vp8', 'vp09.00.61.08', 'avc1.64003C'];
+/** Taille maximale de l'image envoyée, quelle que soit la qualité (écrans très larges compris). */
+export const SCREEN_MAX_SIZE = { width: 7680, height: 4320 };
+/**
+ * Qualités du partage, au choix de celui qui partage : [clé, libellé, réglages].
+ * pixels : nombre de pixels maximal de l'image (un écran très large garde sa forme : plus large, moins haut) ;
+ * fps : images par seconde ; bitrate : débit visé (bit/s) ; codecs : par ordre de préférence (le premier que le
+ * navigateur sait encoder à cette taille).
+ */
+export const SCREEN_QUALITIES = [
+  ['eco', 'Économique (≈ 720p, 15 i/s)', { pixels: 1280 * 720, fps: 15, bitrate: 1_000_000, codecs: [0] }],
+  ['std', 'Standard (≈ 1080p, 30 i/s)', { pixels: 1920 * 1080, fps: 30, bitrate: 3_500_000, codecs: [2, 1, 0] }],
+  ['high', 'Haute (≈ 1440p, 60 i/s)', { pixels: 2560 * 1440, fps: 60, bitrate: 8_000_000, codecs: [2, 1, 0] }],
+  ['max', 'Maximum (natif, même très large, 60 i/s)', { pixels: 7680 * 2160, fps: 60, bitrate: 20_000_000, codecs: [2, 1, 0] }],
+];
+export const DEFAULT_SCREEN_QUALITY = 'std';
+export const SCREEN_KEY_EVERY = 2000; // ms : une image clé au moins toutes les 2 s (pour qui arrive dans le box)
+/**
+ * Plafond de débit d'un partage (image + son), en octets, selon sa qualité : 2,5 fois le débit visé en moyenne
+ * (1,5 Mo/s au moins), et une réserve de 6 fois (4 Mo au moins) pour les images clés. Un partage normal reste
+ * loin en dessous : le plafond n'arrête qu'un envoi anormal, qui saturerait sinon la bande passante du serveur.
+ */
+export const screenBytes = (quality) => {
+  const q = (SCREEN_QUALITIES.find(([k]) => k === quality) ?? SCREEN_QUALITIES[1])[2];
+  return { rate: Math.max(1.5e6, (q.bitrate / 8) * 2.5), burst: Math.max(4e6, (q.bitrate / 8) * 6) };
+};
 
 // ---------- personnages ----------
 // Pièces et couleurs des personnages (humans.js), et choix possibles dans « Mon personnage ».

@@ -6,7 +6,8 @@ process.env.HOSTED = '1';
 process.env.PARTY_CODE = 'TEST-2345';
 process.env.DATA_DIR = ':memory:'; // base jetable : les tests ne touchent pas data/
 const { createApp } = await import('../server/app.js');
-const { AUDIO, SCREEN, SPAWN, VOICE_RELAY_RANGE, BOXES, BOX_NAMES, SCREEN_MAX_PER_BOX, SCREEN_BYTES } = await import('../public/shared.js');
+const { AUDIO, SCREEN, SPAWN, VOICE_RELAY_RANGE, BOXES, BOX_NAMES, SCREEN_MAX_PER_BOX, screenBytes } = await import('../public/shared.js');
+const SCREEN_BYTES = screenBytes('std'); // qualité par défaut
 /** Une position dans le box n° b (unités salle), décalée de `dx`. */
 const inBox = (b, dx = 0, dy = 0) => ({ x: Math.round((BOXES[b].ux0 + BOXES[b].ux1) / 2 + dx), y: Math.round((BOXES[b].uy0 + BOXES[b].uy1) / 2 + dy) });
 
@@ -331,4 +332,17 @@ test('box : on n’en change le décor que de l’intérieur, et tout le monde l
   const c = await client('Arrivant');
   assert.equal((await c.openEvents()).boxThemes[5], 'space');
   a.close(); b.close(); c.close();
+});
+
+test('partage d’écran : la qualité choisie fixe le plafond de débit ; une qualité inconnue est refusée', async () => {
+  const a = await client('Qualité'), viewer = await client('Regard');
+  for (const c of [a, viewer]) { await c.openEvents(); await c.openScreen(); await c.post('/api/pos', inBox(1, c === a ? 0 : 40)); }
+  assert.equal((await a.post('/api/screen', { on: true, quality: '8k' })).status, 400);
+  assert.equal((await a.post('/api/screen', { on: true, quality: 'max' })).status, 204);
+  await sleep(100);
+  const size = 500_000, n = 20; // 10 Mo : passe la réserve de la qualité standard (4 Mo), pas celle de la qualité maximale (12 Mo)
+  for (let i = 0; i < n; i++) { const big = new Uint8Array(size); big[0] = SCREEN.VIDEO; a.screen.ws.send(big); }
+  await sleep(1500);
+  assert.ok(viewer.screen.packets.length >= n - 1, `${viewer.screen.packets.length} paquets relayés`);
+  for (const c of [a, viewer]) { c.screen.ws.close(); c.close(); }
 });

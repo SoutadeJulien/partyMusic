@@ -4,7 +4,7 @@
 import { $, el, setIcon } from './common.js';
 import { api } from './api.js';
 import { createScreens, screenSupported } from './screen.js';
-import { BOX_THEMES } from './shared.js';
+import { BOX_THEMES, SCREEN_QUALITIES } from './shared.js';
 
 const MUSIC_KEY = 'pm_boxMusic';
 
@@ -65,6 +65,15 @@ export function createBoxPanel({ ctx, room, notify, output }) {
     shareBtn.title = 'Ce navigateur ne sait pas partager l’écran : utilise Chrome ou Edge récent.';
   }
   shareBtn.onclick = () => screens.toggle();
+  // qualité de notre partage : avant de partager, ou en cours (appliquée tout de suite)
+  const qualitySelect = $('#shareQuality');
+  qualitySelect.append(...SCREEN_QUALITIES.map(([value, text]) => el('option', { value, textContent: text })));
+  qualitySelect.value = screens.quality();
+  qualitySelect.onchange = () => {
+    qualitySelect.blur();
+    screens.setQuality(qualitySelect.value);
+    if (qualitySelect.value === 'max') notify('Qualité maximale : beaucoup de débit pour toi et pour le serveur, à réserver aux détails fins.');
+  };
   $('#tvBtn').onclick = () => screens.open();
 
   function render() {
