@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const ICONS = [
   'music', 'users', 'mic', 'mic-off', 'person-standing', 'lightbulb', 'settings', 'radio', 'log-out', 'x',
   'skip-back', 'play', 'skip-forward', 'square',
-  'presentation', 'screen-share', 'screen-share-off', 'maximize', 'pencil',
+  'presentation', 'screen-share', 'screen-share-off', 'maximize', 'pencil', 'shirt', 'shuffle', 'rotate-ccw',
 ];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

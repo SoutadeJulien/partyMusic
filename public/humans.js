@@ -12,15 +12,12 @@ import * as THREE from './vendor/three/three.module.min.js';
 import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from './vendor/three/utils/SkeletonUtils.js';
 import { blobShadow } from './shadows.js';
+import { SKINS, HAIRS, OUTFITS, FREE_HEADS } from './shared.js';
 
 // Amplitude des mouvements selon l'intensité choisie (DANCE_POWERS de shared.js : 0, 1, 2).
 const POWER_K = [0.45, 1, 1.75];
 const BLEND = 0.25;
 
-export const SKINS = ['#f3cfb3', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a26'];
-export const CLOTHES = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#8338ec', '#ff006e', '#fb5607',
-  '#3a86ff', '#06d6a0', '#ffbe0b', '#22223b', '#f1faee', '#9d0208', '#4cc9f0', '#b5179e'];
-export const HAIRS = ['#151515', '#3b2416', '#7a4a24', '#d8b45a', '#a83232', '#e8e8e8', '#5a3fa0', '#2b9fd6'];
 
 export const pick = (arr, r = Math.random()) => arr[Math.floor(r * arr.length) % arr.length];
 
@@ -36,15 +33,7 @@ export function seeded(text) {
   };
 }
 
-// Tenues tirées au hasard (avec leur poids) et têtes qu'on peut échanger entre tenues (sans casque ni chapeau).
-const OUTFITS = {
-  men: { Casual2: 4, CasualHoodie: 4, Beach: 2, Punk: 2, Suit: 3, Farmer: 1, Worker: 1, Adventurer: 1, King: 0.3, Spacesuit: 0.3, Swat: 0.3 },
-  women: { Casual: 5, Formal: 3, Punk: 2, Suit: 3, Adventurer: 1, Witch: 0.6, Medieval: 0.6, Worker: 1, SciFi: 0.3, Soldier: 0.3 },
-};
-const FREE_HEADS = {
-  men: ['Casual2', 'CasualHoodie', 'Beach', 'Punk', 'Suit', 'Adventurer'],
-  women: ['Casual', 'Formal', 'Punk', 'Suit', 'Adventurer'],
-};
+// Tenues (avec leur poids dans le tirage), têtes échangeables et couleurs : shared.js (choix de « Mon personnage »).
 
 // ---------- chargement et préparation des squelettes ----------
 
@@ -170,11 +159,11 @@ function recolor(meshes, skin, hair) {
   }
 }
 
-function weighted(obj, r) {
-  const keys = Object.keys(obj);
-  let x = r() * keys.reduce((s, k) => s + obj[k], 0);
-  for (const k of keys) if ((x -= obj[k]) <= 0) return k;
-  return keys[0];
+/** Tirage pondéré dans une liste [clé, libellé, poids]. */
+function weighted(list, r) {
+  let x = r() * list.reduce((s, [, , w]) => s + w, 0);
+  for (const [k, , w] of list) if ((x -= w) <= 0) return k;
+  return list[0][0];
 }
 
 /** Pièce la plus grande (en triangles) hors peau : le vêtement à recolorer. */
@@ -244,6 +233,7 @@ export function makeHuman({ rnd = Math.random, gender, outfit, head, top, bottom
   const pose = { head: pivot(), armL: pivot(), armR: pivot(), foreL: pivot(), foreR: pivot(), legL: pivot(), legR: pivot(), kneeL: pivot(), kneeR: pivot() };
   return {
     root, fig, head: headAnchor, pose, tpl, bones, mixer, actions, gender, outfit, scale,
+    look: { gender, outfit, head, skin, hair, top: top ?? null, bottom: bottom ?? null, scale }, // allure obtenue (tirage compris)
     phase: rnd() * 20, hipY: tpl.hipY, current: null, cycle: 0, runW: 0, blendT: 1, lastT: null, snap: null,
   };
 }

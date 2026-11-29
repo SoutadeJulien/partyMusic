@@ -1,7 +1,7 @@
 // Validation des données reçues des navigateurs : tout ce qui entre passe par ici.
 // Chaque fonction renvoie une valeur propre, ou null si la donnée est invalide.
 import {
-  BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, DANCES, DANCE_POWERS, LIGHT_MODES,
+  BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, SKINS, HAIRS, CLOTHES, OUTFITS, SCALE_RANGE, DANCES, DANCE_POWERS, LIGHT_MODES,
   BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_ERASER_W, BOARD_TEXT_SIZES, BOARD_TEXT_MAX, BOARD_LINE_MAX,
 } from '../public/shared.js';
 
@@ -31,6 +31,21 @@ export function validBoxName(body) {
   const box = body?.box;
   if (!Number.isInteger(box) || box < 0 || box >= BOXES.length || typeof body?.name !== 'string') return null;
   return { box, name: body.name.replace(CONTROL_CHARS, '').replace(/[<>]/g, '').trim().slice(0, BOX_NAME_MAX) };
+}
+
+/**
+ * Allure d'un personnage (« Mon personnage », shared.js). null : celle tirée du prénom.
+ * undefined si invalide.
+ */
+export function validLook(look) {
+  if (look === null) return null;
+  if (!look || typeof look !== 'object' || !Object.hasOwn(OUTFITS, look.gender)) return undefined;
+  const { gender, outfit, head, skin, hair, top, bottom, scale } = look;
+  const outfits = OUTFITS[gender].map(([k]) => k);
+  const cloth = (c) => c === null || CLOTHES.includes(c);
+  if (!outfits.includes(outfit) || !outfits.includes(head) || !SKINS.includes(skin) || !HAIRS.includes(hair)) return undefined;
+  if (!cloth(top) || !cloth(bottom) || typeof scale !== 'number' || !(scale >= SCALE_RANGE[0] && scale <= SCALE_RANGE[1])) return undefined;
+  return { gender, outfit, head, skin, hair, top, bottom, scale: Math.round(scale * 1000) / 1000 };
 }
 
 export const cleanTitle = (t) => String(t ?? '').replace(CONTROL_CHARS, '').slice(0, TITLE_MAX);

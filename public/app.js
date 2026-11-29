@@ -11,6 +11,7 @@ import { createPlayer, opusSupported } from './opus.js';
 import { initPanels } from './panels.js';
 import { createPeople } from './people.js';
 import { createBoxPanel } from './boxes.js';
+import { createLookEditor } from './look-editor.js';
 
 let ctx, musicIn, gainNode, panNode, masterNode, speakerAnalyser, levels;
 let es = null;
@@ -41,6 +42,7 @@ const room = createRoom({
   onTvClick: () => boxPanel?.openScreens(),
 });
 initPanels();
+createLookEditor({ button: $('#lookBtn'), room, notify: (t) => toast(t) });
 const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), boxNameAt: (x, y) => room.boxNameAt(x, y) });
 
 applyIcons();
@@ -116,6 +118,8 @@ function enterRoom() {
     room.setDance(w.dance);
     room.setBoard(w.board);
     room.setSeat(w.seat);
+    room.setPeerLook(w.id, w.look ?? null);
+    for (const [id, look] of Object.entries(w.looks || {})) room.setPeerLook(id, look);
     (w.boxNames || []).forEach((name, b) => room.setBoxName(b, name));
     nowPlaying = w.nowPlaying || '';
     setDj(w.dj);
@@ -129,6 +133,7 @@ function enterRoom() {
     people.update(list, room.me.id);
     boxPanel.update(list);
   });
+  es.addEventListener('look', (e) => { const { id, look } = JSON.parse(e.data); room.setPeerLook(id, look); });
   es.addEventListener('boxname', (e) => {
     const { box, name, by, byId } = JSON.parse(e.data);
     room.setBoxName(box, name);

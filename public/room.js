@@ -61,6 +61,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   let djId = null;
   let zoom = 1, yaw = 0, pitch = CAM_PITCH;
   const boxNames = [...BOX_NAMES];
+  const looks = new Map(); // id -> allure choisie (« Mon personnage »), absente : tirée du prénom
+  let myName = '';
   let boxMusic = 0; // volume de la musique du club dans les box (réglage de chacun)
 
   // ---------- panneaux ----------
@@ -427,6 +429,19 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     },
     /** Télés des box (texture remplacée par screen.js pendant un partage). */
     tvs: office.tvs,
+    /** Allure d'un participant (nous compris) : null pour revenir au personnage tiré du prénom. */
+    setPeerLook(id, look) {
+      if (look) looks.set(id, look); else looks.delete(id);
+      if (id === me.id) { if (myName) setLook(meAvatar, myName, look); return; }
+      const o = others.get(id);
+      if (o) setLook(o.avatar, o.name, look);
+    },
+    /** Notre allure telle qu'affichée (choisie, ou tirée du prénom) : point de départ de « Mon personnage ». */
+    myLook: () => ({ ...meAvatar.h.look }),
+    /** Notre allure est-elle choisie (et non tirée du prénom) ? */
+    hasOwnLook: () => looks.has(me.id),
+    /** Prénom affiché (pour l'aperçu de « Mon personnage »). */
+    myName: () => myName,
     /** Volume de la musique du club dans les box (0..1). */
     setBoxMusic(v) { boxMusic = v; },
     boardRemote: (msg) => board.remote(msg),
@@ -443,14 +458,15 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     setOthers(list) {
       const seen = new Set();
       for (const p of list) {
-        if (p.id === me.id) { setLook(meAvatar, p.name); continue; } // même allure que chez les autres
+        if (p.id === me.id) { myName = p.name; setLook(meAvatar, p.name, looks.get(me.id)); continue; } // même allure que chez les autres
         seen.add(p.id);
         let o = others.get(p.id);
         if (o && o.name !== p.name) { disposeAvatar(scene, o.avatar); o = null; }
         if (!o) {
-          o = { name: p.name, dx: p.x, dy: p.y, avatar: createAvatar(scene, p.name, AVATAR_COLORS.peer) };
+          o = { name: p.name, dx: p.x, dy: p.y, avatar: createAvatar(scene, p.name, AVATAR_COLORS.peer, p.name, looks.get(p.id)) };
           others.set(p.id, o);
         }
+        setLook(o.avatar, p.name, looks.get(p.id));
         o.x = p.x; o.y = p.y;
         o.dance = p.dance;
         o.seat = Number.isInteger(p.seat) && seats[p.seat] ? p.seat : null;

@@ -32,28 +32,34 @@ function makeLabel(text) {
   return sprite;
 }
 
+/** Personnage tiré de `seed` (le prénom : même allure chez tout le monde), ou selon l'allure choisie. */
+const human = (seed, look) => makeHuman({ rnd: seeded(seed), ...(look ?? {}) });
+const lookKey = (seed, look) => `${seed}|${JSON.stringify(look ?? null)}`;
+
 /**
  * @param {string} name   prénom affiché
- * @param {string} [look] texte dont est tiré le personnage (le prénom par défaut : même allure chez tout le monde)
+ * @param {string} [seed] texte dont est tiré le personnage (le prénom par défaut)
+ * @param {object|null} [look] allure choisie (« Mon personnage »), null : tirée de `seed`
  */
-export function createAvatar(scene, name, color, look = name) {
+export function createAvatar(scene, name, color, seed = name, look = null) {
   const group = new THREE.Group();
-  const h = makeHuman({ rnd: seeded(look) });
+  const h = human(seed, look);
   const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
   ring.position.y = 0.025; // au-dessus des tapis et des ombres
   const label = makeLabel(name);
   label.position.y = 2.2;
   group.add(ring, h.root, label);
   scene.add(group);
-  return { group, h, look, label, ring, base: new THREE.Color(color), color: new THREE.Color(color), heading: Math.PI, wantHeading: undefined, speed: 0 };
+  return { group, h, look: lookKey(seed, look), label, ring, base: new THREE.Color(color), color: new THREE.Color(color), heading: Math.PI, wantHeading: undefined, speed: 0 };
 }
 
-/** Change l'allure d'un avatar (son personnage est retiré du prénom `look`). */
-export function setLook(av, look) {
-  if (av.look === look) return;
+/** Change l'allure d'un avatar : personnage tiré de `seed`, ou allure choisie `look`. Rien à faire si elle n'a pas changé. */
+export function setLook(av, seed, look = null) {
+  const key = lookKey(seed, look);
+  if (av.look === key) return;
   disposeHuman(av.h);
-  av.h = makeHuman({ rnd: seeded(look) });
-  av.look = look;
+  av.h = human(seed, look);
+  av.look = key;
   av.group.add(av.h.root);
 }
 

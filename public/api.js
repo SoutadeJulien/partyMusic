@@ -36,4 +36,6 @@ export const api = {
   boxName: (box, name) => post('/api/boxname', { box, name }),
   /** Résout avec la réponse : 409 { error: 'box' | 'full' } si refusé. */
   screen: (on) => post('/api/screen', { on }),
+  /** Son personnage (null : celui tiré du prénom). Résout avec la réponse. */
+  look: (look) => post('/api/look', { look }),
 };

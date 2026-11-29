@@ -252,3 +252,24 @@ test('partage d’écran : seulement dans un box, 4 au plus, relayé aux seules 
   await viewer.next('peers', (list) => list.find((p) => p.id === a.id)?.screen === null);
   for (const c of people) { c.screen.ws.close(); c.close(); }
 });
+
+test('personnage : choisi par l’un, vu par les autres, retrouvé en revenant avec le même prénom', async () => {
+  const look = { gender: 'women', outfit: 'Witch', head: 'Witch', skin: '#8d5a3b', hair: '#5a3fa0', top: null, bottom: null, scale: 1.02 };
+  const a = await client('Zoé'), b = await client('Bob');
+  await a.openEvents();
+  await b.openEvents();
+  assert.equal((await a.post('/api/look', { look: { ...look, outfit: 'Suitcase' } })).status, 400);
+  assert.equal((await a.post('/api/look', { look })).status, 204);
+  assert.deepEqual(await b.next('look'), { id: a.id, look });
+  a.close();
+
+  const again = await client('zoé'); // même prénom, autre casse, nouvelle session
+  const w = await again.openEvents();
+  assert.deepEqual(w.look, look);
+  assert.deepEqual(await b.next('look', (d) => d.id === again.id), { id: again.id, look }); // les présents la voient arriver
+  const c = await client('Chloé');
+  assert.deepEqual((await c.openEvents()).looks[again.id], look); // et les nouveaux venus aussi
+  assert.equal((await again.post('/api/look', { look: null })).status, 204);
+  assert.deepEqual(await b.next('look', (d) => d.id === again.id), { id: again.id, look: null });
+  again.close(); b.close(); c.close();
+});

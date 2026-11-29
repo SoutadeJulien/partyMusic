@@ -45,3 +45,21 @@ test('la salle repart des noms gardés, et enregistre les renommages', () => {
   assert.equal(store.boxNames().has(0), false);
   store.close();
 });
+
+test('le personnage choisi est retrouvé avec le même prénom, majuscules ou non', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
+  const look = { gender: 'women', outfit: 'Punk', head: 'Casual', skin: '#c68863', hair: '#2b9fd6', top: null, bottom: '#22223b', scale: 1 };
+  try {
+    let store = createStore(dir);
+    store.setLook('Julien', look);
+    store.close();
+    store = createStore(dir);
+    assert.deepEqual(store.lookOf('  julien '), look);
+    assert.equal(store.lookOf('Alice'), null);
+    store.setLook('JULIEN', null); // retour au personnage tiré du prénom
+    assert.equal(store.lookOf('Julien'), null);
+    store.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
