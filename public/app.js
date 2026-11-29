@@ -1,11 +1,13 @@
 // Page de la salle (la même pour tout le monde) : connexion, réception de la musique et des voix
 // via le serveur, diffusion par n'importe qui, et salle 3D (room.js).
-import { $, post } from '/common.js';
-import { createRoom } from '/room.js';
-import { createVoice } from '/voice.js';
-import { createDj } from '/dj.js';
-import { createStream, MUSIC, VOICE } from '/stream.js';
-import { createPlayer, opusSupported, SAMPLE_RATE } from '/opus.js';
+import { $ } from './common.js';
+import { api } from './api.js';
+import { AUDIO, SAMPLE_RATE } from './shared.js';
+import { createRoom } from './room.js';
+import { createVoice } from './voice.js';
+import { createDj } from './dj.js';
+import { createStream } from './stream.js';
+import { createPlayer, opusSupported } from './opus.js';
 
 let ctx, musicIn, gainNode, panNode, masterNode, speakerAnalyser, levels;
 let es = null;
@@ -16,11 +18,6 @@ const inRoom = () => !$('#room').classList.contains('hidden');
 
 const room = createRoom({
   canvas: $('#canvas'),
-  posUrl: '/api/pos',
-  lightsUrl: '/api/lights',
-  danceUrl: '/api/dance',
-  boardUrl: '/api/board',
-  seatUrl: '/api/seat',
   isActive: () => inRoom() && !!es,
   getAnalyser: () => speakerAnalyser ?? null,
   getLevel() {
@@ -41,9 +38,9 @@ const room = createRoom({
 // ---------- connexion ----------
 
 $('#name').value = localStorage.getItem('pm_name') || '';
-fetch('/api/me', { credentials: 'same-origin' }).then((r) => {
+api.me().then((r) => {
   if (r.ok) $('#codeField').classList.add('hidden'); // session encore valide
-});
+}).catch(() => {});
 
 $('#loginForm').onsubmit = async (e) => {
   e.preventDefault();
@@ -59,7 +56,7 @@ $('#loginForm').onsubmit = async (e) => {
     ctx ??= new AudioContext({ latencyHint: 'playback', sampleRate: SAMPLE_RATE });
     ctx.resume();
     if (!$('#codeField').classList.contains('hidden')) {
-      const r = await post('/api/join', { code: $('#code').value, name });
+      const r = await api.join(name, $('#code').value);
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Connexion refusée.');
     }
     localStorage.setItem('pm_name', name);
@@ -73,13 +70,18 @@ $('#loginForm').onsubmit = async (e) => {
 };
 
 $('#leaveBtn').onclick = async () => {
-  await post('/api/leave', {}).catch(() => {});
+  // Fermer le flux avant : sinon sa fermeture par le serveur passe pour une session expirée.
+  es?.close();
+  es = null;
+  await api.leave().catch(() => {});
   leaveRoom();
 };
 
 function leaveRoom() {
   es?.close();
   es = null;
+  dj?.stop();     // la session est close : inutile de prévenir le serveur
+  voice?.mute();  // coupe le micro (et son voyant dans le navigateur)
   stream?.stop();
   $('#room').classList.add('hidden');
   $('#login').classList.remove('hidden');
@@ -94,7 +96,7 @@ function enterRoom() {
   $('#canvas').focus();
 
   es?.close();
-  es = new EventSource('/api/events');
+  es = api.events();
   es.addEventListener('welcome', (e) => {
     const w = JSON.parse(e.data);
     Object.assign(room.me, { id: w.id, x: w.x, y: w.y });
@@ -114,7 +116,7 @@ function enterRoom() {
   es.addEventListener('nowplaying', (e) => { $('#nowplaying').textContent = JSON.parse(e.data).title || ''; });
   es.onerror = async () => {
     setConn('bad', 'reconnexion…');
-    const r = await fetch('/api/me', { credentials: 'same-origin' }).catch(() => null);
+    const r = await api.me().catch(() => null);
     if (r && r.status === 401) { leaveRoom(); $('#loginError').textContent = 'Session expirée, reconnectez-vous.'; }
   };
 }
@@ -163,11 +165,11 @@ function setupAudio() {
 
   stream = createStream({
     onPacket(kind, id, bytes) {
-      if (kind === MUSIC) {
+      if (kind === AUDIO.MUSIC) {
         if (id !== currentDj?.id) return; // un ancien DJ qui n'a pas encore coupé
         music ??= createPlayer(ctx, musicIn, { channels: 2, latency: 0.35 });
         music.push(bytes);
-      } else if (kind === VOICE) voice.receive(id, bytes);
+      } else if (kind === AUDIO.VOICE) voice.receive(id, bytes);
     },
     onState: (ok) => { if (!ok && es) setConn('warn', 'son : reconnexion…'); else if (es) setConn('ok', 'connecté'); },
   });

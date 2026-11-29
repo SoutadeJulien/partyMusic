@@ -21,7 +21,7 @@ Dans le club :
 
 **Déplacement au clic** : le personnage calcule le meilleur chemin (contourne les murs et les meubles, passe par les portes) et s'arrête de lui-même si un obstacle l'empêche d'avancer. Quand la musique s'arrête, plus personne ne danse et les platines s'arrêtent.
 
-**Zéro dépendance npm** : uniquement Node.js et le navigateur. La 3D utilise [Three.js](https://threejs.org) 0.170.0 (licence MIT), copié dans `public/vendor/three/` et servi par le serveur : aucun CDN.
+**Aucune dépendance npm pour l'instant** : uniquement Node.js et le navigateur (le déploiement sait en installer si besoin). La 3D utilise [Three.js](https://threejs.org) 0.170.0 (licence MIT), copié dans `public/vendor/three/` et servi par le serveur : aucun CDN.
 
 ## Comment passe le son
 
@@ -67,7 +67,7 @@ Get-Content "$env:USERPROFILE\.ssh\<ta_cle_de_deploiement>" -Raw | gh secret set
 
 Facultatif, pour que le site **redémarre tout seul** après chaque déploiement : `ALWAYSDATA_API_TOKEN` (*Profil → Jetons d'API*), `ALWAYSDATA_ACCOUNT` et `ALWAYSDATA_SITE_ID` (numéro visible dans l'adresse de la page du site). Sans eux, redémarre le site à la main dans l'admin après un déploiement.
 
-**Ensuite** : chaque push ou merge sur `main` lance `.github/workflows/deploy.yml` (vérification, envoi des fichiers par rsync, redémarrage). Suivi dans l'onglet *Actions* du dépôt ; relance manuelle possible avec *Run workflow*.
+**Ensuite** : chaque push ou merge sur `main` lance `.github/workflows/deploy.yml` (tests, envoi des fichiers par rsync, `npm ci --omit=dev` sur le serveur, redémarrage) ; un test ou une installation qui échoue bloque le déploiement, et l'ancienne version continue de tourner. Suivi dans l'onglet *Actions* du dépôt ; relance manuelle possible avec *Run workflow*.
 
 ## Utiliser
 
@@ -91,9 +91,10 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 |---|---|
 | Accès | Code d'accès obligatoire, comparé en temps constant ; blocage 5 min après 5 échecs par IP (vraie IP derrière le proxy) ; 50 participants max. |
 | Session | Cookie aléatoire 256 bits, `HttpOnly`, `Secure`, `SameSite=Strict`, expire en 12 h. |
-| Fichiers servis | Liste blanche de fichiers dans `public/` (plus les `.js` de `public/vendor/` présents au démarrage). Aucune navigation possible dans le disque. |
+| Fichiers servis | Liste blanche figée au démarrage : les fichiers de `public/` de types connus (`.html`, `.js`, `.css`, images). Aucune navigation possible dans le disque. |
 | Transport | HTTPS (certificat auto-signé en local, Let's Encrypt via AlwaysData en ligne). L'audio passe par le WebSocket du même site, chiffré lui aussi. |
 | Relais audio | WebSocket réservé aux participants connectés et à la page elle-même (vérification de l'origine) ; seul le DJ du moment peut envoyer de la musique ; paquets limités en taille et en nombre ; voix envoyées seulement aux personnes proches. |
+| Anti-spam | Débit limité par participant (seau à jetons) pour les lumières, le tableau et l'audio. |
 | Navigateur | CSP stricte (aucun script externe ni inline), anti-iframe, anti-CSRF (vérification de l'`Origin`). |
 | Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement). |
 | Micro | Coupé par défaut, demandé seulement au clic sur « Micro ». La page n'a accès à aucun autre périphérique (caméra, position…). |
@@ -111,22 +112,80 @@ Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le
 ## Structure
 
 ```
-server.js            serveur web, état de la salle, relais audio WebSocket (Node.js, sans dépendance)
-public/index.html    la page (la même pour tout le monde)
-public/app.js        connexion, réception de la musique et des voix, volume selon la distance
-public/dj.js         diffusion : capture d'onglet / son du PC / fichiers, prise de main
-public/voice.js      chat vocal de proximité
-public/opus.js       compression / décompression Opus (WebCodecs)
-public/pcm-worklet.js capture du son brut pour l'encodeur
-public/stream.js     liaison WebSocket avec le serveur
-public/room.js       moteur 3D : déplacements, collisions, caméra, lumières, joueurs
-public/club.js       décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
-public/humans.js     personnages et animations (marche, danses, assis, DJ, barman, pole)
-public/office.js     open space Gear Productions : salles vitrées, postes double écran, accueil, tableau
-public/board.js      tableau blanc partagé (rendu et éditeur)
-public/beat.js       détection du tempo pour caler les danses
-public/pathfind.js   calcul du meilleur chemin (A*) pour le déplacement au clic
-public/common.js     constantes de la salle et utilitaires partagés
-public/style.css     styles (thème clair/sombre automatique)
-.github/workflows/deploy.yml  déploiement automatique sur AlwaysData
+server.js              point d'entrée : lance le serveur (commande utilisée par AlwaysData)
+server/
+  app.js               assemble le serveur (fichiers, salle, routes, tâches périodiques)
+  config.js            réglages lus dans l'environnement (PORT, PARTY_CODE, IP, HOSTED)
+  routes.js            routes HTTP et WebSocket — le protocole complet est décrit en tête du fichier
+  room.js              état partagé de la salle : participants, DJ, lumières, tableau, relais audio
+  validate.js          validation de tout ce qui arrive des navigateurs
+  auth.js              code d'accès, blocage après échecs, cookie de session
+  static.js            fichiers de public/ : liste blanche, cache mémoire, compression, ETag
+  websocket.js         WebSocket minimal (RFC 6455)
+  http.js              en-têtes de sécurité, réponses, JSON, cookies, SSE
+  rate-limit.js        anti-spam (seau à jetons)
+  cert.js              certificat auto-signé du mode local
+public/
+  shared.js            règles communes au serveur et au navigateur (tailles, danses, lumières, tableau, son)
+  index.html           la page (la même pour tout le monde)
+  app.js               point d'entrée du navigateur : connexion, réception de la musique et des voix
+  api.js               toutes les routes HTTP appelées par le navigateur
+  common.js            utilitaires du navigateur (DOM, raccourcis clavier)
+  room.js              salle 3D : rendu, déplacements, collisions, caméra, postes, tableau
+  club.js              décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
+  office.js            open space Gear Productions : salles vitrées, postes double écran, accueil, tableau
+  lightshow.js         jeu de lumières : piste, projecteurs, lasers, boule à facettes
+  avatars.js           avatars des participants (anneau, étiquette, animation)
+  humans.js            personnages et animations (marche, danses, assis, DJ, barman, pole)
+  hud.js               panneaux « lumières » et « ma danse »
+  board.js             tableau blanc partagé (rendu et éditeur)
+  obstacles.js         obstacles du décor et collisions
+  pathfind.js          calcul du meilleur chemin (A*) pour le déplacement au clic
+  dj.js                diffusion : capture d'onglet / son du PC / fichiers, prise de main
+  voice.js             chat vocal de proximité
+  stream.js            liaison WebSocket audio avec le serveur
+  opus.js              compression / décompression Opus (WebCodecs)
+  pcm-worklet.js       capture du son brut pour l'encodeur
+  beat.js              détection du tempo pour caler les danses
+  style.css            styles (thème clair/sombre automatique)
+  vendor/three/        Three.js 0.170.0 (MIT), servi tel quel
+test/                  tests (node:test) : syntaxe, modules purs, serveur complet
+.github/workflows/     ci.yml (tests sur chaque pull request), deploy.yml (tests puis déploiement)
 ```
+
+## Développement
+
+```powershell
+npm run dev   # serveur relancé à chaque modification de server/ ; le front est relu à chaque rechargement de page
+npm test      # syntaxe de tous les fichiers, tests unitaires, test d'intégration du serveur (Node 22+)
+```
+
+Conventions :
+- **Dépendances** : aucune pour l'instant (tests avec `node:test`). Si tu en ajoutes une, commite `package-lock.json` ; les dépendances dont le serveur a besoin vont dans `dependencies` (seules installées en prod), les outils de test dans `devDependencies`.
+- **Modules ES**, imports relatifs (`./shared.js`) : les modules purs du navigateur (`shared.js`, `obstacles.js`, `pathfind.js`) sont aussi testables sous Node.
+- **Une seule source de vérité** : toute règle connue des deux côtés (liste des danses, couleurs du tableau, portée des voix…) va dans `public/shared.js`, importé par le serveur et le navigateur. Le serveur valide tout ce qu'il reçoit (`server/validate.js`).
+- **Unités** : positions échangées en « unités salle » (1 unité = 2 cm), la 3D en mètres ; conversions `toUnits` / `toMeters`.
+- **Nouvelle route** : l'ajouter dans `server/routes.js` (et sa ligne dans l'en-tête du fichier), son appel dans `public/api.js`, un test dans `test/server.test.js`.
+- **Nouveau fichier du front** : rien à déclarer, tout fichier `.html`, `.js`, `.css`, `.svg`, `.png`, `.webp` de `public/` est servi (liste figée au démarrage du serveur).
+- Commentaires et textes en français. Fins de ligne LF, indentation 2 espaces (`.editorconfig`).
+
+### Ne pas casser le déploiement
+
+À vérifier avant chaque merge sur `main` (chaque merge déploie en production) :
+
+1. **Point d'entrée** : AlwaysData lance `node server.js` à la racine. Ne pas le renommer ni le déplacer sans changer la commande du site.
+2. **Dépendances** : installées sur le serveur par `npm ci --omit=dev`. Tout paquet importé par le serveur doit être dans `dependencies` et `package-lock.json` doit être à jour (sinon `npm ci` échoue). Aucun `node_modules/` dans le dépôt.
+3. **Version de Node** : la prod utilise celle du site AlwaysData, et `npm ci` celle du SSH (*Environnement*) : les deux doivent être identiques. Ne pas utiliser d'API plus récente que cette version ; garder `engines` cohérent.
+4. **Mode hébergé** : avec la variable `IP`, le serveur écoute en HTTP sur `IP`/`PORT`, prend la vraie IP du visiteur dans la dernière entrée de `X-Forwarded-For` et vérifie l'`Origin` contre `https://<hôte>`. Variables : `PORT`, `IP`, `PARTY_CODE` (`HOSTED=1` pour simuler).
+5. **Casse des noms de fichiers** : la prod est sous Linux. Chaque import doit avoir exactement la casse du fichier (Windows ne le signale pas).
+6. **Fichiers servis** : liste blanche construite au démarrage depuis `public/` (`server/static.js`) ; un nouveau type de fichier doit y être ajouté avec son `Content-Type`.
+7. **CSP stricte** : pas de script ni de style inline (ni `style="…"` dans le HTML), pas de CDN, `connect-src 'self'`.
+8. **Cookie et WebSocket** : le cookie de session a `Path=/api/` ; le WebSocket audio doit rester sous `/api/` (`/api/audio`).
+9. **`rsync --delete`** : tout ce qui n'est pas dans le dépôt est supprimé du dossier de prod, sauf `certs/`, `node_modules/`, `.env*`. Une sauvegarde sur disque doit aller dans un dossier exclu (et ajouté aux `--exclude` de `deploy.yml`).
+10. **Rien de sensible dans le dépôt** (il est public) : ni `certs/`, ni `.env`, ni clé.
+11. **Workflow** : travailler sur une branche avec une pull request (`ci.yml` y lance les tests) ; ne pousser sur `main` que du code testé.
+12. **Test manuel en mode hébergé simulé** :
+    ```powershell
+    $env:HOSTED="1"; $env:PORT="8446"; $env:PARTY_CODE="TEST1234"; node server.js
+    ```
+    Ouvrir `http://localhost:8446` et `http://127.0.0.1:8446` (deux sessions), entrer des deux côtés, diffuser depuis l'un et vérifier que l'autre entend, que la prise de main marche, et que la console du navigateur n'affiche ni 404 ni erreur CSP.

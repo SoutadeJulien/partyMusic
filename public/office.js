@@ -3,22 +3,17 @@
 // Un hall d'accueil (tableau blanc, banque d'accueil) puis 10 petites salles vitrées de part et d'autre
 // d'un couloir central ; chaque salle a 5 postes à deux écrans où l'on peut s'installer.
 // Les pièces répétées sont instanciées : une seule commande de dessin par type de pièce.
-import * as THREE from '/vendor/three/three.module.min.js';
-import { WORLD } from '/common.js';
-import { BOARD_W, BOARD_H } from '/board.js';
+import * as THREE from './vendor/three/three.module.min.js';
+import { BOARD_W, BOARD_H, SEAT_COUNT, toUnits, toMeters } from './shared.js';
+import { createObstacles } from './obstacles.js';
 
-const M = 1 / 50;
-const W = (v) => v / M + WORLD / 2; // mètres -> unités salle
-
-export const OFFICE = { x0: 10.15, x1: 45, z0: -10, z1: 10 };
+const OFFICE = { x0: 10.15, x1: 45, z0: -10, z1: 10 };
 export const DOOR = { z0: -1.4, z1: 1.4 };
-export const BOARD = { x: 15.6, y: 1.65, z: -9.95, w: 4, h: (4 * BOARD_H) / BOARD_W };
+const BOARD = { x: 15.6, y: 1.65, z: -9.95, w: 4, h: (4 * BOARD_H) / BOARD_W };
 const BRAND = 'GEAR PRODUCTIONS';
 
 export function buildOffice(scene, env) {
-  const obstacles = [];
-  const rect = (x0, z0, x1, z1) => obstacles.push({ x0: W(x0), y0: W(z0), x1: W(x1), y1: W(z1) });
-  const circle = (x, z, r) => obstacles.push({ x: W(x), y: W(z), r: r / M });
+  const { list: obstacles, circle, rect } = createObstacles();
 
   // matériau « éclairé » : un peu d'émission pour un rendu de bureau clair
   const lit = (color, k = 0.25, o = {}) => {
@@ -209,7 +204,7 @@ export function buildOffice(scene, env) {
     if (rnd() < 0.5) put('mug', -0.55, 0.81, 0.05);
     // place assise : sur la chaise, tourné vers le bureau
     const sx = x + Math.sin(ry) * 0.62, sz = z + Math.cos(ry) * 0.62;
-    seats.push({ id: seats.length, x: W(sx), y: W(sz), heading: ry + Math.PI, room });
+    seats.push({ id: seats.length, x: toUnits(sx), y: toUnits(sz), heading: ry + Math.PI, room });
   }
 
   const ROOM_X = [18.6, 23.88, 29.16, 34.44, 39.72, 45]; // cloisons entre salles (5,3 m : on fait le tour des bureaux)
@@ -305,6 +300,7 @@ export function buildOffice(scene, env) {
     scene.add(mk);
   });
   rect(BOARD.x - 2.2, -10, BOARD.x + 2.2, -9.75);
+  if (seats.length !== SEAT_COUNT) console.warn(`office.js : ${seats.length} postes, SEAT_COUNT (shared.js) en attend ${SEAT_COUNT}`);
 
   return {
     obstacles,
@@ -314,8 +310,7 @@ export function buildOffice(scene, env) {
     boardTexture: boardTex,
     /** Le joueur (en unités salle) est-il assez près du tableau pour écrire ? */
     nearBoard(x, y) {
-      const bx = (x - WORLD / 2) * M, bz = (y - WORLD / 2) * M;
-      return Math.abs(bx - BOARD.x) < 3 && bz < -6.6;
+      return Math.abs(toMeters(x) - BOARD.x) < 3 && toMeters(y) < -6.6;
     },
   };
 }
