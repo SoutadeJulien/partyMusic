@@ -115,7 +115,7 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 .corner > * { pointer-events: auto; }
 .corner.top-left { top: 12px; left: 12px; max-width: min(380px, calc(50% - 24px)); flex-direction: column; }
 .corner.top-right { top: 12px; right: 12px; }
-.corner.bottom-center { bottom: 12px; left: 50%; transform: translateX(-50%); }
+.corner.bottom-left { bottom: 12px; left: 12px; align-items: flex-end; flex-wrap: wrap-reverse; max-width: calc(100% - 90px); } /* commandes du club */
 .corner.bottom-right { bottom: 12px; right: 12px; align-items: flex-end; }
 
 .pod {
@@ -123,7 +123,7 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
   background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); font-size: 13px;
 }
-.bottom-center .pod, .bottom-right .pod { flex-direction: column-reverse; } /* s'ouvrent vers le haut */
+.bottom-left .pod, .bottom-right .pod { flex-direction: column-reverse; } /* s'ouvrent vers le haut */
 .pod-head {
   display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
   border: 0; background: none; border-radius: 18px; padding: 6px 12px; font-size: 13px;
@@ -152,6 +152,7 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 #podBox { max-width: 100%; }
 #podBox .pod-body { width: min(320px, calc(100vw - 24px)); }
 #podBox form input { flex: 1; min-width: 0; padding: 4px 8px; font-size: 13px; }
+#podBox select { flex: 1; min-width: 0; padding: 4px 6px; font-size: 13px; }
 #podBox .people:empty { display: none; }
 .badge { font-size: 11px; font-weight: 600; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 0 6px; }
 
@@ -214,7 +215,7 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 }
 
 @media (max-width: 640px) {
-  .corner.bottom-center { left: 12px; transform: none; }
+  .corner.bottom-left { max-width: calc(100% - 24px); }
 }
 
 /* ----- tableau blanc (éditeur) ----- */

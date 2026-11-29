@@ -63,3 +63,20 @@ test('le personnage choisi est retrouvé avec le même prénom, majuscules ou no
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('le thème d’un box survit à un redémarrage ; un thème retiré est ignoré', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
+  try {
+    let store = createStore(dir);
+    store.setBoxTheme(1, 'medieval', 'Alice');
+    store.setBoxTheme(2, 'disco-1970', 'Bob'); // n'existe pas (ou plus)
+    store.close();
+    store = createStore(dir);
+    assert.deepEqual([...store.boxThemes()], [[1, { theme: 'medieval', by: 'Alice' }]]);
+    store.setBoxTheme(1, null, 'Alice');
+    assert.equal(store.boxThemes().size, 0);
+    store.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

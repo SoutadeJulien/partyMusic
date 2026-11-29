@@ -316,3 +316,19 @@ test('partage d’écran : un envoi anormal est plafonné en octets, pas un part
   assert.equal(viewer.screen.packets.length, 12);
   for (const c of [a, viewer]) { c.screen.ws.close(); c.close(); }
 });
+
+test('box : on n’en change le décor que de l’intérieur, et tout le monde le voit', async () => {
+  const { DEFAULT_BOX_THEMES } = await import('../public/shared.js');
+  const a = await client('Déco'), b = await client('Voisin');
+  const w = await a.openEvents();
+  assert.deepEqual(w.boxThemes, DEFAULT_BOX_THEMES);
+  await b.openEvents();
+  assert.equal((await a.post('/api/boxtheme', { box: 5, theme: 'space' })).status, 403); // pas dedans
+  await a.post('/api/pos', inBox(5));
+  assert.equal((await a.post('/api/boxtheme', { box: 5, theme: 'atlantide' })).status, 400);
+  assert.equal((await a.post('/api/boxtheme', { box: 5, theme: 'space' })).status, 204);
+  assert.deepEqual(await b.next('boxtheme'), { box: 5, theme: 'space', by: 'Déco', byId: a.id });
+  const c = await client('Arrivant');
+  assert.equal((await c.openEvents()).boxThemes[5], 'space');
+  a.close(); b.close(); c.close();
+});

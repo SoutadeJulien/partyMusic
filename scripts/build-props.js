@@ -103,6 +103,74 @@ export const PROPS = {
   donut: junk('Donut', 'DonutTexture', { w: 0.11 }),
   cookie: junk('Cookie', 'CookieTexture', { w: 0.09 }),
   hotdog: junk('Hotdog', 'HotDogTexture', { d: 0.18 }),
+
+  // ---------- thèmes des box (public/themes.js) ----------
+  // Les modèles Kenney regardent vers -Z : un demi-tour (turn: 2) les tourne vers +Z comme les autres.
+  // chaises de la table de réunion (assise vers +Z)
+  chairCushion: { ...KENNEY, file: 'chairCushion', turn: 2, fit: { w: 0.46 } },
+  chairModern: { ...KENNEY, file: 'chairModernCushion', turn: 2, fit: { w: 0.46 } },
+  chairFrame: { ...KENNEY, file: 'chairModernFrameCushion', turn: 2, fit: { w: 0.46 } },
+  chairRounded: { ...KENNEY, file: 'chairRounded', turn: 2, fit: { w: 0.46 } },
+  chairGaming: { ...KENNEY, file: 'chairDesk', turn: 2, fit: { h: 1.05 } },
+  chairWoodA: { ...KAYF, file: 'chair_A_wood', fit: { h: 0.9 } },
+  chairWoodB: { ...KAYF, file: 'chair_B_wood', fit: { h: 0.95 } },
+  chairDesign: { ...KAYF, file: 'chair_C', fit: { h: 0.9 } },
+  // salon
+  sofaLong: { ...KENNEY, file: 'loungeSofaLong', turn: 2, fit: { w: 2.4 } },
+  sofaDesign: { ...KENNEY, file: 'loungeDesignSofa', turn: 2, fit: { w: 2.0 } },
+  loungeChair: { ...KENNEY, file: 'loungeChair', turn: 2, fit: { w: 0.9 } },
+  armchairPillows: { ...KAYF, file: 'armchair_pillows', fit: { w: 0.95 } },
+  couchPillows: { ...KAYF, file: 'couch_pillows', fit: { w: 2.0 } },
+  couchLarge: { ...HOUSE, file: 'Couch_Large1', fit: { w: 2.2 } },
+  tableCoffeeWood: { ...KENNEY, file: 'tableCoffee', turn: 2, fit: { w: 1.1 } },
+  tableCoffeeGlass: { ...KENNEY, file: 'tableCoffeeGlass', turn: 2, fit: { w: 1.1 } },
+  tableLow: { ...KAYF, file: 'table_low', fit: { w: 1.0 } },
+  sideTable: { ...KENNEY, file: 'sideTable', turn: 2, fit: { w: 0.5 } },
+  // lumières
+  lampRound: { ...KENNEY, file: 'lampRoundFloor', turn: 2, fit: { h: 1.6 } },
+  lampSquare: { ...KENNEY, file: 'lampSquareFloor', turn: 2, fit: { h: 1.6 } },
+  lampStanding: { ...KAYF, file: 'lamp_standing', fit: { h: 1.7 } },
+  lampFloor2: { ...HOUSE, file: 'Light_Floor2', fit: { h: 1.7 } },
+  chandelier: { ...HOUSE, file: 'Light_Chandelier', fit: { w: 1.1 } },
+  crystal: { ...HOUSE, file: 'Light_Icosahedron', fit: { h: 0.5 } },
+  // livres et rangements
+  bookcase: { ...KENNEY, file: 'bookcaseOpen', turn: 2, fit: { h: 1.9 } },
+  bookcaseWide: { ...KENNEY, file: 'bookcaseClosedWide', turn: 2, fit: { h: 1.9 } },
+  bookshelf: { ...HOUSE, file: 'Bookshelf', fit: { h: 1.9 } },
+  shelfDeco: { ...KAYF, file: 'shelf_B_large_decorated', fit: { w: 1.2 } },
+  cabinetDeco: { ...KAYF, file: 'cabinet_medium_decorated', fit: { w: 1.0 } },
+  // plantes
+  pottedPlant: { ...KENNEY, file: 'pottedPlant', turn: 2, fit: { h: 1.1 } },
+  plantPot1: { ...KENNEY, file: 'plantSmall1', turn: 2, fit: { h: 0.35 } },
+  plantPot3: { ...KENNEY, file: 'plantSmall3', turn: 2, fit: { h: 0.4 } },
+  plantLeafy: { ...HOUSE, file: 'Houseplant_6', fit: { h: 1.0 } },
+  plantFern: { ...HOUSE, file: 'Houseplant_8', fit: { h: 0.9 } },
+  cactusA: { ...KAYF, file: 'cactus_medium_A', fit: { h: 0.6 } },
+  cactusB: { ...KAYF, file: 'cactus_medium_B', fit: { h: 0.7 } },
+  // tapis et cadres
+  rugRound: { ...KENNEY, file: 'rugRound', turn: 2, fit: { w: 2.4 } },
+  rugRect: { ...KENNEY, file: 'rugRectangle', turn: 2, fit: { w: 2.8 } },
+  rugOval: { ...KAYF, file: 'rug_oval_A', fit: { w: 2.6 } },
+  rugPattern: { ...KAYF, file: 'rug_rectangle_B', fit: { w: 2.6 } },
+  carpetHouse: { ...HOUSE, file: 'Carpet_2', fit: { w: 2.6 } },
+  frameA: { ...KAYF, file: 'pictureframe_large_A', fit: { w: 1.0 } },
+  frameB: { ...KAYF, file: 'pictureframe_large_B', fit: { w: 1.0 } },
+  // cuisine et café
+  kitchenBar: { ...KENNEY, file: 'kitchenBar', turn: 2, fit: { w: 1.0 } },
+  kitchenCabinet: { ...KENNEY, file: 'kitchenCabinet', turn: 2, fit: { w: 0.6 } },
+  fridgeLarge: { ...KENNEY, file: 'kitchenFridgeLarge', turn: 2, fit: { h: 1.9 } },
+  stoolBar: { ...KENNEY, file: 'stoolBar', turn: 2, fit: { h: 0.75 } },
+  // gaming
+  speakerTall: { ...KENNEY, file: 'speaker', turn: 2, fit: { h: 1.0 } },
+  speakerSmall: { ...KENNEY, file: 'speakerSmall', turn: 2, fit: { h: 0.4 } },
+  tvModern: { ...KENNEY, file: 'televisionModern', turn: 2, fit: { w: 1.2 } },
+  // médiéval et chalet
+  fireplace: { ...HOUSE, file: 'Fireplace', fit: { w: 1.6 } },
+  crate: { ...KAYR, file: 'crate', fit: { w: 0.6 } },
+  crateCarrots: { ...KAYR, file: 'crate_carrots', fit: { w: 0.6 } },
+  crateTomatoes: { ...KAYR, file: 'crate_tomatoes', fit: { w: 0.6 } },
+  cauldron: { ...KAYR, file: 'pot_A_stew', fit: { w: 0.6 } },
+  jar: { ...KAYR, file: 'jar_A_large', fit: { h: 0.3 } },
 };
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

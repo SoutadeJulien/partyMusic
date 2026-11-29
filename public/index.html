@@ -51,6 +51,7 @@
             <input type="text" id="boxNameInput" maxlength="24" aria-label="Nom du box">
             <button type="submit" title="Renommer le box pour tout le monde"><span data-icon="pencil"></span>Renommer</button>
           </form>
+          <label class="slider">Décor <select id="boxTheme" aria-label="Décoration du box"></select></label>
           <p class="note muted">Dans le box, tout le monde s'entend parfaitement, où qu'il soit.</p>
           <div class="row">
             <button type="button" id="shareBtn"><span data-icon="screen-share"></span><span id="shareLabel">Partager mon écran</span></button>
@@ -75,18 +76,19 @@
       <button type="button" id="micBtn" class="mic" title="Micro (M)"><span data-icon="mic-off"></span></button>
     </div>
 
-    <div class="corner bottom-center">
+    <!-- Commandes du club (danse, lumières) : regroupées, visibles seulement dans le club (app.js). -->
+    <div class="corner bottom-left" id="clubControls">
       <section class="pod" id="podDance">
         <button type="button" class="pod-head" title="Ma danse (touches 1 à 8)"><span data-icon="person-standing"></span><span id="danceLabel">Rebond</span><span class="key">1-8</span></button>
         <div class="pod-body" id="danceSlot"></div>
       </section>
-    </div>
-
-    <div class="corner bottom-right">
       <section class="pod" id="podLights" data-key="KeyL">
         <button type="button" class="pod-head" title="Lumières (L)"><span data-icon="lightbulb"></span><span class="key">L</span></button>
         <div class="pod-body" id="lightsSlot"></div>
       </section>
+    </div>
+
+    <div class="corner bottom-right">
       <section class="pod" id="podSettings" data-open-first-visit>
         <button type="button" class="pod-head" title="Aide et réglages"><span data-icon="settings"></span></button>
         <div class="pod-body help">
@@ -97,7 +99,7 @@
             <li><b>1 à 8</b> : danser · <b>M</b> : micro (casque conseillé) · <b>H</b> : couper tout le son</li>
             <li><b>E</b> : s'asseoir (poste, table de réunion), écrire au tableau</li>
             <li><b>B</b> : panneau du box (nom, partage d'écran, volumes) · clic sur la télé : écrans en grand</li>
-            <li><b>P</b> : présents · <b>L</b> : lumières · <b>Échap</b> : tout replier</li>
+            <li><b>P</b> : présents · <b>L</b> : lumières (dans le club) · <b>Échap</b> : tout replier</li>
           </ul>
           <button type="button" id="lookBtn"><span data-icon="shirt"></span>Mon personnage</button>
           <button type="button" id="leaveBtn"><span data-icon="log-out"></span>Quitter la salle</button>

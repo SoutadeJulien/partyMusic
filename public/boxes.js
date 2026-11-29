@@ -1,9 +1,10 @@
 // Panneau du box (en haut à gauche, touche B), visible seulement dans un box de l'open space :
-// renommer le box (pour tout le monde), partager son écran sur la télé, voir les écrans en grand,
+// renommer le box et choisir sa décoration (pour tout le monde), partager son écran sur la télé, voir les écrans en grand,
 // régler le son des écrans et celui de la musique du club dans le box.
 import { $, el, setIcon } from './common.js';
 import { api } from './api.js';
 import { createScreens, screenSupported } from './screen.js';
+import { BOX_THEMES } from './shared.js';
 
 const MUSIC_KEY = 'pm_boxMusic';
 
@@ -47,6 +48,17 @@ export function createBoxPanel({ ctx, room, notify, output }) {
     if (!r?.ok) { notify(r?.status === 403 ? 'Entre dans le box pour le renommer.' : 'Renommage refusé, réessaie dans un instant.'); input.value = room.boxName(box); }
   };
 
+  // ---------- décoration ----------
+  const themeSelect = $('#boxTheme');
+  themeSelect.append(...BOX_THEMES.map(([value, text]) => el('option', { value, textContent: text })));
+  themeSelect.onchange = async () => {
+    themeSelect.blur();
+    if (box < 0) return;
+    const r = await api.boxTheme(box, themeSelect.value).catch(() => null);
+    if (!r?.ok) { notify('Décor non changé : réessaie dans un instant.'); themeSelect.value = room.boxTheme(box); }
+  };
+  const themeLabel = (key) => BOX_THEMES.find(([k]) => k === key)?.[1] ?? key;
+
   // ---------- partage d'écran ----------
   if (!screenSupported()) {
     shareBtn.disabled = true;
@@ -74,6 +86,7 @@ export function createBoxPanel({ ctx, room, notify, output }) {
     pod.classList.toggle('hidden', box < 0);
     if (box >= 0) {
       label.textContent = room.boxName(box);
+      themeSelect.value = room.boxTheme(box);
       if (document.activeElement !== input) input.value = room.boxName(box);
     } else screens.close();
   }
@@ -87,6 +100,12 @@ export function createBoxPanel({ ctx, room, notify, output }) {
     update(peers) {
       refreshBox();
       if (screens.update(peers)) render();
+    },
+    /** La décoration d'un box a changé (par n'importe qui). */
+    themed(b, theme, by, byId) {
+      if (b !== box) return;
+      themeSelect.value = theme;
+      if (byId !== room.me.id) notify(`${by} a changé le décor : ${themeLabel(theme)}`);
     },
     /** Un box a été renommé (par n'importe qui). */
     renamed(b, name, by, byId) {

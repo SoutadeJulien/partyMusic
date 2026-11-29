@@ -70,3 +70,12 @@ test('voix : plein volume partout dans un box, proximité ailleurs', () => {
   const far = { x: 100, y: 100 }, farther = { x: 100 + VOICE_SILENT, y: 100 };
   assert.equal(voiceVolumeBetween(far, farther), 0);
 });
+
+test('thèmes des box : chaque box démarre avec un thème qui existe, tous différents', async () => {
+  const { BOX_THEMES, DEFAULT_BOX_THEMES } = await import('../public/shared.js');
+  const keys = BOX_THEMES.map(([k]) => k);
+  assert.equal(DEFAULT_BOX_THEMES.length, BOXES.length);
+  for (const t of DEFAULT_BOX_THEMES) assert.ok(keys.includes(t), t);
+  assert.equal(new Set(DEFAULT_BOX_THEMES).size, DEFAULT_BOX_THEMES.length);
+  assert.equal(new Set(keys).size, keys.length);
+});

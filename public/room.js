@@ -10,7 +10,7 @@ import { RoomEnvironment } from './vendor/three/environments/RoomEnvironment.js'
 import { api } from './api.js';
 import { shortcutsBlocked } from './common.js';
 import {
-  WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS, DANCES, BOX_NAMES,
+  WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS, DANCES, BOX_NAMES, DEFAULT_BOX_THEMES,
   musicVolumeAt, toMeters, toUnits, boxAt,
 } from './shared.js';
 import { buildClub } from './club.js';
@@ -61,6 +61,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   let djId = null;
   let zoom = 1, yaw = 0, pitch = CAM_PITCH;
   const boxNames = [...BOX_NAMES];
+  const boxThemes = [...DEFAULT_BOX_THEMES];
   const looks = new Map(); // id -> allure choisie (« Mon personnage »), absente : tirée du prénom
   let myName = '';
   let boxMusic = 0; // volume de la musique du club dans les box (réglage de chacun)
@@ -135,8 +136,13 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   const lightShow = createLightShow(scene, env);
   const club = buildClub(scene, env);
   const office = buildOffice(scene, env);
-  const obstacles = [...club.obstacles, ...office.obstacles];
-  const nav = createNavGrid(obstacles, BOUNDS, ME_RADIUS + 2, 10);
+  let obstacles, nav;
+  /** Obstacles et grille des chemins : refaits quand le décor d'un box change. */
+  function rebuildNav() {
+    obstacles = [...club.obstacles, ...office.obstacles()];
+    nav = createNavGrid(obstacles, BOUNDS, ME_RADIUS + 2, 10);
+  }
+  rebuildNav();
 
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.32, 32).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: AVATAR_COLORS.me, transparent: true, opacity: 0.9 }));
@@ -426,6 +432,15 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       if (b < 0 || b >= boxNames.length || boxNames[b] === name) return;
       boxNames[b] = name;
       office.setBoxName(b, name);
+    },
+    /** Thème de décoration d'un box (BOX_THEMES). */
+    boxTheme: (b) => boxThemes[b] ?? '',
+    setBoxTheme(b, key) {
+      if (b < 0 || b >= boxThemes.length || boxThemes[b] === key) return;
+      boxThemes[b] = key;
+      office.setBoxTheme(b, key);
+      rebuildNav();
+      target = null; path = []; // le chemin en cours peut traverser un nouveau meuble
     },
     /** Télés des box (texture remplacée par screen.js pendant un partage). */
     tvs: office.tvs,
