@@ -191,3 +191,10 @@ details.note ol { padding-left: 20px; margin: 8px 0; }
 .dj-playlist li:hover { background: var(--bg); }
 .dj-playlist li.current { color: var(--accent); font-weight: 600; }
 #djName { white-space: nowrap; }
+
+/* ----- bandeau de test du déploiement (à retirer) ----- */
+.deploy-badge {
+  display: inline-block; margin: 0 0 10px; padding: 4px 12px; border-radius: 999px;
+  background: #7c3aed; color: #fff; font-weight: 700; font-size: 13px;
+}
+header .deploy-badge { margin: 0; }
