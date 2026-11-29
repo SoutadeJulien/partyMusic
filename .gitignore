@@ -1,4 +1,5 @@
 certs/
+data/
 node_modules/
 .claude/
 *.pem

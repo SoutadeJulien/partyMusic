@@ -2,10 +2,11 @@
 // Séparé de server.js (démarrage) pour pouvoir lancer un serveur complet dans les tests.
 import http from 'node:http';
 import https from 'node:https';
-import { PUBLIC_DIR } from './config.js';
+import { PUBLIC_DIR, DATA_DIR } from './config.js';
 import { createStatic } from './static.js';
 import { createRoom } from './room.js';
 import { createRoutes } from './routes.js';
+import { createStore } from './store.js';
 
 const PEERS_EVERY = 100;   // ms : liste des participants (positions) au plus 10 fois par seconde
 const SWEEP_EVERY = 20_000; // ms : ménage et pings (certains proxys coupent après 60 s de silence)
@@ -13,9 +14,11 @@ const SWEEP_EVERY = 20_000; // ms : ménage et pings (certains proxys coupent ap
 /**
  * @param {object} [o]
  * @param {{key: Buffer, cert: Buffer}|null} [o.tls]  HTTPS si fourni, HTTP sinon (derrière un proxy)
+ * @param {string} [o.dataDir]  dossier des données gardées (DATA_DIR par défaut)
  */
-export function createApp({ tls = null } = {}) {
-  const room = createRoom();
+export function createApp({ tls = null, dataDir = DATA_DIR } = {}) {
+  const store = createStore(dataDir);
+  const room = createRoom({ store });
   const statics = createStatic(PUBLIC_DIR);
   const routes = createRoutes({ room, statics });
 
@@ -29,7 +32,7 @@ export function createApp({ tls = null } = {}) {
     setInterval(() => room.flushPeers(), PEERS_EVERY),
     setInterval(() => { const now = Date.now(); room.sweep(now); routes.sweep(now); }, SWEEP_EVERY),
   ];
-  server.on('close', () => timers.forEach(clearInterval));
+  server.on('close', () => { timers.forEach(clearInterval); store.close(); });
 
   return { server, room };
 }

@@ -10,10 +10,11 @@ import { createStream } from './stream.js';
 import { createPlayer, opusSupported } from './opus.js';
 import { initPanels } from './panels.js';
 import { createPeople } from './people.js';
+import { createBoxPanel } from './boxes.js';
 
 let ctx, musicIn, gainNode, panNode, masterNode, speakerAnalyser, levels;
 let es = null;
-let stream = null, music = null, voice = null, dj = null;
+let stream = null, music = null, voice = null, dj = null, boxPanel = null;
 let currentDj = null; // { id, name } ou null
 let nowPlaying = '';
 
@@ -37,9 +38,10 @@ const room = createRoom({
     $('#hudVol').textContent = `${Math.round(vol * 100)} %`;
   },
   ui: { lights: $('#lightsSlot'), dance: $('#danceSlot'), danceLabel: $('#danceLabel') },
+  onTvClick: () => boxPanel?.openScreens(),
 });
 initPanels();
-const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), seatRoom: (id) => room.seatRoom(id) });
+const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), boxNameAt: (x, y) => room.boxNameAt(x, y) });
 
 applyIcons();
 
@@ -90,6 +92,7 @@ function leaveRoom() {
   es = null;
   dj?.stop();     // la session est close : inutile de prévenir le serveur
   voice?.mute();  // coupe le micro (et son voyant dans le navigateur)
+  boxPanel?.stop(); // coupe le partage d'écran
   stream?.stop();
   $('#room').classList.add('hidden');
   $('#login').classList.remove('hidden');
@@ -113,15 +116,23 @@ function enterRoom() {
     room.setDance(w.dance);
     room.setBoard(w.board);
     room.setSeat(w.seat);
+    (w.boxNames || []).forEach((name, b) => room.setBoxName(b, name));
     nowPlaying = w.nowPlaying || '';
     setDj(w.dj);
     setConn(null);
     stream.start();
+    boxPanel.start();
   });
   es.addEventListener('peers', (e) => {
     const list = JSON.parse(e.data);
     room.setOthers(list);
     people.update(list, room.me.id);
+    boxPanel.update(list);
+  });
+  es.addEventListener('boxname', (e) => {
+    const { box, name, by, byId } = JSON.parse(e.data);
+    room.setBoxName(box, name);
+    boxPanel.renamed(box, name, by, byId);
   });
   es.addEventListener('board', (e) => room.boardRemote(JSON.parse(e.data)));
   es.addEventListener('lights', (e) => room.setLights(JSON.parse(e.data)));
@@ -208,4 +219,5 @@ function setupAudio() {
     getYaw: () => room.getYaw(),
   });
   dj = createDj({ ctx, musicIn, analyser: speakerAnalyser, stream, notify: toast });
+  boxPanel = createBoxPanel({ ctx, room, notify: toast });
 }

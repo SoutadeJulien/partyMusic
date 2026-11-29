@@ -5,7 +5,7 @@
   "description": "Boîte de nuit 3D et open space pour écouter de la musique et discuter entre collègues, son spatialisé.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "scripts": {
     "start": "node server.js",

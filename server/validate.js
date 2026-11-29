@@ -1,7 +1,7 @@
 // Validation des données reçues des navigateurs : tout ce qui entre passe par ici.
 // Chaque fonction renvoie une valeur propre, ou null si la donnée est invalide.
 import {
-  BOUNDS, NAME_MAX, SEAT_COUNT, DANCES, DANCE_POWERS, LIGHT_MODES,
+  BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, DANCES, DANCE_POWERS, LIGHT_MODES,
   BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_ERASER_W, BOARD_TEXT_SIZES, BOARD_TEXT_MAX, BOARD_LINE_MAX,
 } from '../public/shared.js';
 
@@ -24,6 +24,13 @@ export const normalizeCode = (c) => String(c ?? '').toUpperCase().replace(/[^A-Z
 export function cleanName(n) {
   const s = String(n ?? '').replace(CONTROL_CHARS, '').replace(/[<>]/g, '').trim().slice(0, NAME_MAX);
   return s || 'Anonyme';
+}
+
+/** Renommage d'un box : { box, name }. Un nom vide rend le nom d'origine (name: ''). null si invalide. */
+export function validBoxName(body) {
+  const box = body?.box;
+  if (!Number.isInteger(box) || box < 0 || box >= BOXES.length || typeof body?.name !== 'string') return null;
+  return { box, name: body.name.replace(CONTROL_CHARS, '').replace(/[<>]/g, '').trim().slice(0, BOX_NAME_MAX) };
 }
 
 export const cleanTitle = (t) => String(t ?? '').replace(CONTROL_CHARS, '').slice(0, TITLE_MAX);

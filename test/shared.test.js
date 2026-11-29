@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   musicVolumeAt, voiceVolumeAt, toUnits, toMeters, MUSIC_FULL, MUSIC_SILENT, VOICE_FULL, VOICE_SILENT, VOICE_RELAY_RANGE,
   BOARD_PEN_SIZES, BOARD_TEXT_SIZES, DANCES, DEFAULT_DANCE, DEFAULT_LIGHTS, LIGHT_COLORS, LIGHT_MODES,
+  BOXES, BOX_NAMES, BOX_DESKS, BOX_TABLE_SEATS, SEAT_COUNT, boxAt, sameBox, voiceVolumeBetween, voiceReaches,
 } from '../public/shared.js';
 
 test('les courbes de volume vont de 1 (près) à 0 (loin), sans jamais remonter', () => {
@@ -37,4 +38,35 @@ test('les valeurs par défaut font partie des choix possibles', () => {
   assert.ok(DANCES.some(([k]) => k === DEFAULT_DANCE.style));
   assert.ok(LIGHT_MODES.some(([k]) => k === DEFAULT_LIGHTS.mode));
   assert.ok(LIGHT_COLORS.includes(DEFAULT_LIGHTS.color));
+});
+
+test('box : chacun a un nom, 9 postes et 11 places à la table', () => {
+  assert.equal(BOX_NAMES.length, BOXES.length);
+  assert.equal(BOX_DESKS, 9);
+  assert.equal(BOX_TABLE_SEATS, 11);
+  assert.equal(SEAT_COUNT, BOXES.length * 20);
+});
+
+test('box : on sait dans quel box on est (et le couloir n’en est pas un)', () => {
+  BOXES.forEach((b, i) => assert.equal(boxAt((b.ux0 + b.ux1) / 2, (b.uy0 + b.uy1) / 2), i));
+  assert.equal(boxAt(toUnits(30), toUnits(0)), -1);  // couloir
+  assert.equal(boxAt(toUnits(0), toUnits(0)), -1);   // club
+  assert.equal(boxAt(toUnits(14), toUnits(-5)), -1); // hall d'accueil
+});
+
+test('voix : plein volume partout dans un box, proximité ailleurs', () => {
+  const b = BOXES[0];
+  const corner1 = { x: b.ux0 + 5, y: b.uy0 + 5 }, corner2 = { x: b.ux1 - 5, y: b.uy1 - 5 };
+  assert.ok(voiceVolumeAt(Math.hypot(corner1.x - corner2.x, corner1.y - corner2.y)) < 0.1); // à cette distance, on ne s'entendrait presque plus
+  assert.ok(sameBox(corner1, corner2));
+  assert.equal(voiceVolumeBetween(corner1, corner2), 1);
+  assert.ok(voiceReaches(corner1, corner2));
+  // juste derrière la vitre, dans le couloir : selon la distance
+  const corridor = { x: (b.ux0 + b.ux1) / 2, y: b.uy1 + 20 };
+  const inside = { x: corridor.x, y: b.uy1 - 20 };
+  assert.ok(!sameBox(inside, corridor));
+  assert.equal(voiceVolumeBetween(inside, corridor), voiceVolumeAt(40));
+  // deux personnes dans le couloir : rien ne change
+  const far = { x: 100, y: 100 }, farther = { x: 100 + VOICE_SILENT, y: 100 };
+  assert.equal(voiceVolumeBetween(far, farther), 0);
 });

@@ -43,6 +43,24 @@
           <button type="button" id="djBtn"><span data-icon="radio"></span><span id="djBtnLabel">Diffuser ma musique</span></button>
         </div>
       </section>
+      <!-- Panneau du box : visible seulement dans un box de l'open space (boxes.js). -->
+      <section class="pod hidden" id="podBox" data-key="KeyB">
+        <button type="button" class="pod-head" title="Box (B)"><span data-icon="presentation"></span><span id="boxLabel" class="ellipsis">Box</span><span id="boxShares" class="badge hidden"></span><span class="key">B</span></button>
+        <div class="pod-body">
+          <form class="row" id="boxRename" autocomplete="off">
+            <input type="text" id="boxNameInput" maxlength="24" aria-label="Nom du box">
+            <button type="submit" title="Renommer le box pour tout le monde"><span data-icon="pencil"></span>Renommer</button>
+          </form>
+          <p class="note muted">Dans le box, tout le monde s'entend parfaitement, où qu'il soit.</p>
+          <div class="row">
+            <button type="button" id="shareBtn"><span data-icon="screen-share"></span><span id="shareLabel">Partager mon écran</span></button>
+            <button type="button" id="tvBtn" title="Voir les écrans en grand (ou clic sur la télé)"><span data-icon="maximize"></span>En grand</button>
+          </div>
+          <ul id="shareList" class="people"></ul>
+          <label class="slider">Son des écrans <input type="range" id="shareVol" min="0" max="1.5" step="0.01" value="1"></label>
+          <label class="slider">Musique du club <input type="range" id="boxMusic" min="0" max="1" step="0.01" value="0"></label>
+        </div>
+      </section>
     </div>
 
     <div class="corner top-right">
@@ -76,7 +94,8 @@
             <li><b>Flèches, ZQSD / WASD</b> ou <b>clic</b> au sol : se déplacer</li>
             <li><b>Clic droit glissé</b> : tourner la caméra · <b>molette</b> : zoom · <b>C</b> : recentrer</li>
             <li><b>1 à 8</b> : danser · <b>M</b> : micro (casque conseillé)</li>
-            <li><b>E</b> : s'installer à un poste, écrire au tableau</li>
+            <li><b>E</b> : s'asseoir (poste, table de réunion), écrire au tableau</li>
+            <li><b>B</b> : panneau du box (nom, partage d'écran, volumes) · clic sur la télé : écrans en grand</li>
             <li><b>P</b> : présents · <b>L</b> : lumières · <b>Échap</b> : tout replier</li>
           </ul>
           <button type="button" id="leaveBtn"><span data-icon="log-out"></span>Quitter la salle</button>

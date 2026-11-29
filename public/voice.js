@@ -1,9 +1,10 @@
 // Chat vocal de proximité, via le serveur : le micro est compressé en Opus et envoyé au serveur,
 // qui ne le relaie qu'aux personnes assez proches. Chaque voix reçue est jouée avec un volume
-// et un placement gauche/droite qui dépendent de la distance entre les personnages.
+// et un placement gauche/droite qui dépendent de la distance entre les personnages ;
+// dans un même box de l'open space, tout le monde s'entend à plein volume, sans placement.
 // Le micro est coupé par défaut ; il n'est demandé au navigateur qu'au premier clic sur « Micro ».
 import { el, shortcutsBlocked, setIcon } from './common.js';
-import { AUDIO, voiceVolumeAt } from './shared.js';
+import { AUDIO, voiceVolumeBetween, sameBox } from './shared.js';
 import { createEncoder, createPlayer } from './opus.js';
 
 const SPEAKING_RMS = 0.02; // au-dessus de ce niveau, quelqu'un parle (anneau vert)
@@ -110,9 +111,10 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
       const o = getPeer(id);
       if (!o || now - v.last > 30_000) { drop(id); continue; } // parti, ou silencieux depuis longtemps
       const dx = o.x - me.x, dy = o.y - me.y;
-      v.gain.gain.setTargetAtTime(voiceVolumeAt(Math.hypot(dx, dy)), ctx.currentTime, 0.08);
+      v.gain.gain.setTargetAtTime(voiceVolumeBetween(me, o), ctx.currentTime, 0.08);
       const right = dx * Math.cos(getYaw()) - dy * Math.sin(getYaw()); // vers la droite de l'écran
-      v.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, right / 300)) * 0.8, ctx.currentTime, 0.08);
+      const pan = sameBox(me, o) ? 0 : Math.max(-1, Math.min(1, right / 300)) * 0.8;
+      v.pan.pan.setTargetAtTime(pan, ctx.currentTime, 0.08);
       if (rms(v.analyser) > SPEAKING_RMS) speaking.add(id);
     }
     if (encoder && rms(micAnalyser) > SPEAKING_RMS) speaking.add(myId());

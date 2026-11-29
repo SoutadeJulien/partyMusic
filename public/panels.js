@@ -39,7 +39,7 @@ export function initPanels(root = document) {
       save();
       return;
     }
-    const pod = pods.find((p) => p.dataset.key === e.code);
+    const pod = pods.find((p) => p.dataset.key === e.code && !p.classList.contains('hidden'));
     if (pod) { setOpen(pod, !isOpen(pod)); save(); }
   });
 }

@@ -8,10 +8,10 @@ import { UnrealBloomPass } from './vendor/three/postprocessing/UnrealBloomPass.j
 import { OutputPass } from './vendor/three/postprocessing/OutputPass.js';
 import { RoomEnvironment } from './vendor/three/environments/RoomEnvironment.js';
 import { api } from './api.js';
-import { isModalOpen } from './common.js';
+import { shortcutsBlocked } from './common.js';
 import {
-  WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS, DANCES,
-  musicVolumeAt, toMeters, toUnits,
+  WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS, DANCES, BOX_NAMES,
+  musicVolumeAt, toMeters, toUnits, boxAt,
 } from './shared.js';
 import { buildClub } from './club.js';
 import { buildOffice } from './office.js';
@@ -48,8 +48,9 @@ const MOVE = {
  * @param {() => AnalyserNode|null} o.getAnalyser  analyse du son, pour suivre le tempo
  * @param {(vol: number, pan: number) => void} o.onFrame  volume et panoramique de la musique à appliquer
  * @param {{lights: HTMLElement, dance: HTMLElement, danceLabel: HTMLElement}} o.ui  emplacements des panneaux
+ * @param {(box: number) => void} [o.onTvClick]  clic sur la télé du box où l'on est
  */
-export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => null, onFrame, ui }) {
+export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => null, onFrame, ui, onTvClick = () => {} }) {
   const stage = canvas.parentElement;
   const me = { id: '', x: SPAWN.x, y: SPAWN.y, dance: { ...DEFAULT_DANCE }, seat: null };
   const others = new Map(); // id -> { name, x, y (reçues), dx, dy (affichées), dance, seat, avatar }
@@ -59,6 +60,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   let lights = { ...DEFAULT_LIGHTS };
   let djId = null;
   let zoom = 1, yaw = 0, pitch = CAM_PITCH;
+  const boxNames = [...BOX_NAMES];
+  let boxMusic = 0; // volume de la musique du club dans les box (réglage de chacun)
 
   // ---------- panneaux ----------
 
@@ -195,7 +198,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   // ---------- entrées ----------
 
   addEventListener('keydown', (e) => {
-    if (!isActive() || isModalOpen()) return;
+    if (!isActive() || shortcutsBlocked(e)) return; // pas pendant une saisie (nom du box…)
     if (e.code === 'KeyC' && !e.repeat) { yaw = 0; pitch = CAM_PITCH; zoom = 1; return; }
     if (e.code === 'KeyE' && !e.repeat) {
       if (me.seat !== null) { standUp(); return; }
@@ -253,6 +256,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
     if (office.nearBoard(me.x, me.y) && raycaster.intersectObject(office.boardMesh).length) { board.open(); return; }
+    const box = boxAt(me.x, me.y);
+    if (box >= 0 && raycaster.intersectObject(office.tvs[box].mesh).length) { onTvClick(box); return; }
     if (raycaster.ray.intersectPlane(floorPlane, hitPoint)) {
       standUp();
       goTo(toUnits(hitPoint.x), toUnits(hitPoint.z));
@@ -310,8 +315,9 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     api.pos(me.x, me.y);
   }, SEND_EVERY);
 
-  /** Volume et panoramique de la musique à l'endroit où l'on est. */
+  /** Volume et panoramique de la musique à l'endroit où l'on est. Dans un box : le réglage du box, sans placement. */
   function audioParams() {
+    if (boxAt(me.x, me.y) >= 0) return [boxMusic, 0];
     const d = Math.hypot(me.x - SPEAKER.x, me.y - SPEAKER.y);
     const right = (SPEAKER.x - me.x) * Math.cos(yaw) - (SPEAKER.y - me.y) * Math.sin(yaw); // vers la droite de l'écran
     const pan = Math.max(-1, Math.min(1, right / 250)) * 0.8 * Math.min(1, d / MUSIC_FULL);
@@ -321,11 +327,11 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   function updateHint() {
     let text = '';
     if (performance.now() < flashUntil) text = flashText;
-    else if (me.seat !== null) text = `E ou flèches : se lever (salle ${seats[me.seat].room})`;
+    else if (me.seat !== null) text = `E ou flèches : se lever (${boxNames[seats[me.seat].box]})`;
     else if (office.nearBoard(me.x, me.y)) text = 'E : écrire au tableau';
     else {
       const st = nearSeat();
-      if (st) text = seatTaken(st.id) ? 'Poste occupé' : `E : s’installer au poste (salle ${st.room})`;
+      if (st) text = seatTaken(st.id) ? 'Place occupée' : `E : s’asseoir (${boxNames[st.box]})`;
     }
     hint.textContent = text;
     hint.classList.toggle('hidden', !text || board.isOpen());
@@ -408,8 +414,21 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       if (st) { me.x = st.x; me.y = st.y; }
     },
     setBoard: (items) => board.setAll(items),
-    /** Salle d'un poste (« Atlas »…), ou null. */
-    seatRoom: (id) => seats[id]?.room ?? null,
+    /** Box où l'on est (-1 : aucun). */
+    myBox: () => boxAt(me.x, me.y),
+    /** Nom du box à cette position (unités salle), '' hors des box. */
+    boxNameAt: (x, y) => boxNames[boxAt(x, y)] ?? '',
+    boxName: (b) => boxNames[b] ?? '',
+    /** Noms des box (arrivée dans la salle, ou un box renommé). */
+    setBoxName(b, name) {
+      if (b < 0 || b >= boxNames.length || boxNames[b] === name) return;
+      boxNames[b] = name;
+      office.setBoxName(b, name);
+    },
+    /** Télés des box (texture remplacée par screen.js pendant un partage). */
+    tvs: office.tvs,
+    /** Volume de la musique du club dans les box (0..1). */
+    setBoxMusic(v) { boxMusic = v; },
     boardRemote: (msg) => board.remote(msg),
     /** Position (unités salle) d'un autre participant, telle qu'affichée. */
     getPeer(id) { const o = others.get(id); return o && { x: o.dx, y: o.dy }; },

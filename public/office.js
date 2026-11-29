@@ -1,14 +1,17 @@
 // Open space Gear Productions (vide), collé à l'est du club derrière une cloison vitrée avec une porte.
-// Coordonnées 3D en mètres : le club va de x = -10 à 10, l'open space de x = 10 à 45.
-// Un hall d'accueil (tableau blanc, banque d'accueil) puis 10 petites salles vitrées de part et d'autre
-// d'un couloir central ; chaque salle a 5 postes à deux écrans où l'on peut s'installer.
+// Coordonnées 3D en mètres : le club va de x = -10 à 10, l'open space de x = 10 à 51,6.
+// Un hall d'accueil (tableau blanc, banque d'accueil) puis 6 box vitrés de part et d'autre d'un couloir
+// central (BOXES, shared.js). Chaque box a 9 postes à deux écrans et une table de réunion de 11 places
+// face à une télé murale, qui affiche les partages d'écran du box ; on peut s'installer à chaque place.
 // Les pièces répétées sont instanciées : une seule commande de dessin par type de pièce.
 import * as THREE from './vendor/three/three.module.min.js';
-import { BOARD_W, BOARD_H, SEAT_COUNT, toUnits, toMeters } from './shared.js';
+import {
+  BOARD_W, BOARD_H, SEAT_COUNT, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, toUnits, toMeters,
+} from './shared.js';
 import { createObstacles } from './obstacles.js';
 import { prop, instanced, propSize } from './props.js';
 
-const OFFICE = { x0: 10.15, x1: 45, z0: -10, z1: 10 };
+const OFFICE = { x0: 10.15, x1: BOX_X[BOX_X.length - 1], z0: -10, z1: 10 };
 export const DOOR = { z0: -1.4, z1: 1.4 };
 const BOARD = { x: 15.6, y: 1.65, z: -9.95, w: 4, h: (4 * BOARD_H) / BOARD_W };
 const BRAND = 'GEAR PRODUCTIONS';
@@ -48,7 +51,7 @@ export function buildOffice(scene, env) {
   const cx = (OFFICE.x0 + OFFICE.x1) / 2, width = OFFICE.x1 - OFFICE.x0;
 
   // ---------- lumière blanche de bureau (loin du club pour ne pas le délaver) ----------
-  for (const x of [18, 28, 38, 44]) {
+  for (const x of [18, 26, 34, 42, 50]) {
     const l = new THREE.PointLight(0xf4f6ff, 7, 13, 1);
     l.position.set(x, 4.2, 0);
     scene.add(l);
@@ -180,7 +183,7 @@ export function buildOffice(scene, env) {
   const seats = []; // postes où l'on peut s'installer (positions en unités salle)
 
   // Poste : l'utilisateur est côté +Z local, les deux écrans au fond (-Z local).
-  function workstation(x, z, ry, room) {
+  function workstation(x, z, ry, box) {
     deskM.compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(up, ry), one);
     put('desk', 0, 0, 0);
     for (const [mx, ang, scr] of [[-0.31, 0.16, 'screenA'], [0.31, -0.16, 'screenB']]) { // deux écrans
@@ -208,13 +211,17 @@ export function buildOffice(scene, env) {
     if (rnd() < 0.3) put('stickyNote', -0.52, 1.17, -0.18, 0.16); // post-it sur l'écran de gauche
     // place assise : sur la chaise, tourné vers le bureau
     const sx = x + Math.sin(ry) * 0.62, sz = z + Math.cos(ry) * 0.62;
-    seats.push({ id: seats.length, x: toUnits(sx), y: toUnits(sz), heading: ry + Math.PI, room });
+    seats.push({ id: seats.length, x: toUnits(sx), y: toUnits(sz), heading: ry + Math.PI, box });
+  }
+  /** Chaise de la table de réunion, tournée vers `heading` (0 = vers +Z) ; on s'assied un peu vers la table. */
+  function meetingChair(x, z, heading, box) {
+    deskM.identity();
+    put('officeChair', x, 0, z, heading);
+    seats.push({ id: seats.length, x: toUnits(x + Math.sin(heading) * 0.1), y: toUnits(z + Math.cos(heading) * 0.1), heading, box });
   }
 
-  const ROOM_X = [18.6, 23.88, 29.16, 34.44, 39.72, 45]; // cloisons entre salles (5,3 m : on fait le tour des bureaux)
-  const CORRIDOR = 1.6;     // couloir central : z de -1.6 à 1.6
+  const CORRIDOR = BOX_CORRIDOR; // couloir central : z de -1.6 à 1.6
   const DOOR_W = 1.3;
-  const NAMES = ['Atlas', 'Boréal', 'Cobalt', 'Delta', 'Écho', 'Fjord', 'Gamma', 'Horizon', 'Iris', 'Jade'];
   const roomGlass = new THREE.MeshStandardMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.2, envMap: env, depthWrite: false });
   const frosted = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0.15, depthWrite: false });
   const H = 2.6;
@@ -229,42 +236,113 @@ export function buildOffice(scene, env) {
     rect(Math.min(x0, x1) - 0.06, Math.min(z0, z1) - 0.06, Math.max(x0, x1) + 0.06, Math.max(z0, z1) + 0.06);
   };
 
-  let roomIndex = 0;
-  const roomSpots = []; // pour l'habillage des salles, plus bas
-  for (const side of [-1, 1]) { // -1 : salles au nord du couloir, 1 : au sud
-    const front = side * CORRIDOR, backZ = side * 9.95;
-    for (let i = 0; i < ROOM_X.length - 1; i++) {
-      const x0 = ROOM_X[i], x1 = ROOM_X[i + 1], rx = (x0 + x1) / 2, name = NAMES[roomIndex++];
-      // cloisons latérales (la dernière est le mur extérieur est)
-      glassWall(x0, front, x0, backZ);
-      // façade sur le couloir avec porte au milieu
-      glassWall(x0, front, rx - DOOR_W / 2, front);
-      glassWall(rx + DOOR_W / 2, front, x1 === OFFICE.x1 ? OFFICE.x1 - 0.05 : x1, front);
-      box(0.07, H, 0.07, frame, rx - DOOR_W / 2, H / 2, front);
-      box(0.07, H, 0.07, frame, rx + DOOR_W / 2, H / 2, front);
-      // plaque au nom de la salle, au-dessus de la porte (lisible depuis le couloir et la caméra)
-      const plate = textPlane(name, { w: 1.3, h: 0.32, font: '700 {s}px system-ui, sans-serif', color: '#ffffff', bg: '#2b2f38', px: 512 });
-      plate.material.color.setScalar(0.8); // texte sous le seuil du halo
-      plate.position.set(rx, 2.35, front - side * 0.04);
-      if (side < 0) plate.rotation.y = 0; else plate.rotation.y = Math.PI;
-      scene.add(plate);
-      const plate2 = plate.clone();
-      plate2.rotation.y = plate.rotation.y + Math.PI;
-      plate2.position.z = front + side * 0.04;
-      scene.add(plate2);
-      // îlot de 4 postes face à face + 1 poste contre le mur du fond
-      const iz = side * 5.6;
-      deskM.identity();
-      mats.spine.push(new THREE.Matrix4().makeTranslation(rx, 0.96, iz));
-      for (const s of [1, -1]) for (const dx of [-0.72, 0.72]) workstation(rx + dx, iz + s * 0.42, s > 0 ? 0 : Math.PI, name);
-      rect(rx - 1.45, iz - 0.82, rx + 1.45, iz + 0.82);
-      const bz = side * 9.15;
-      workstation(rx, bz, side < 0 ? 0 : Math.PI, name);
-      rect(rx - 0.75, Math.min(bz, side * 9.95) - 0.4, rx + 0.75, Math.max(bz, side * 9.95) + 0.4);
-      roomSpots.push({ x0, rx, iz, side });
-    }
+  // Plaques au nom du box (au-dessus de la porte, des deux côtés) : redessinées quand on renomme.
+  function drawPlate(g, name) {
+    const { width: w, height: h } = g.canvas;
+    g.fillStyle = '#2b2f38';
+    g.fillRect(0, 0, w, h);
+    g.font = `700 ${Math.round(h * 0.55)}px system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#ffffff';
+    g.fillText(name, w / 2, h * 0.54, w * 0.94);
   }
-  // cloison entre le hall d'accueil et la première salle de chaque côté : déjà posée (x = 18.6)
+  // Télé éteinte : le nom du box et une invitation à partager son écran.
+  function drawStandby(g, name) {
+    const { width: w, height: h } = g.canvas;
+    const grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#141821');
+    grad.addColorStop(1, '#232a38');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#e8ebf2';
+    g.font = `700 ${Math.round(h * 0.16)}px system-ui, sans-serif`;
+    g.fillText(name, w / 2, h * 0.42, w * 0.9);
+    g.fillStyle = '#8b93a5';
+    g.font = `500 ${Math.round(h * 0.06)}px system-ui, sans-serif`;
+    g.fillText('Partage ton écran depuis le panneau du box', w / 2, h * 0.62, w * 0.9);
+  }
+  const canvasTexture = (w, h) => {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return { g: c.getContext('2d'), tex };
+  };
+
+  const TV = { w: 2.6, h: 1.4625, y: 1.6 }; // 16:9
+  const tableWood = lit('#d9cbb5', 0.25, { roughness: 0.5 });
+  const tableLeg = lit('#3a3d44', 0.1, { metalness: 0.6, roughness: 0.35 });
+  const tvBody = lit('#111216', 0.02, { roughness: 0.3, metalness: 0.4 });
+  const boxes = []; // par box : plaques, télé, points pour l'habillage
+
+  BOXES.forEach(({ x0, x1, side }, b) => {
+    const front = side * CORRIDOR, backZ = side * BOX_BACK;
+    const MX = x0 + 2.6;  // table de réunion, côté ouest
+    const WX = x0 + 7.2;  // îlots de postes, côté est
+    const doorX = x0 + 4.8; // entre les deux : l'allée d'entrée
+    // cloisons latérales (la dernière est le mur extérieur est)
+    glassWall(x0, front, x0, backZ);
+    // façade sur le couloir, avec la porte entre la table et les postes
+    glassWall(x0, front, doorX - DOOR_W / 2, front);
+    glassWall(doorX + DOOR_W / 2, front, x1 === BOX_X[BOX_X.length - 1] ? x1 - 0.05 : x1, front);
+    box(0.07, H, 0.07, frame, doorX - DOOR_W / 2, H / 2, front);
+    box(0.07, H, 0.07, frame, doorX + DOOR_W / 2, H / 2, front);
+
+    const plate = canvasTexture(512, 128);
+    drawPlate(plate.g, BOX_NAMES[b]);
+    const plateMat = new THREE.MeshBasicMaterial({ map: plate.tex });
+    plateMat.color.setScalar(0.8); // texte sous le seuil du halo
+    for (const face of [-1, 1]) { // côté couloir et côté box
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.32), plateMat);
+      m.position.set(doorX, 2.35, front + face * 0.04);
+      m.rotation.y = face > 0 ? 0 : Math.PI;
+      scene.add(m);
+    }
+
+    // Télé murale, toujours tournée vers +Z (face à la caméra par défaut) : au mur du fond pour les box
+    // du nord, contre la façade vitrée pour ceux du sud. La table part de la télé vers +Z.
+    const wallZ = side < 0 ? -BOX_BACK : CORRIDOR;
+    box(TV.w + 0.1, TV.h + 0.1, 0.06, tvBody, MX, TV.y, wallZ + 0.05);
+    const standby = canvasTexture(1024, 576);
+    drawStandby(standby.g, BOX_NAMES[b]);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(TV.w, TV.h), new THREE.MeshBasicMaterial({ map: standby.tex }));
+    screen.material.color.setScalar(0.85); // lumineux, mais sous le seuil du halo : l'image reste lisible
+    screen.position.set(MX, TV.y, wallZ + 0.085);
+    scene.add(screen);
+    rect(MX - TV.w / 2 - 0.05, wallZ - 0.06, MX + TV.w / 2 + 0.05, wallZ + 0.15);
+
+    // table de réunion : 5 places de chaque côté, 1 en bout face à la télé
+    const tz0 = wallZ + 1.4, tz1 = wallZ + 5.4, tzc = (tz0 + tz1) / 2;
+    box(1.2, 0.05, tz1 - tz0, tableWood, MX, 0.745, tzc);
+    for (const dz of [-1, 1]) box(0.9, 0.7, 0.06, tableLeg, MX, 0.36, tzc + dz * ((tz1 - tz0) / 2 - 0.35));
+    rect(MX - 0.62, tz0 - 0.02, MX + 0.62, tz1 + 0.02);
+    for (let k = 0; k < 5; k++) {
+      const z = tz0 + 0.4 + k * 0.8;
+      meetingChair(MX - 1.0, z, Math.PI / 2, b);
+      meetingChair(MX + 1.0, z, -Math.PI / 2, b);
+    }
+    meetingChair(MX, tz1 + 0.55, Math.PI, b);
+
+    // 9 postes : deux îlots de 4 postes face à face, l'un derrière l'autre (1,5 m entre les chaises),
+    // + 1 poste contre la cloison est, face au mur : le fond du box reste libre
+    const islands = [side * 3.8, side * 7.6];
+    for (const iz of islands) {
+      deskM.identity();
+      mats.spine.push(new THREE.Matrix4().makeTranslation(WX, 0.96, iz));
+      for (const s of [1, -1]) for (const dx of [-0.72, 0.72]) workstation(WX + dx, iz + s * 0.42, s > 0 ? 0 : Math.PI, b);
+      rect(WX - 1.45, iz - 0.82, WX + 1.45, iz + 0.82);
+    }
+    const iz = islands[1];
+    const sz = side * 5.7;
+    workstation(x1 - 0.5, sz, -Math.PI / 2, b);
+    rect(x1 - 0.95, sz - 0.78, x1, sz + 0.78);
+
+    boxes.push({ x0, x1, side, MX, WX, islands, iz, tzc, plate, standby, screen });
+  });
 
   for (const [k, [geo, material]] of Object.entries(parts)) {
     if (!mats[k].length) continue;
@@ -282,13 +360,13 @@ export function buildOffice(scene, env) {
     scene.add(o);
     return o;
   };
-  for (const [x, z, name] of [[10.8, 9.2, 'plantTall'], [18.0, -9.3, 'plantTall'], [18.0, 9.3, 'plantBush'], [44.3, 0.9, 'plantTall'], [44.3, -0.9, 'plantTall']]) {
+  for (const [x, z, name] of [[10.8, 9.2, 'plantTall'], [18.0, -9.3, 'plantTall'], [18.0, 9.3, 'plantBush'], [OFFICE.x1 - 0.7, 0.9, 'plantTall'], [OFFICE.x1 - 0.7, -0.9, 'plantTall']]) {
     place(name, x, z, rnd() * Math.PI * 2);
     circle(x, z, 0.4);
   }
-  // plantes du couloir, contre les façades des salles
-  for (let i = 1; i < ROOM_X.length - 1; i++) for (const side of [-1, 1]) {
-    const x = ROOM_X[i], z = side * (CORRIDOR - 0.32);
+  // plantes du couloir, contre les façades des box
+  for (let i = 1; i < BOX_X.length - 1; i++) for (const side of [-1, 1]) {
+    const x = BOX_X[i], z = side * (CORRIDOR - 0.32);
     place(i % 2 ? 'plantSmall' : 'plantBush', x, z, rnd() * Math.PI * 2);
     circle(x, z, 0.3);
   }
@@ -326,27 +404,23 @@ export function buildOffice(scene, env) {
     if (rnd() < 0.6) place('plantDesk', x + ax * 0.35, z + az * 0.35, rnd() * 6, 1.6);
   }
 
-  // salles : tableau au-dessus du poste du fond (nord), étagères, tapis sous l'îlot, rangement, poubelle, plante
-  for (let i = 0; i < ROOM_X.length - 1; i++) {
-    const rx = (ROOM_X[i] + ROOM_X[i + 1]) / 2;
-    place(i % 2 ? 'paintingSmall' : 'painting', rx, -9.98, 0, 1.55);
-    shelf(ROOM_X[i + 1] - 0.85, -9.8, 0);
-    shelf(ROOM_X[i + 1] - 0.85, 9.8, Math.PI);
-    rect(ROOM_X[i + 1] - 1.5, -9.95, ROOM_X[i + 1] - 0.2, -9.6);
-    rect(ROOM_X[i + 1] - 1.5, 9.6, ROOM_X[i + 1] - 0.2, 9.95);
-  }
-  for (const { x0, rx, iz, side } of roomSpots) {
-    place('carpetRect', rx, iz, 0, CARPET_Y);
+  // box : tableau au-dessus du poste du fond (nord), étagères, tapis, rangement, poubelle, plante
+  for (const { x0, x1, side, MX, WX, islands, iz, tzc } of boxes) {
+    if (side < 0) place(x0 < 27 ? 'painting' : 'paintingSmall', WX, -9.98, 0, 1.55);
+    shelf(x1 - 0.85, side * 9.8, side < 0 ? 0 : Math.PI);
+    rect(x1 - 1.5, side < 0 ? -9.95 : 9.6, x1 - 0.2, side < 0 ? -9.6 : 9.95);
+    for (const z of islands) place('carpetRect', WX, z, 0, CARPET_Y);
+    place('carpetRect', MX, tzc, Math.PI / 2, CARPET_Y);
     place('cabinet', x0 + 0.65, side * 9.7, side < 0 ? 0 : Math.PI); // buffet à tiroirs, une plante ou des livres dessus
     const onCabinet = rnd();
     place(onCabinet < 0.35 ? 'plantDesk' : onCabinet < 0.7 ? 'books2Alt' : 'tableLamp', x0 + 0.65, side * 9.7, rnd() * 6, CABINET_H);
-    if (rnd() < 0.45) { // cartons pas encore déballés
-      place('boxClosed', x0 + 1.55, side * 9.62, rnd() * 0.4);
-      place(rnd() < 0.5 ? 'boxOpen' : 'boxClosed', x0 + 1.5, side * 9.6, rnd() * 0.6, propSize('boxClosed').y);
-      rect(x0 + 1.25, side < 0 ? -9.95 : 9.3, x0 + 1.85, side < 0 ? -9.3 : 9.95);
-    }
     rect(x0 + 0.1, side < 0 ? -9.95 : 9.2, x0 + 1.2, side < 0 ? -9.2 : 9.95);
-    place('trash', rx + 1.75, iz + side * 0.45, rnd() * 6);
+    if (side > 0 && rnd() < 0.6) { // cartons pas encore déballés (pas sous la télé des box du nord)
+      place('boxClosed', x0 + 1.55, 9.62, rnd() * 0.4);
+      place(rnd() < 0.5 ? 'boxOpen' : 'boxClosed', x0 + 1.5, 9.6, rnd() * 0.6, propSize('boxClosed').y);
+      rect(x0 + 1.25, 9.3, x0 + 1.85, 9.95);
+    }
+    place('trash', WX + 1.75, iz + side * 0.45, rnd() * 6);
     const pz = side * (CORRIDOR + 0.45);
     place('plantSlim', x0 + 0.42, pz, rnd() * 6);
     circle(x0 + 0.42, pz, 0.3);
@@ -401,6 +475,17 @@ export function buildOffice(scene, env) {
     boardMesh,
     boardCanvas,
     boardTexture: boardTex,
+    /** Écrans des télés, par box (clic : voir les partages en grand ; texture remplacée pendant un partage). */
+    tvs: boxes.map(({ screen, standby }) => ({ mesh: screen, standby: standby.tex })),
+    /** Renomme un box : plaques de la porte et télé éteinte. */
+    setBoxName(b, name) {
+      const o = boxes[b];
+      if (!o) return;
+      drawPlate(o.plate.g, name);
+      o.plate.tex.needsUpdate = true;
+      drawStandby(o.standby.g, name);
+      o.standby.tex.needsUpdate = true;
+    },
     /** Le joueur (en unités salle) est-il assez près du tableau pour écrire ? */
     nearBoard(x, y) {
       return Math.abs(toMeters(x) - BOARD.x) < 3 && toMeters(y) < -6.6;

@@ -4,8 +4,11 @@ import assert from 'node:assert/strict';
 
 process.env.HOSTED = '1';
 process.env.PARTY_CODE = 'TEST-2345';
+process.env.DATA_DIR = ':memory:'; // base jetable : les tests ne touchent pas data/
 const { createApp } = await import('../server/app.js');
-const { AUDIO, SPAWN, VOICE_RELAY_RANGE } = await import('../public/shared.js');
+const { AUDIO, SCREEN, SPAWN, VOICE_RELAY_RANGE, BOXES, BOX_NAMES, SCREEN_MAX_PER_BOX } = await import('../public/shared.js');
+/** Une position dans le box n° b (unités salle), décalée de `dx`. */
+const inBox = (b, dx = 0, dy = 0) => ({ x: Math.round((BOXES[b].ux0 + BOXES[b].ux1) / 2 + dx), y: Math.round((BOXES[b].uy0 + BOXES[b].uy1) / 2 + dy) });
 
 let app, base;
 before(async () => {
@@ -66,14 +69,15 @@ async function client(name = 'Test', code = 'test2345', ip = '10.0.0.1') {
       })();
       return c.next('welcome');
     },
-    async openAudio() {
-      const ws = new WebSocket(`${base.replace('http', 'ws')}/api/audio`, { headers });
+    async openAudio(path = '/api/audio', key = 'audio') {
+      const ws = new WebSocket(`${base.replace('http', 'ws')}${path}`, { headers });
       ws.binaryType = 'arraybuffer';
       const packets = [];
       ws.onmessage = (e) => packets.push(new Uint8Array(e.data));
       await new Promise((ok, ko) => { ws.onopen = ok; ws.onerror = ko; });
-      c.audio = { ws, packets };
+      c[key] = { ws, packets };
     },
+    openScreen() { return c.openAudio('/api/screen', 'screen'); },
   };
   return c;
 }
@@ -182,4 +186,69 @@ test('fichiers : liste blanche, compression et revalidation', async () => {
   const shared = await fetch(`${base}/shared.js`, { headers: { 'Accept-Encoding': 'gzip' } });
   assert.equal(shared.headers.get('content-encoding'), 'gzip');
   assert.match(await shared.text(), /export const WORLD/);
+});
+
+test('box : tout le monde s’y entend d’un bout à l’autre ; le couloir reste en proximité', async () => {
+  const a = await client('A'), b = await client('B'), out = await client('Couloir');
+  for (const c of [a, b, out]) { await c.openEvents(); await c.openAudio(); }
+  const b0 = BOXES[0];
+  await a.post('/api/pos', { x: b0.ux0 + 10, y: b0.uy1 - 10 });  // contre la façade, côté couloir
+  await b.post('/api/pos', { x: b0.ux1 - 10, y: b0.uy0 + 10 });  // à l'autre bout du box
+  await out.post('/api/pos', { x: b0.ux0 + 10, y: b0.uy1 + 30 }); // de l'autre côté de la vitre, tout près de A
+  a.audio.ws.send(new Uint8Array([AUDIO.VOICE, 1, 2]));
+  await sleep(200);
+  assert.deepEqual(b.audio.packets.map((p) => p[0]), [AUDIO.VOICE]);
+  assert.deepEqual(out.audio.packets.map((p) => p[0]), [AUDIO.VOICE]); // proximité
+  for (const c of [a, b, out]) { c.audio.ws.close(); c.close(); }
+});
+
+test('box : on ne le renomme que de l’intérieur, et tout le monde voit le nouveau nom', async () => {
+  const a = await client('Alice'), b = await client('Bob');
+  const w = await a.openEvents();
+  assert.deepEqual(w.boxNames, BOX_NAMES);
+  await b.openEvents();
+  assert.equal((await a.post('/api/boxname', { box: 1, name: 'Salle du café' })).status, 403); // pas dedans
+  await a.post('/api/pos', inBox(1));
+  assert.equal((await a.post('/api/boxname', { box: 1, name: '  <b>Salle du café</b>  ' })).status, 204);
+  assert.deepEqual(await b.next('boxname'), { box: 1, name: 'bSalle du café/b', by: 'Alice', byId: a.id });
+  assert.equal((await a.post('/api/boxname', { box: 1, name: '' })).status, 204); // nom d'origine
+  assert.equal((await b.next('boxname')).name, BOX_NAMES[1]);
+  assert.equal((await a.post('/api/boxname', { box: 99, name: 'x' })).status, 400);
+  a.close(); b.close();
+});
+
+test('partage d’écran : seulement dans un box, 4 au plus, relayé aux seules personnes du box', async () => {
+  const people = [];
+  for (let i = 0; i < SCREEN_MAX_PER_BOX + 2; i++) {
+    const c = await client(`P${i}`);
+    await c.openEvents();
+    await c.openScreen();
+    people.push(c);
+  }
+  const [a, viewer, ...others] = people;
+  const outside = others.pop();
+  assert.deepEqual(await (await a.post('/api/screen', { on: true })).json(), { error: 'box' });
+  for (const c of [a, viewer, ...others]) await c.post('/api/pos', inBox(2, people.indexOf(c) * 20));
+  await outside.post('/api/pos', inBox(3));
+  for (const c of [a, ...others]) assert.equal((await c.post('/api/screen', { on: true })).status, 204);
+  const full = await viewer.post('/api/screen', { on: true });
+  assert.equal(full.status, 409);
+  assert.deepEqual(await full.json(), { error: 'full' });
+  await viewer.next('peers', (list) => list.find((p) => p.id === a.id)?.screen === 2);
+
+  const big = new Uint8Array(100_000); // une image clé : bien plus grande qu'un paquet audio
+  big[0] = SCREEN.VIDEO;
+  a.screen.ws.send(big);
+  a.screen.ws.send(new Uint8Array([SCREEN.AUDIO, 9, 9]));
+  outside.screen.ws.send(new Uint8Array([SCREEN.VIDEO, 1, 2])); // ne partage pas : ignoré
+  await sleep(300);
+  const fromA = viewer.screen.packets.filter((p) => Buffer.from(p.subarray(1, 9)).toString('hex') === a.id);
+  assert.deepEqual(fromA.map((p) => [p[0], p.length]), [[SCREEN.VIDEO, 100_000 + 8], [SCREEN.AUDIO, 3 + 8]]);
+  assert.equal(outside.screen.packets.length, 0); // autre box
+  assert.equal(a.screen.packets.length, 0);       // pas son propre écran
+
+  // sortir du box arrête le partage
+  await a.post('/api/pos', { x: 500, y: 500 });
+  await viewer.next('peers', (list) => list.find((p) => p.id === a.id)?.screen === null);
+  for (const c of people) { c.screen.ws.close(); c.close(); }
 });

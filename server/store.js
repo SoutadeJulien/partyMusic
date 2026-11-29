@@ -1,0 +1,84 @@
+// Données gardées d'un redémarrage à l'autre : base SQLite (node:sqlite, intégré à Node 22.13+ : aucun
+// paquet à compiler) dans DATA_DIR, dossier exclu du dépôt et du rsync de déploiement.
+// Aujourd'hui : les noms des box. Les fichiers et liens déposés iront ici aussi (fichiers dans DATA_DIR/files).
+//
+// Sans node:sqlite (Node trop ancien), le serveur démarre quand même : les données restent en mémoire.
+import fs from 'node:fs';
+import path from 'node:path';
+import { BOXES } from '../public/shared.js';
+
+const sqlite = await import('node:sqlite').catch(() => null);
+
+/** Évolutions du schéma, appliquées dans l'ordre (PRAGMA user_version = nombre déjà appliqué). */
+const MIGRATIONS = [
+  `CREATE TABLE box_names (
+     box INTEGER PRIMARY KEY,     -- numéro du box (BOXES, shared.js)
+     name TEXT NOT NULL,
+     by TEXT NOT NULL,            -- qui l'a renommé
+     at INTEGER NOT NULL          -- quand (ms depuis 1970)
+   )`,
+];
+
+function migrate(db) {
+  const done = db.prepare('PRAGMA user_version').get().user_version;
+  for (let v = done; v < MIGRATIONS.length; v++) {
+    db.exec('BEGIN');
+    try {
+      db.exec(MIGRATIONS[v]);
+      db.exec(`PRAGMA user_version = ${v + 1}`);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+}
+
+/** Stockage en mémoire : même interface, rien n'est gardé (Node sans node:sqlite). */
+function memoryStore() {
+  const names = new Map();
+  return {
+    persistent: false,
+    boxNames: () => names,
+    setBoxName(box, name, by) { if (name === null) names.delete(box); else names.set(box, { name, by }); },
+    close() {},
+  };
+}
+
+/**
+ * @param {string} dir  dossier des données (créé au besoin) ; ':memory:' pour une base jetable (tests)
+ */
+export function createStore(dir) {
+  if (!sqlite) {
+    console.warn('node:sqlite indisponible (Node 22.13+ requis) : les noms des box ne survivront pas à un redémarrage.');
+    return memoryStore();
+  }
+  let file = ':memory:';
+  if (dir !== ':memory:') {
+    fs.mkdirSync(dir, { recursive: true });
+    file = path.join(dir, 'partymusic.db');
+  }
+  const db = new sqlite.DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL'); // écritures sûres même si le serveur est coupé net
+  migrate(db);
+
+  const q = {
+    names: db.prepare('SELECT box, name, by FROM box_names'),
+    setName: db.prepare('INSERT INTO box_names (box, name, by, at) VALUES (?, ?, ?, ?) ON CONFLICT (box) DO UPDATE SET name = excluded.name, by = excluded.by, at = excluded.at'),
+    resetName: db.prepare('DELETE FROM box_names WHERE box = ?'),
+  };
+
+  return {
+    persistent: file !== ':memory:',
+    /** Noms donnés aux box : Map numéro -> { name, by } (les box qui n'existent plus sont ignorés). */
+    boxNames() {
+      return new Map(q.names.all().filter((r) => r.box >= 0 && r.box < BOXES.length).map((r) => [r.box, { name: r.name, by: r.by }]));
+    },
+    /** name null : le box reprend son nom d'origine. */
+    setBoxName(box, name, by) {
+      if (name === null) q.resetName.run(box);
+      else q.setName.run(box, name, by, Date.now());
+    },
+    close: () => db.close(),
+  };
+}
