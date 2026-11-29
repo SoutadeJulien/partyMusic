@@ -293,16 +293,19 @@ test('partage d’écran : un envoi anormal est plafonné en octets, pas un part
   for (const c of [a, viewer]) { await c.openEvents(); await c.openScreen(); await c.post('/api/pos', inBox(4, c === a ? 0 : 40)); }
   assert.equal((await a.post('/api/screen', { on: true })).status, 204);
   await sleep(100);
-  const size = 500_000;
-  for (let i = 0; i < 20; i++) { // 10 Mo d'un coup : bien au-delà de la réserve
+  // 10 Mo en 1,2 s (images clés de 500 Ko, étalées pour que le spectateur suive : seul le plafond joue)
+  const size = 500_000, gap = 60, n = 20;
+  for (let i = 0; i < n; i++) {
     const big = new Uint8Array(size);
     big[0] = SCREEN.VIDEO;
+    big[1] = 1; // image clé
     a.screen.ws.send(big);
+    await sleep(gap);
   }
-  await sleep(1500);
+  await sleep(500);
   const got = viewer.screen.packets.length;
-  const max = Math.floor(SCREEN_BYTES.burst / size) + 2; // la réserve, plus ce qui revient pendant l'envoi
-  assert.ok(got >= SCREEN_BYTES.burst / size - 1 && got <= max, `${got} paquets relayés`);
+  const max = Math.floor((SCREEN_BYTES.burst + SCREEN_BYTES.rate * (n * gap + 300) / 1000) / size) + 1; // réserve + ce qui revient pendant l'envoi
+  assert.ok(got >= SCREEN_BYTES.burst / size - 1 && got <= max && got < n, `${got} paquets relayés`);
 
   // un partage normal (~0,25 Mo/s, en paquets de 20 Ko) passe en entier une fois la réserve revenue
   await sleep(3000);
@@ -341,8 +344,8 @@ test('partage d’écran : la qualité choisie fixe le plafond de débit ; une q
   assert.equal((await a.post('/api/screen', { on: true, quality: 'max' })).status, 204);
   await sleep(100);
   const size = 500_000, n = 20; // 10 Mo : passe la réserve de la qualité standard (4 Mo), pas celle de la qualité maximale (12 Mo)
-  for (let i = 0; i < n; i++) { const big = new Uint8Array(size); big[0] = SCREEN.VIDEO; a.screen.ws.send(big); }
-  await sleep(1500);
+  for (let i = 0; i < n; i++) { const big = new Uint8Array(size); big[0] = SCREEN.VIDEO; big[1] = 1; a.screen.ws.send(big); await sleep(60); }
+  await sleep(500);
   assert.ok(viewer.screen.packets.length >= n - 1, `${viewer.screen.packets.length} paquets relayés`);
   for (const c of [a, viewer]) { c.screen.ws.close(); c.close(); }
 });

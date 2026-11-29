@@ -74,6 +74,8 @@ export function serveWebSocket(socket, { onMessage, onClose, maxFrame = MAX_FRAM
       if (!closed && socket.writableLength < maxBuffered) socket.write(encodeFrame(OP.BINARY, payload));
     },
     ping() { if (!closed) socket.write(encodeFrame(OP.PING, Buffer.alloc(0))); },
+    /** Octets en attente d'envoi vers ce client (lent ?). */
+    buffered: () => socket.writableLength,
     close() {
       if (closed) return;
       socket.end(encodeFrame(OP.CLOSE, Buffer.alloc(0)));
