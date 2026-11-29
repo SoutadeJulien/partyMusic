@@ -1,7 +1,10 @@
 // Liaison audio avec le serveur (WebSocket) : envoie nos paquets Opus, reçoit ceux des autres.
-// Paquet reçu : [type][id de l'émetteur sur 8 octets][données Opus].
+// Paquet envoyé : [type][données Opus] ; paquet reçu : [type][id de l'émetteur sur 8 octets][données Opus].
+// Types : AUDIO dans shared.js.
+import { api } from './api.js';
 
-export const MUSIC = 1, VOICE = 2;
+const ID_BYTES = 8;
+const MAX_BUFFERED = 256 * 1024; // au-delà, la connexion est encombrée : on saute des paquets
 
 export function createStream({ onPacket, onState = () => {} }) {
   let ws = null;
@@ -10,15 +13,14 @@ export function createStream({ onPacket, onState = () => {} }) {
 
   function connect() {
     if (!wanted) return;
-    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/audio`;
-    ws = new WebSocket(url);
+    ws = new WebSocket(api.audioUrl());
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => onState(true);
     ws.onmessage = (e) => {
       const b = new Uint8Array(e.data);
-      if (b.length < 10) return;
-      const id = Array.from(b.subarray(1, 9), (x) => x.toString(16).padStart(2, '0')).join('');
-      onPacket(b[0], id, b.subarray(9));
+      if (b.length <= 1 + ID_BYTES) return;
+      const id = Array.from(b.subarray(1, 1 + ID_BYTES), (x) => x.toString(16).padStart(2, '0')).join('');
+      onPacket(b[0], id, b.subarray(1 + ID_BYTES));
     };
     ws.onclose = () => {
       onState(false);
@@ -32,7 +34,7 @@ export function createStream({ onPacket, onState = () => {} }) {
     stop() { wanted = false; clearTimeout(retry); ws?.close(); ws = null; },
     /** Envoie un paquet ; abandonné si la connexion est encombrée (mieux vaut sauter que prendre du retard). */
     send(kind, bytes) {
-      if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 256 * 1024) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFERED) return;
       const out = new Uint8Array(bytes.length + 1);
       out[0] = kind;
       out.set(bytes, 1);

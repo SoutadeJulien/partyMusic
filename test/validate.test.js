@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  normalizeCode, cleanName, cleanTitle, validPos, validDance, validLights, validSeat, validBoardItem,
+} from '../server/validate.js';
+import { BOUNDS, BOARD_BG, BOARD_ERASER_W, BOARD_LINE_MAX, BOARD_TEXT_MAX, SEAT_COUNT } from '../public/shared.js';
+
+test('code d’accès : casse, tirets et espaces ignorés', () => {
+  assert.equal(normalizeCode('abcd-23 45'), 'ABCD2345');
+  assert.equal(normalizeCode(undefined), '');
+});
+
+test('prénom : caractères de contrôle et chevrons retirés, longueur bornée, « Anonyme » si vide', () => {
+  assert.equal(cleanName('  <b>Zoé</b>\u0007 '), 'bZoé/b');
+  assert.equal(cleanName(''), 'Anonyme');
+  assert.equal(cleanName(null), 'Anonyme');
+  assert.equal(cleanName('x'.repeat(100)).length, 24);
+});
+
+test('titre en cours : borné et sans retour à la ligne', () => {
+  assert.equal(cleanTitle('a\nb'), 'ab');
+  assert.equal(cleanTitle('x'.repeat(500)).length, 200);
+});
+
+test('position : nombres finis ramenés dans la salle', () => {
+  assert.deepEqual(validPos({ x: -50, y: 99999 }), { x: BOUNDS.x0, y: BOUNDS.y1 });
+  assert.deepEqual(validPos({ x: '12', y: 3 }), { x: 12, y: 3 });
+  assert.equal(validPos({ x: NaN, y: 1 }), null);
+  assert.equal(validPos(null), null);
+});
+
+test('danse : style et intensité connus seulement', () => {
+  assert.deepEqual(validDance({ style: 'robot', power: 2, extra: 1 }), { style: 'robot', power: 2 });
+  assert.equal(validDance({ style: 'moonwalk', power: 1 }), null);
+  assert.equal(validDance({ style: 'robot', power: '1' }), null);
+});
+
+test('lumières : mode connu et couleur hexadécimale', () => {
+  assert.deepEqual(validLights({ mode: 'disco', color: '#FF00AA' }), { mode: 'disco', color: '#ff00aa' });
+  assert.equal(validLights({ mode: 'disco', color: 'red' }), null);
+  assert.equal(validLights({ mode: 'strobe', color: '#ffffff' }), null);
+});
+
+test('poste : entier dans les bornes, ou null pour se lever', () => {
+  assert.equal(validSeat({ seat: null }), null);
+  assert.equal(validSeat({ seat: 0 }), 0);
+  assert.equal(validSeat({ seat: SEAT_COUNT }), undefined);
+  assert.equal(validSeat({ seat: 1.5 }), undefined);
+  assert.equal(validSeat({}), undefined);
+});
+
+test('tableau : traits valides, gomme comprise, coordonnées arrondies', () => {
+  assert.deepEqual(validBoardItem({ t: 'line', c: '#111111', w: 6, p: [0.123456, 0.5] }), { t: 'line', c: '#111111', w: 6, p: [0.1235, 0.5] });
+  assert.ok(validBoardItem({ t: 'line', c: BOARD_BG, w: BOARD_ERASER_W, p: [0, 0, 1, 1] }));
+});
+
+test('tableau : traits refusés (couleur, épaisseur, coordonnées)', () => {
+  const line = { t: 'line', c: '#111111', w: 6, p: [0, 0] };
+  assert.equal(validBoardItem({ ...line, c: '#123456' }), null);
+  assert.equal(validBoardItem({ ...line, w: 7 }), null);
+  assert.equal(validBoardItem({ ...line, p: [0, 1.2] }), null);
+  assert.equal(validBoardItem({ ...line, p: [0, 0, 1] }), null);
+  assert.equal(validBoardItem({ ...line, p: new Array(BOARD_LINE_MAX + 2).fill(0) }), null);
+  assert.ok(validBoardItem({ ...line, p: new Array(BOARD_LINE_MAX).fill(0) }));
+});
+
+test('tableau : textes nettoyés et bornés', () => {
+  const it = validBoardItem({ t: 'text', c: '#e63946', s: 44, x: 0.2, y: 0.3, text: 'Ok\n' + 'x'.repeat(500) });
+  assert.equal(it.text.length, BOARD_TEXT_MAX);
+  assert.ok(!it.text.includes('\n'));
+  assert.equal(validBoardItem({ t: 'text', c: '#e63946', s: 44, x: 0.2, y: 0.3, text: '\n' }), null);
+  assert.equal(validBoardItem({ t: 'text', c: '#e63946', s: 50, x: 0.2, y: 0.3, text: 'a' }), null);
+  assert.equal(validBoardItem({ t: 'image' }), null);
+});

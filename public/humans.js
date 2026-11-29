@@ -1,12 +1,8 @@
 // Personnages stylisés (joueurs et PNJ) et leurs animations.
 // Repère local : le personnage regarde vers +Z, pieds à y = 0.
-import * as THREE from '/vendor/three/three.module.min.js';
+import * as THREE from './vendor/three/three.module.min.js';
 
-export const DANCES = [
-  ['none', 'Aucune'], ['bounce', 'Rebond'], ['sway', 'Balancement'], ['handsup', 'Bras en l’air'],
-  ['robot', 'Robot'], ['chicken', 'Poulet'], ['disco', 'Disco'], ['helico', 'Hélico'],
-];
-export const POWERS = [['0', 'Doucement'], ['1', 'Normal'], ['2', 'À fond']];
+// Amplitude des mouvements selon l'intensité choisie (DANCE_POWERS de shared.js : 0, 1, 2).
 const POWER_K = [0.45, 1, 1.75];
 
 export const SKINS = ['#f3cfb3', '#e0ac85', '#c68863', '#8d5a3b', '#5c3a26'];

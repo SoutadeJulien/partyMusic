@@ -1,6 +1,8 @@
 // Calcul du meilleur chemin (A*) sur une grille de navigation.
 // Les obstacles sont « gonflés » du rayon du joueur : un chemin trouvé est toujours praticable.
 // Le chemin brut (case par case) est ensuite lissé en lignes droites quand rien ne gêne.
+// Module pur (sans DOM ni Three.js) : testable sous Node.
+import { distanceTo } from './obstacles.js';
 
 export function createNavGrid(obstacles, bounds, radius, cell = 10) {
   const cols = Math.ceil((bounds.x1 - bounds.x0) / cell);
@@ -8,18 +10,9 @@ export function createNavGrid(obstacles, bounds, radius, cell = 10) {
   const blocked = new Uint8Array(cols * rows);
   const margin = radius - 1;
 
-  const hit = (x, y) => {
-    if (x < bounds.x0 + margin || x > bounds.x1 - margin || y < bounds.y0 + margin || y > bounds.y1 - margin) return true;
-    for (const o of obstacles) {
-      if (o.r !== undefined) {
-        if (Math.hypot(x - o.x, y - o.y) < o.r + margin) return true;
-      } else if (x > o.x0 - margin && x < o.x1 + margin && y > o.y0 - margin && y < o.y1 + margin) {
-        const cx = Math.min(o.x1, Math.max(o.x0, x)), cy = Math.min(o.y1, Math.max(o.y0, y));
-        if (Math.hypot(x - cx, y - cy) < margin) return true;
-      }
-    }
-    return false;
-  };
+  const hit = (x, y) =>
+    x < bounds.x0 + margin || x > bounds.x1 - margin || y < bounds.y0 + margin || y > bounds.y1 - margin
+    || obstacles.some((o) => distanceTo(o, x, y) < margin);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) blocked[r * cols + c] = hit(bounds.x0 + (c + 0.5) * cell, bounds.y0 + (r + 0.5) * cell) ? 1 : 0;
   }
@@ -145,5 +138,5 @@ export function createNavGrid(obstacles, bounds, radius, cell = 10) {
     return out;
   }
 
-  return { find, blocked, cols, rows, cell };
+  return { find };
 }

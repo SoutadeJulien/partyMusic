@@ -1,0 +1,31 @@
+// Réglages du serveur, lus dans l'environnement.
+//   PORT        port d'écoute (8443 par défaut)
+//   PARTY_CODE  code d'accès (sinon un code aléatoire, nouveau à chaque lancement)
+//   IP          fourni par l'hébergeur (AlwaysData) : active le mode hébergé et l'adresse d'écoute
+//   HOSTED=1    force le mode hébergé (HTTP derrière un proxy HTTPS)
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { normalizeCode } from './validate.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const PUBLIC_DIR = path.join(ROOT, 'public');
+export const CERT_DIR = path.join(ROOT, 'certs');
+
+export const PORT = Number(process.env.PORT) || 8443;
+export const HOSTED = !!process.env.IP || process.env.HOSTED === '1';
+export const BIND_IP = (HOSTED && process.env.IP) || '0.0.0.0';
+
+function randomCode() {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sans 0/O ni 1/I/L
+  return Array.from({ length: 8 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
+}
+export const ACCESS_CODE_FROM_ENV = !!process.env.PARTY_CODE;
+export const ACCESS_CODE = normalizeCode(process.env.PARTY_CODE || randomCode());
+export const prettyCode = (c) => (c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
+
+export const SESSION_COOKIE = 'pm_session';
+export const SESSION_MAX_AGE = 12 * 3600; // secondes
+export const OFFLINE_GRACE = 2 * 60_000;  // ms : une session déconnectée plus longtemps est supprimée
+export const LOGIN_MAX_FAILS = 5;
+export const LOGIN_LOCKOUT = 5 * 60_000;

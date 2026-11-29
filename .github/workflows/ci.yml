@@ -1,0 +1,25 @@
+name: CI
+
+# Tests (syntaxe, unitaires, intégration du serveur) sur chaque pull request.
+# Aussi appelé par deploy.yml avant tout déploiement.
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: npm test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # les tests utilisent le WebSocket natif de Node (22+)
+          cache: npm
+      - run: npm ci --no-audit --no-fund # mêmes versions que package-lock.json
+      - run: npm test

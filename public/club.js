@@ -1,12 +1,10 @@
 // Décor du club : DJ et ceinture d'enceintes au centre, bar, carré VIP, barres de pole dance, foule de PNJ.
 // Coordonnées 3D en mètres, centre de la salle = (0, 0), nord = -Z (mur du bar).
 // Les obstacles sont renvoyés en « unités salle » pour la gestion des collisions du joueur.
-import * as THREE from '/vendor/three/three.module.min.js';
-import { makeHuman, animate, DANCES, CLOTHES, SKINS, HAIRS, pick } from '/humans.js';
-import { WORLD } from '/common.js';
-
-const M = 1 / 50;
-const W = (v) => v / M + WORLD / 2; // mètres -> unités salle
+import * as THREE from './vendor/three/three.module.min.js';
+import { makeHuman, animate, CLOTHES, SKINS, HAIRS, pick } from './humans.js';
+import { DANCES } from './shared.js';
+import { createObstacles } from './obstacles.js';
 
 // Hasard déterministe : tout le monde voit la même foule au même endroit.
 function seeded(seed) {
@@ -18,13 +16,11 @@ function seeded(seed) {
   };
 }
 
-export const POLES = [[-6.8, 0.8], [6.8, 0.8], [-6, 6.6], [6, 6.6]];
+const POLES = [[-6.8, 0.8], [6.8, 0.8], [-6, 6.6], [6, 6.6]];
 
 export function buildClub(scene, env) {
   const rnd = seeded(20261127);
-  const obstacles = [];
-  const circle = (x, z, r) => obstacles.push({ x: W(x), y: W(z), r: r / M });
-  const rect = (x0, z0, x1, z1) => obstacles.push({ x0: W(x0), y0: W(z0), x1: W(x1), y1: W(z1) });
+  const { list: obstacles, circle, rect } = createObstacles();
 
   const leds = [];
   const drivers = [];
@@ -419,6 +415,7 @@ export function buildClub(scene, env) {
 
   // Silence : après un court instant sans musique, plus personne ne danse et les platines s'arrêtent.
   let quietFor = 0, silent = true, spin = 0;
+  const ledHsl = { h: 0, s: 0, l: 0 };
 
   return {
     obstacles,
@@ -428,9 +425,10 @@ export function buildClub(scene, env) {
       if (lvl > 0.05) silent = false;
       const kick = Math.exp(-(beat - Math.floor(beat)) * 5); // impulsion sur chaque temps
       const off = mode === 'off';
+      ledColor.getHSL(ledHsl);
       for (const { m, k, hue } of leds) {
         if (mode === 'rainbow') m.color.setHSL((t * 0.08 + hue) % 1, 0.9, 0.5);
-        else if (hue) { const o = {}; ledColor.getHSL(o); m.color.setHSL((o.h + hue) % 1, Math.max(0.6, o.s), 0.55); }
+        else if (hue) m.color.setHSL((ledHsl.h + hue) % 1, Math.max(0.6, ledHsl.s), 0.55);
         else m.color.copy(ledColor);
         m.color.multiplyScalar(off ? 0.06 * k : (0.45 + lvl * 1.2) * k);
       }

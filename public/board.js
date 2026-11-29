@@ -1,13 +1,10 @@
 // Tableau blanc partagé : rendu des éléments (traits, textes) et éditeur plein écran.
 // Les coordonnées sont normalisées (0..1) pour être indépendantes de la résolution.
-import { post } from '/common.js';
-
-export const BOARD_W = 2048, BOARD_H = 922;
-export const BOARD_COLORS = ['#111111', '#e63946', '#1d4ed8', '#15803d', '#f59e0b'];
-export const BOARD_BG = '#fbfbf8';
-const SIZES = [['Fin', 3], ['Moyen', 6], ['Épais', 12]];
-const TEXT_SIZES = { 3: 28, 6: 44, 12: 72 };
-const ERASER_W = 40;
+import { setModalOpen } from './common.js';
+import { api } from './api.js';
+import {
+  BOARD_W, BOARD_H, BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_TEXT_SIZES, BOARD_ERASER_W, BOARD_TEXT_MAX, BOARD_LINE_MAX,
+} from './shared.js';
 
 export function drawBoard(g, items) {
   const { width: w, height: h } = g.canvas;
@@ -16,7 +13,7 @@ export function drawBoard(g, items) {
   for (const it of items) drawItem(g, it);
 }
 
-export function drawItem(g, it) {
+function drawItem(g, it) {
   const { width: w, height: h } = g.canvas;
   const k = w / 1000;
   if (it.t === 'line') {
@@ -49,7 +46,7 @@ const r4 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000;
  * Tableau partagé : garde la liste des éléments, la synchronise avec le serveur
  * et gère l'éditeur. onChange(items) est appelé à chaque modification (texture 3D).
  */
-export function createBoard({ postUrl, onChange }) {
+export function createBoard({ onChange }) {
   let items = [];
   let color = BOARD_COLORS[0], size = 6, tool = 'pen';
 
@@ -61,7 +58,7 @@ export function createBoard({ postUrl, onChange }) {
       <div class="board-tools row"></div>
       <div class="board-wrap">
         <canvas class="board-canvas" width="${BOARD_W}" height="${BOARD_H}"></canvas>
-        <input type="text" class="board-text hidden" maxlength="120" placeholder="Écris puis Entrée">
+        <input type="text" class="board-text hidden" maxlength="${BOARD_TEXT_MAX}" placeholder="Écris puis Entrée">
       </div>
       <p class="note">Tout le monde voit le tableau en direct. Échap pour fermer.</p>
     </div>`;
@@ -86,12 +83,12 @@ export function createBoard({ postUrl, onChange }) {
     b.title = c;
     return [c, b];
   });
-  const sizeBtns = SIZES.map(([label, s]) => [s, btn(label, () => { size = s; refresh(); })]);
+  const sizeBtns = BOARD_PEN_SIZES.map(([label, s]) => [s, btn(label, () => { size = s; refresh(); })]);
   const toolBtns = [['pen', 'Feutre'], ['text', 'Texte'], ['eraser', 'Gomme']].map(([t, label]) => [t, btn(label, () => { tool = t; refresh(); })]);
   btn('Tout effacer', () => {
     if (!confirm('Effacer le tableau pour tout le monde ?')) return;
     apply({ op: 'clear' });
-    post(postUrl, { op: 'clear' }).catch(() => {});
+    api.board({ op: 'clear' });
   });
   btn('Fermer', close, 'primary');
 
@@ -110,7 +107,7 @@ export function createBoard({ postUrl, onChange }) {
 
   function send(item) {
     apply({ op: 'add', item });
-    post(postUrl, { op: 'add', item }).catch(() => {});
+    api.board({ op: 'add', item });
   }
 
   let current = null;
@@ -119,7 +116,7 @@ export function createBoard({ postUrl, onChange }) {
     const [x, y] = toBoard(e);
     if (tool === 'text') return openText(e, x, y);
     canvas.setPointerCapture(e.pointerId);
-    current = { t: 'line', c: tool === 'eraser' ? BOARD_BG : color, w: tool === 'eraser' ? ERASER_W : size, p: [x, y] };
+    current = { t: 'line', c: tool === 'eraser' ? BOARD_BG : color, w: tool === 'eraser' ? BOARD_ERASER_W : size, p: [x, y] };
     drawItem(g, current);
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -129,7 +126,7 @@ export function createBoard({ postUrl, onChange }) {
     if (Math.hypot(x - lx, (y - ly) * (BOARD_H / BOARD_W)) < 0.002) return;
     p.push(x, y);
     drawItem(g, { ...current, p: [lx, ly, x, y] });
-    if (p.length >= 1000) { // trait très long : on l'envoie en morceaux
+    if (p.length >= BOARD_LINE_MAX) { // trait très long : on l'envoie en morceaux
       send(current);
       current = { ...current, p: [x, y] };
     }
@@ -158,7 +155,7 @@ export function createBoard({ postUrl, onChange }) {
     if (e.key !== 'Enter') return;
     const text = input.value.trim();
     input.classList.add('hidden');
-    if (text && textPos) send({ t: 'text', c: color, s: TEXT_SIZES[size], x: textPos[0], y: textPos[1], text });
+    if (text && textPos) send({ t: 'text', c: color, s: BOARD_TEXT_SIZES[size], x: textPos[0], y: textPos[1], text });
   });
   input.addEventListener('blur', () => input.classList.add('hidden'));
 
@@ -169,13 +166,13 @@ export function createBoard({ postUrl, onChange }) {
   function isOpen() { return !overlay.classList.contains('hidden'); }
   function open() {
     overlay.classList.remove('hidden');
-    document.body.classList.add('modal-open');
+    setModalOpen(true);
     drawBoard(g, items);
   }
   function close() {
     overlay.classList.add('hidden');
     input.classList.add('hidden');
-    document.body.classList.remove('modal-open');
+    setModalOpen(false);
   }
 
   // ---------- synchronisation ----------

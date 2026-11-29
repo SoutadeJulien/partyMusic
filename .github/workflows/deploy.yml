@@ -1,7 +1,8 @@
 name: Deploy to AlwaysData
 
-# Déploiement : push sur main → rsync du code vers AlwaysData → redémarrage du site.
-# Même principe que gastalBike. partyMusic n'a ni build ni dépendance npm : on envoie les fichiers tels quels.
+# Déploiement : push sur main → tests → rsync du code vers AlwaysData → npm ci sur le serveur → redémarrage du site.
+# Même principe que gastalBike : pas de build, on envoie le code source et les dépendances sont installées
+# SUR le serveur (bon OS, bonne version de Node), jamais copiées depuis le poste de développement.
 #
 # Secrets du dépôt (Settings → Secrets and variables → Actions) :
 #   ALWAYSDATA_SSH_KEY     clé privée SSH de l'utilisateur de déploiement
@@ -26,17 +27,19 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    name: Tests
+    uses: ./.github/workflows/ci.yml
+
   deploy:
     name: Deploy
+    needs: test # pas de déploiement si un test échoue
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Check syntax
-        run: for f in server.js public/*.js; do node --check "$f"; done
 
       - name: Setup SSH key
         env:
@@ -60,11 +63,22 @@ jobs:
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='.claude/' \
+            --exclude='test/' \
             --exclude='certs/' \
             --exclude='node_modules/' \
             --exclude='.env' \
             --exclude='.env.*' \
             ./ "${{ secrets.ALWAYSDATA_SSH_USER }}@${{ secrets.ALWAYSDATA_SSH_HOST }}:${{ secrets.ALWAYSDATA_DEPLOY_PATH }}/"
+
+      # npm ci SUR le serveur : dépendances de production seulement (--omit=dev), compilées pour Linux.
+      # node_modules est exclu du rsync, donc conservé d'un déploiement à l'autre.
+      # Le Node utilisé ici est celui du SSH (menu Environnement d'AlwaysData) : il doit être le même que celui du site.
+      # En cas d'échec, le site n'est pas redémarré : l'ancienne version continue de tourner.
+      - name: Install dependencies on server
+        run: |
+          ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "${{ secrets.ALWAYSDATA_SSH_USER }}@${{ secrets.ALWAYSDATA_SSH_HOST }}" \
+            "cd '${{ secrets.ALWAYSDATA_DEPLOY_PATH }}' && echo \"Node \$(node -v), npm \$(npm -v)\" && npm ci --omit=dev --no-audit --no-fund"
 
       - name: Restart site (if API token configured)
         env:

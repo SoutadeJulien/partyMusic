@@ -1,7 +1,7 @@
 // Compression / décompression Opus dans le navigateur (WebCodecs), pour faire passer
 // la musique et les voix par le serveur.
+import { SAMPLE_RATE } from './shared.js';
 
-export const SAMPLE_RATE = 48000;
 export const opusSupported = () => typeof AudioEncoder !== 'undefined' && typeof AudioDecoder !== 'undefined';
 
 const worklets = new WeakMap();

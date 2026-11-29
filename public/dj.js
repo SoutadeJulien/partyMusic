@@ -1,8 +1,9 @@
 // Diffusion : n'importe quel participant peut devenir DJ (le dernier qui lance sa musique prend la main).
 // La source (onglet, son du PC, fichiers) est mixée, compressée en Opus et envoyée au serveur.
-import { $, post } from '/common.js';
-import { createEncoder } from '/opus.js';
-import { MUSIC } from '/stream.js';
+import { $ } from './common.js';
+import { api } from './api.js';
+import { AUDIO } from './shared.js';
+import { createEncoder } from './opus.js';
 
 /**
  * @param {object} o
@@ -34,8 +35,8 @@ export function createDj({ ctx, musicIn, analyser, stream, notify }) {
   async function goLive() {
     if (live) return;
     live = true;
-    post('/api/dj', { on: true }).catch(() => {});
-    encoder ??= await createEncoder(ctx, mixer, { channels: 2, bitrate: 128000, onPacket: (b) => live && stream.send(MUSIC, b) });
+    api.dj(true);
+    encoder ??= await createEncoder(ctx, mixer, { channels: 2, bitrate: 128000, onPacket: (b) => live && stream.send(AUDIO.MUSIC, b) });
     render();
   }
 
@@ -46,7 +47,7 @@ export function createDj({ ctx, musicIn, analyser, stream, notify }) {
     renderPlaylist();
     encoder?.stop();
     encoder = null;
-    if (live && notifyServer) post('/api/dj', { on: false }).catch(() => {});
+    if (live && notifyServer) api.dj(false);
     live = false;
     setInfo(reason || 'Tu ne diffuses pas.');
     render();
@@ -54,7 +55,7 @@ export function createDj({ ctx, musicIn, analyser, stream, notify }) {
 
   function setNowPlaying(title, info) {
     setInfo(info);
-    post('/api/nowplaying', { title }).catch(() => {});
+    api.nowPlaying(title);
   }
   const setInfo = (t) => { $('#djInfo').textContent = t; };
 
@@ -158,7 +159,8 @@ export function createDj({ ctx, musicIn, analyser, stream, notify }) {
   render();
 
   return {
-    isLive: () => live,
+    /** On quitte la salle : tout s'arrête, sans prévenir le serveur (la session est déjà close). */
+    stop() { if (live || capture || current >= 0) stopAll('', false); },
     /** Quelqu'un d'autre a pris la main : on arrête tout, sans prévenir le serveur (c'est déjà fait). */
     replacedBy(name) {
       if (!live) return;

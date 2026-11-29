@@ -9,9 +9,6 @@
   --ok: #2f8f5b;
   --warn: #b7791f;
   --bad: #c0392b;
-  --floor: #ebe7e0;
-  --zone: rgba(224, 89, 42, 0.10);
-  --peer: #3f6fb5;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -26,9 +23,6 @@
     --ok: #4fc183;
     --warn: #e0a64a;
     --bad: #ef6f5f;
-    --floor: #1b1a18;
-    --zone: rgba(255, 122, 69, 0.12);
-    --peer: #7aa5e8;
   }
 }
 
@@ -41,11 +35,10 @@ body {
 }
 h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
-code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; }
 .muted { color: var(--muted); }
 .hidden { display: none !important; }
 
-button, .button {
+button {
   font: inherit;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -81,7 +74,7 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px
 .dot.bad { background: var(--bad); }
 .error { color: var(--bad); min-height: 1.4em; margin: 8px 0 0; font-size: 14px; }
 
-/* ----- page auditeur ----- */
+/* ----- connexion ----- */
 #login {
   min-height: 100%;
   display: grid;
@@ -92,6 +85,7 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px
 #login p { margin: 6px 0 4px; }
 #login button { width: 100%; margin-top: 16px; }
 
+/* ----- salle ----- */
 #room { height: 100%; display: flex; flex-direction: column; }
 #room header {
   display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
@@ -114,46 +108,11 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px
   background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
   padding: 6px 14px; font-size: 13px;
 }
-
-/* ----- page hôte ----- */
-.host { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
-.host > header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.big-code { font-size: 28px; font-weight: 700; letter-spacing: .08em; }
-.urls code { display: block; padding: 4px 0; user-select: all; }
-.fp { word-break: break-all; font-size: 11px; color: var(--muted); }
-#meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 14px; }
-#meter div { height: 100%; width: 0; background: var(--accent); transition: width 80ms linear; }
-#playlist { list-style: none; padding: 0; margin: 12px 0 0; max-height: 260px; overflow: auto; }
-#playlist li {
-  padding: 6px 8px; border-radius: 6px; cursor: pointer;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px;
-}
-#playlist li:hover { background: var(--bg); }
-#playlist li.current { color: var(--accent); font-weight: 600; }
-#peers { list-style: none; padding: 0; margin: 0; }
-#peers li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
-#peers li:last-child { border-bottom: none; }
 .note { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 input[type=file] { display: none; }
-.mt { margin-top: 10px; }
-#transport { margin-top: 8px; }
-
-/* ----- page hôte : salle à gauche, réglages à droite ----- */
-.host-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: 100%; }
-.host-layout aside {
-  overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px;
-  border-left: 1px solid var(--line); background: var(--bg);
-}
-.host-layout aside header { justify-content: space-between; }
-.host-layout aside h1 { font-size: 18px; }
 details.note summary { cursor: pointer; color: var(--accent); }
 details.note ol { padding-left: 20px; margin: 8px 0; }
-@media (max-width: 900px) {
-  .host-layout { grid-template-columns: 1fr; grid-template-rows: 65vh auto; height: auto; }
-  .host-layout aside { border-left: none; border-top: 1px solid var(--line); }
-}
 
 /* ----- barre des lumières ----- */
 .lightbar {
@@ -218,10 +177,6 @@ details.note ol { padding-left: 20px; margin: 8px 0; }
   position: absolute; width: 260px !important; transform: translateY(-4px);
   background: #fff !important; font-weight: 600;
 }
-
-/* ----- connexion hôte (mode hébergé) ----- */
-.host-login { width: min(360px, 100%); }
-.host-login button { width: 100%; margin-top: 16px; }
 
 /* ----- panneau « Diffuser ma musique » (ouvert depuis l'en-tête) ----- */
 .dj-panel {

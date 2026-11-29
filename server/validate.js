@@ -1,0 +1,70 @@
+// Validation des données reçues des navigateurs : tout ce qui entre passe par ici.
+// Chaque fonction renvoie une valeur propre, ou null si la donnée est invalide.
+import {
+  BOUNDS, NAME_MAX, SEAT_COUNT, DANCES, DANCE_POWERS, LIGHT_MODES,
+  BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_ERASER_W, BOARD_TEXT_SIZES, BOARD_TEXT_MAX, BOARD_LINE_MAX,
+} from '../public/shared.js';
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+const DANCE_STYLES = DANCES.map(([k]) => k);
+const POWER_LEVELS = DANCE_POWERS.map(([k]) => k);
+const LIGHT_KEYS = LIGHT_MODES.map(([k]) => k);
+const INK = [...BOARD_COLORS, BOARD_BG]; // la gomme trace dans la couleur du fond
+const LINE_WIDTHS = [...BOARD_PEN_SIZES.map(([, w]) => w), BOARD_ERASER_W];
+const TEXT_SIZES = Object.values(BOARD_TEXT_SIZES);
+const TITLE_MAX = 200;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const unit = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+const round4 = (v) => Math.round(v * 10000) / 10000;
+
+/** Code d'accès : majuscules et chiffres seulement (tirets et espaces ignorés). */
+export const normalizeCode = (c) => String(c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+export function cleanName(n) {
+  const s = String(n ?? '').replace(CONTROL_CHARS, '').replace(/[<>]/g, '').trim().slice(0, NAME_MAX);
+  return s || 'Anonyme';
+}
+
+export const cleanTitle = (t) => String(t ?? '').replace(CONTROL_CHARS, '').slice(0, TITLE_MAX);
+
+/** Position ramenée dans les limites de la salle. */
+export function validPos(body) {
+  const x = Number(body?.x), y = Number(body?.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x: clamp(x, BOUNDS.x0, BOUNDS.x1), y: clamp(y, BOUNDS.y0, BOUNDS.y1) };
+}
+
+export function validDance(body) {
+  if (!DANCE_STYLES.includes(body?.style) || !POWER_LEVELS.includes(body?.power)) return null;
+  return { style: body.style, power: body.power };
+}
+
+export function validLights(body) {
+  if (!LIGHT_KEYS.includes(body?.mode) || !/^#[0-9a-f]{6}$/i.test(body?.color ?? '')) return null;
+  return { mode: body.mode, color: body.color.toLowerCase() };
+}
+
+/** Numéro de poste, ou null pour se lever. undefined si invalide. */
+export function validSeat(body) {
+  const seat = body?.seat;
+  if (seat === null) return null;
+  return Number.isInteger(seat) && seat >= 0 && seat < SEAT_COUNT ? seat : undefined;
+}
+
+/** Élément du tableau blanc : trait { t: 'line', c, w, p: [x, y, ...] } ou texte { t: 'text', c, s, x, y, text }. */
+export function validBoardItem(it) {
+  if (!it || typeof it !== 'object' || !INK.includes(it.c)) return null;
+  if (it.t === 'line') {
+    const p = it.p;
+    if (!LINE_WIDTHS.includes(it.w) || !Array.isArray(p) || p.length < 2 || p.length > BOARD_LINE_MAX || p.length % 2) return null;
+    if (!p.every(unit)) return null;
+    return { t: 'line', c: it.c, w: it.w, p: p.map(round4) };
+  }
+  if (it.t === 'text') {
+    if (!TEXT_SIZES.includes(it.s) || !unit(it.x) || !unit(it.y) || typeof it.text !== 'string') return null;
+    const text = it.text.replace(CONTROL_CHARS, '').slice(0, BOARD_TEXT_MAX);
+    return text ? { t: 'text', c: it.c, s: it.s, x: it.x, y: it.y, text } : null;
+  }
+  return null;
+}
