@@ -87,6 +87,12 @@ $('#loginForm').onsubmit = async (e) => {
   }
 };
 
+// Page prête : on peut entrer (le bouton était désactivé pendant le chargement, voir index.html).
+$('#joinBtn').textContent = 'Entrer dans la salle';
+$('#joinBtn').disabled = false;
+// Reste d'un ancien envoi du formulaire par le navigateur (« /? ») : on nettoie l'adresse.
+if (location.href.endsWith('?')) history.replaceState(null, '', location.pathname);
+
 $('#leaveBtn').onclick = async () => {
   // Fermer le flux avant : sinon sa fermeture par le serveur passe pour une session expirée.
   es?.close();

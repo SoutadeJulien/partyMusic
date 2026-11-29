@@ -8,7 +8,8 @@
 export const WORLD = 1000;
 export const METERS_PER_UNIT = 1 / 50;
 export const BOUNDS = { x0: 0, x1: 3080, y0: 0, y1: 1000 }; // x1 = toUnits(51.6), fin des box
-export const SPAWN = { x: WORLD / 2, y: WORLD * 0.85, spread: 300 };
+/** Point d'arrivée : le hall de l'open space (x = 15,5 m, dans l'axe de la porte du club), à ± 1 m près en x. */
+export const SPAWN = { x: 1275, y: 500, spread: 100 };
 
 /** Mètres (repère 3D) -> unités salle. */
 export const toUnits = (m) => m / METERS_PER_UNIT + WORLD / 2;
