@@ -21,7 +21,7 @@ Dans le club :
 
 **Déplacement au clic** : le personnage calcule le meilleur chemin (contourne les murs et les meubles, passe par les portes) et s'arrête de lui-même si un obstacle l'empêche d'avancer. Quand la musique s'arrête, plus personne ne danse et les platines s'arrêtent.
 
-**Aucune dépendance npm pour l'instant** : uniquement Node.js et le navigateur (le déploiement sait en installer si besoin). La 3D utilise [Three.js](https://threejs.org) 0.170.0 (licence MIT), copié dans `public/vendor/three/` et servi par le serveur : aucun CDN.
+**Dépendances npm** : bienvenues quand elles simplifient le code (installées automatiquement au déploiement). La 3D utilise [Three.js](https://threejs.org) 0.170.0 (licence MIT), copié dans `public/vendor/three/` et servi par le serveur : aucun CDN.
 
 ## Comment passe le son
 
@@ -161,7 +161,7 @@ npm test      # syntaxe de tous les fichiers, tests unitaires, test d'intégrati
 ```
 
 Conventions :
-- **Dépendances** : aucune pour l'instant (tests avec `node:test`). Si tu en ajoutes une, commite `package-lock.json` ; les dépendances dont le serveur a besoin vont dans `dependencies` (seules installées en prod), les outils de test dans `devDependencies`.
+- **Dépendances** : autorisées, n'hésite pas si un paquet fait mieux que du code maison. Commite `package-lock.json` ; les dépendances dont le serveur a besoin vont dans `dependencies` (seules installées en prod), les outils de test dans `devDependencies`.
 - **Modules ES**, imports relatifs (`./shared.js`) : les modules purs du navigateur (`shared.js`, `obstacles.js`, `pathfind.js`) sont aussi testables sous Node.
 - **Une seule source de vérité** : toute règle connue des deux côtés (liste des danses, couleurs du tableau, portée des voix…) va dans `public/shared.js`, importé par le serveur et le navigateur. Le serveur valide tout ce qu'il reçoit (`server/validate.js`).
 - **Unités** : positions échangées en « unités salle » (1 unité = 2 cm), la 3D en mètres ; conversions `toUnits` / `toMeters`.
