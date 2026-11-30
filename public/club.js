@@ -477,7 +477,13 @@ export function buildClub(scene, env) {
     obstacles,
     /** frustum : champ de la caméra ; les personnages hors champ ne sont pas animés (ils reprennent en revenant). */
     update({ t, dt, beat, lvl, mode, ledColor, frustum = null }) {
-      const seen = (h) => !frustum || frustum.intersectsSphere(viewSphere.set(h.root.getWorldPosition(viewPos), 1.8));
+      // Hors champ, ni animation ni recalcul des matrices de son squelette (~85 objets par personnage, une soixantaine
+      // de personnages : c'était le premier poste de calcul de chaque image).
+      const seen = (h) => {
+        const on = !frustum || frustum.intersectsSphere(viewSphere.set(h.root.getWorldPosition(viewPos), 1.8));
+        h.root.matrixWorldAutoUpdate = on;
+        return on;
+      };
       quietFor = lvl < 0.03 ? quietFor + dt : 0;
       if (quietFor > 0.6) silent = true;
       if (lvl > 0.05) silent = false;

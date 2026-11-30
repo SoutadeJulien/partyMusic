@@ -35,7 +35,22 @@ const CAM_PITCH = Math.atan2(7.5, 9), CAM_DIST = Math.hypot(7.5, 9);
 // lookPitch = regard vers le haut (+) ou le bas (-). La souris (pointeur verrouillé) fait regarder autour.
 const POV_LOOK = 0.0025;      // radians par pixel de souris
 const POV_PITCH_MAX = 1.35;
-const NEAR = 0.5, POV_NEAR = 0.12; // plan proche : plus près en POV, pour ne pas couper un mur que l'on longe
+const NEAR = 0.5, POV_NEAR = 0.12;
+
+// Qualité graphique (Réglages), mémorisée : définition de l'image (fois la taille de l'écran, plafonnée par l'écran),
+// halo des lumières (bloom), images par seconde au plus (0 : au rythme de l'écran). Par défaut 60 i/s : sur un écran
+// à 144 Hz, rendre chaque image coûte plus du double pour un gain invisible dans une salle de discussion.
+export const GRAPHICS = [
+  ['max', 'Maximale', { ratio: 1.5, bloom: true, fps: 0 }],
+  ['high', 'Haute', { ratio: 1.5, bloom: true, fps: 60 }],
+  ['balanced', 'Équilibrée', { ratio: 1, bloom: true, fps: 60 }],
+  ['eco', 'Économie (PC portable)', { ratio: 0.75, bloom: false, fps: 30 }],
+];
+const GRAPHICS_KEY = 'pm_graphics';
+export const savedGraphics = () => {
+  const k = localStorage.getItem(GRAPHICS_KEY);
+  return GRAPHICS.some(([g]) => g === k) ? k : 'high';
+}; // plan proche : plus près en POV, pour ne pas couper un mur que l'on longe
 
 // e.code = position physique : ZQSD sur AZERTY = WASD sur QWERTY
 const MOVE = {
@@ -124,7 +139,6 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   let composer = null, env = null;
   if (renderer) {
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
     renderer.info.autoReset = false; // compte une image entière (scène + bloom), voir stats()
@@ -134,6 +148,19 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     // seuil haut : seuls les néons et les lumières du club ont un halo, pas les murs blancs ni les textes du bureau
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.88));
     composer.addPass(new OutputPass());
+  }
+  let graphics = GRAPHICS.find(([k]) => k === savedGraphics())[2];
+  /** Applique une qualité graphique (clé de GRAPHICS). */
+  function setGraphics(key) {
+    const g = GRAPHICS.find(([k]) => k === key);
+    if (!g) return;
+    graphics = g[2];
+    localStorage.setItem(GRAPHICS_KEY, key);
+    if (!renderer) return;
+    const ratio = Math.min(devicePixelRatio || 1, graphics.ratio);
+    renderer.setPixelRatio(ratio);
+    composer.setPixelRatio(ratio);
+    resize();
   }
 
   // Lumière de base, toujours là pour que la salle reste lisible.
@@ -420,6 +447,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     camera.aspect = r.width / r.height;
     camera.updateProjectionMatrix();
   }
+  setGraphics(savedGraphics());
   addEventListener('resize', resize);
   new ResizeObserver(resize).observe(canvas);
 
@@ -428,7 +456,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   const camTarget = new THREE.Vector3();
   const frustum = new THREE.Frustum(), projView = new THREE.Matrix4();
   const camPos = new THREE.Vector3();
-  let last = performance.now();
+  let last = performance.now(), nextAt = 0, rendered = 0;
 
   function render(t, dt) {
     smoothLevel += (getLevel() - smoothLevel) * 0.3;
@@ -467,10 +495,17 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       camera.lookAt(camTarget);
     }
     renderer.info.reset();
-    composer.render(dt);
+    if (graphics.bloom) composer.render(dt);
+    else renderer.render(scene, camera); // sans halo : une seule passe, tons et couleurs appliqués par le moteur
+    rendered++;
   }
 
   function frame(now) {
+    if (graphics.fps) { // plafond : on saute les images en trop, en gardant la moyenne (écran à 144 Hz -> 60 i/s)
+      const every = 1000 / graphics.fps;
+      if (now < nextAt - 2) { requestAnimationFrame(frame); return; }
+      nextAt = now - nextAt > every ? now + every : nextAt + every; // après une pause, on repart de maintenant
+    }
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (isActive()) {
@@ -488,6 +523,9 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     goTo,
     setLights: applyLights,
     stats: () => renderer?.info.render, // diagnostic (nombre d'appels de dessin)
+    /** Images dessinées depuis le début (diagnostic : images par seconde réelles, plafond compris). */
+    rendered: () => rendered,
+    setGraphics,
     getYaw: () => yaw,
     /** Vue à la première personne (touche V). */
     setPov,

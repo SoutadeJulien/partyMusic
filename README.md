@@ -216,6 +216,8 @@ npm run dev   # serveur relancé à chaque modification de server/ ; le front es
 npm test      # syntaxe de tous les fichiers, tests unitaires, test d'intégration du serveur (Node 22+)
 ```
 
+**Graphismes** (Réglages) : *Haute* par défaut (60 images/s au plus : sur un écran à 144 Hz, le fil principal travaille deux fois moins qu'au rythme de l'écran), *Maximale* (au rythme de l'écran), *Équilibrée* (définition 1×), *Économie* (définition 0,75×, sans halo, 30 images/s) pour les PC portables. Les personnages du club hors champ ne sont ni animés ni recalculés.
+
 Pour surveiller les performances, ouvrir la page avec `#stats` à la fin de l'adresse : images par seconde, appels de dessin et triangles s'affichent en haut de l'écran, et, chez un spectateur de partage d'écran, combien de fois il a dû repartir d'une image clé et pourquoi (perte, décodeur bloqué, file pleine…).
 
 Conventions :
