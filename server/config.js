@@ -3,11 +3,13 @@
 //   PARTY_CODE  code d'accès (sinon un code aléatoire, nouveau à chaque lancement)
 //   IP          fourni par l'hébergeur (AlwaysData) : active le mode hébergé et l'adresse d'écoute
 //   HOSTED=1    force le mode hébergé (HTTP derrière un proxy HTTPS)
+//   PARTY_ALLOWED_IPS  liste blanche d'adresses IP (ex. « 82.64.12.34, 10.0.0.0/8 ») ; vide : tout le monde
 //   DATA_DIR    dossier des données gardées (base SQLite) ; data/ par défaut, ':memory:' pour ne rien garder
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeCode } from './validate.js';
+import { parseAllowlist } from './allowlist.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -25,6 +27,9 @@ function randomCode() {
 export const ACCESS_CODE_FROM_ENV = !!process.env.PARTY_CODE;
 export const ACCESS_CODE = normalizeCode(process.env.PARTY_CODE || randomCode());
 export const prettyCode = (c) => (c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
+
+/** Liste blanche d'adresses IP, ou null si tout le monde est admis. */
+export const ALLOWLIST = parseAllowlist(process.env.PARTY_ALLOWED_IPS);
 
 export const SESSION_COOKIE = 'pm_session';
 export const SESSION_MAX_AGE = 12 * 3600; // secondes

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:">
+  <title>Que partager ?</title>
+  <style>
+    body { margin: 0; background: #15151c; color: #eee; font: 14px system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+    header, footer { padding: 12px 16px; display: flex; gap: 12px; align-items: center; }
+    header h1 { font-size: 16px; margin: 0; flex: 1; }
+    nav button { background: #222433; color: #ccd; border: 0; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+    nav button.on { background: #e0592a; color: #fff; }
+    main { flex: 1; overflow: auto; padding: 0 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-content: start; }
+    .src { background: #1e2030; border: 2px solid transparent; border-radius: 10px; padding: 8px; cursor: pointer; }
+    .src.sel { border-color: #e0592a; }
+    .src img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 6px; display: block; }
+    .src span { display: block; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    footer { justify-content: flex-end; border-top: 1px solid #2a2c3c; }
+    footer label { flex: 1; color: #bbc; }
+    footer small { display: block; color: #889; }
+    footer button { padding: 8px 16px; border-radius: 8px; border: 0; cursor: pointer; font-weight: 600; }
+    #ok { background: #e0592a; color: #fff; } #ok:disabled { opacity: .4; cursor: default; }
+    #cancel { background: #2a2c3c; color: #ddd; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Que partager ?</h1>
+    <nav><button type="button" data-kind="screen" class="on">Écrans</button> <button type="button" data-kind="window">Fenêtres</button></nav>
+  </header>
+  <main id="list"></main>
+  <footer>
+    <label id="audioRow"><input type="checkbox" id="audio"> Partager aussi le son du PC
+      <small id="audioHint">Tout ce que joue le PC part (Spotify Desktop, notifications… et le son de partyMusic lui-même).</small></label>
+    <button type="button" id="cancel">Annuler</button>
+    <button type="button" id="ok" disabled>Partager</button>
+  </footer>
+  <script src="picker.js"></script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 import { $, applyIcons, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
 import { AUDIO, SAMPLE_RATE, WORLD } from './shared.js';
-import { createRoom } from './room.js';
+import { createRoom, GRAPHICS, savedGraphics } from './room.js';
 import { createVoice } from './voice.js';
 import { createDj } from './dj.js';
 import { createStream } from './stream.js';
@@ -37,13 +37,22 @@ const room = createRoom({
   },
   onFrame(vol, pan) {
     if (!gainNode) return;
-    gainNode.gain.setTargetAtTime(vol, ctx.currentTime, 0.06);
-    panNode.pan.setTargetAtTime(pan, ctx.currentTime, 0.06);
-    $('#hudVol').textContent = `${Math.round(vol * 100)} %`;
+    // seulement si ça change : à chaque image, ce serait des centaines d'automatisations audio et de réécritures par seconde
+    if (Math.abs(vol - lastAudio.vol) > 0.002 || Math.abs(pan - lastAudio.pan) > 0.002) {
+      lastAudio.vol = vol; lastAudio.pan = pan;
+      gainNode.gain.setTargetAtTime(vol, ctx.currentTime, 0.06);
+      panNode.pan.setTargetAtTime(pan, ctx.currentTime, 0.06);
+    }
+    const shown = `${Math.round(vol * 100)} %`;
+    if (shown !== lastAudio.shown) $('#hudVol').textContent = lastAudio.shown = shown;
   },
   ui: { lights: $('#lightsSlot'), dance: $('#danceSlot'), danceLabel: $('#danceLabel') },
   onTvClick: () => boxPanel?.openScreens(),
 });
+const lastAudio = { vol: -1, pan: 0, shown: '' }; // derniers volume, placement et texte appliqués (voir onFrame)
+// Qualité graphique (Réglages)
+$('#graphics').append(...GRAPHICS.map(([k, label]) => Object.assign(document.createElement('option'), { value: k, textContent: label, selected: k === savedGraphics() })));
+$('#graphics').onchange = (e) => { room.setGraphics(e.target.value); e.target.blur(); };
 initPanels();
 createLookEditor({ button: $('#lookBtn'), room, notify: (t) => toast(t) });
 const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), boxNameAt: (x, y) => room.boxNameAt(x, y) });
@@ -55,17 +64,16 @@ if (location.hash === '#stats') {
   const box = document.createElement('div');
   box.className = 'stats';
   document.body.append(box);
-  let frames = 0, since = performance.now();
-  const count = () => { frames++; requestAnimationFrame(count); };
-  requestAnimationFrame(count);
+  let since = performance.now(), from = 0;
   setInterval(() => {
-    const now = performance.now(), info = room.stats();
+    const now = performance.now(), info = room.stats(), frames = room.rendered() - from; // images dessinées (plafond compris)
+    from += frames;
     window.pmStats = { fps: Math.round((frames * 1000) / (now - since)), calls: info?.calls ?? 0, triangles: info?.triangles ?? 0 };
     const r = restarts, n = r.lost + r.codec + r.stalled + r.queue + r.error;
     box.textContent = `${pmStats.fps} i/s · ${pmStats.calls} appels · ${Math.round(pmStats.triangles / 1000)} k triangles`
       + (n ? ` · partage d'écran repris ${n} fois (perte ${r.lost}, codec ${r.codec}, décodeur bloqué ${r.stalled}, file pleine ${r.queue}, erreur ${r.error})` : '');
     window.pmRestarts = { ...r };
-    frames = 0; since = now;
+    since = now;
   }, 1000);
 }
 

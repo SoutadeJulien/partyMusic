@@ -152,7 +152,7 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 #podBox { max-width: 100%; }
 #podBox .pod-body { width: min(320px, calc(100vw - 24px)); }
 #podBox form input { flex: 1; min-width: 0; padding: 4px 8px; font-size: 13px; }
-#podBox select { flex: 1; min-width: 0; padding: 4px 6px; font-size: 13px; }
+#podBox select, #voiceSlot select, #graphics { flex: 1; min-width: 0; padding: 4px 6px; font-size: 13px; }
 #podBox .people:empty { display: none; }
 .badge { font-size: 11px; font-weight: 600; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 0 6px; }
 
@@ -213,6 +213,9 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 .help li { margin: 3px 0; }
 
 /* indication au-dessus du personnage (« E : s'installer ») */
+/* viseur de la vue à la première personne (room.js) */
+.crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .55); pointer-events: none; z-index: 5; }
 .hint {
   position: absolute; left: 50%; top: 64%; transform: translateX(-50%); /* sous le personnage */
   background: var(--panel); border: 1px solid var(--accent); color: var(--ink);

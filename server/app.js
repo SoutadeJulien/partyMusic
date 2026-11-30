@@ -15,12 +15,13 @@ const SWEEP_EVERY = 20_000; // ms : ménage et pings (certains proxys coupent ap
  * @param {object} [o]
  * @param {{key: Buffer, cert: Buffer}|null} [o.tls]  HTTPS si fourni, HTTP sinon (derrière un proxy)
  * @param {string} [o.dataDir]  dossier des données gardées (DATA_DIR par défaut)
+ * @param {ReturnType<import('./allowlist.js').parseAllowlist>} [o.allowlist]  liste blanche d'IP (PARTY_ALLOWED_IPS par défaut)
  */
-export function createApp({ tls = null, dataDir = DATA_DIR } = {}) {
+export function createApp({ tls = null, dataDir = DATA_DIR, allowlist } = {}) {
   const store = createStore(dataDir);
   const room = createRoom({ store });
   const statics = createStatic(PUBLIC_DIR);
-  const routes = createRoutes({ room, statics });
+  const routes = createRoutes({ room, statics, ...(allowlist !== undefined && { allowlist }) });
 
   const server = tls
     ? https.createServer({ key: tls.key, cert: tls.cert, minVersion: 'TLSv1.2' }, routes.onRequest)

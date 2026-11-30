@@ -3,8 +3,9 @@ import { HOSTED } from './config.js';
 
 export const SECURITY_HEADERS = {
   'Content-Security-Policy':
-    // blob: : textures intégrées aux modèles 3D, que le chargeur glTF lit par des URL blob locales
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' blob:; " +
+    // blob: : textures intégrées aux modèles 3D, que le chargeur glTF lit par des URL blob locales ;
+    // 'wasm-unsafe-eval' : compiler le WebAssembly de la réduction de bruit (n'autorise pas eval() en JavaScript)
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' blob:; " +
     "img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',

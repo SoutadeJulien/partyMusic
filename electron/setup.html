@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+  <title>partyMusic</title>
+  <style>
+    body { margin: 0; height: 100vh; display: grid; place-items: center; background: #0b0f22; color: #eee; font: 15px system-ui, sans-serif; }
+    form { width: min(460px, 90vw); background: #171a2e; padding: 28px; border-radius: 14px; box-shadow: 0 10px 40px #0008; }
+    h1 { margin: 0 0 6px; font-size: 22px; } p { color: #aab; margin: 0 0 18px; line-height: 1.4; }
+    input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #334; background: #0f1222; color: #fff; font-size: 15px; }
+    button { margin-top: 14px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: #e0592a; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .error { color: #ff8a7a; min-height: 1.3em; margin: 10px 0 0; }
+  </style>
+</head>
+<body>
+  <form id="f" autocomplete="off">
+    <h1>partyMusic</h1>
+    <p>Adresse du serveur de la salle (celle que tu ouvres dans le navigateur).</p>
+    <input id="url" type="text" placeholder="https://partymusic.example.com" required autofocus>
+    <button type="submit">Ouvrir la salle</button>
+    <p class="error" id="err"></p>
+  </form>
+  <script src="setup.js"></script>
+</body>
+</html>
