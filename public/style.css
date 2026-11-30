@@ -331,3 +331,10 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .chat-composer { align-items: flex-end; gap: 4px; }
 .chat-composer textarea { flex: 1; min-width: 0; resize: none; font: inherit; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: inherit; max-height: 120px; }
+.chat-text .mention { color: var(--accent); font-weight: 600; }
+.chat-text .mention.me { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 4px; padding: 0 2px; }
+.chat-list li.mentioned { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
+.badge.mention { background: #e5484d; color: #fff; }
+.chat-suggest { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); max-height: 180px; overflow-y: auto; }
+.chat-suggest li { padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.chat-suggest li.on, .chat-suggest li:hover { background: var(--bg); color: var(--accent); font-weight: 600; }

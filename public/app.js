@@ -62,7 +62,29 @@ povSens.value = String(savedPovSensitivity());
 showPovSens();
 povSens.oninput = () => { room.setPovSensitivity(povSens.value); showPovSens(); };
 initSettings();
-const chat = createChat({ pod: $('#podChat'), badge: $('#chatBadge'), myId: () => room.me.id, notify: (t) => toast(t) });
+const chat = createChat({
+  pod: $('#podChat'), badge: $('#chatBadge'), myId: () => room.me.id, notify: (t) => toast(t),
+  // quelqu'un nous mentionne (@prénom ou @tous) : message bref et petit « ding », sauf son coupé
+  onMention(m, channel) {
+    toast(`${m.author} t’a mentionné dans # ${channel} : ${m.text.length > 80 ? `${m.text.slice(0, 80)}…` : m.text}`);
+    ding();
+  },
+});
+/** Deux notes brèves et douces (mention dans le chat), dans le volume général. */
+function ding() {
+  if (!ctx || !speakers || deaf) return;
+  const t = ctx.currentTime;
+  [[880, 0], [1320, 0.09]].forEach(([f, dt]) => {
+    const o = new OscillatorNode(ctx, { type: 'sine', frequency: f });
+    const g = new GainNode(ctx, { gain: 0 });
+    g.gain.setValueAtTime(0, t + dt);
+    g.gain.linearRampToValueAtTime(0.18, t + dt + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.25);
+    o.connect(g).connect(speakers);
+    o.start(t + dt);
+    o.stop(t + dt + 0.3);
+  });
+}
 initPanels();
 createLookEditor({ button: $('#lookBtn'), room, notify: (t) => toast(t) });
 const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), boxNameAt: (x, y) => room.boxNameAt(x, y) });
@@ -185,6 +207,7 @@ function enterRoom() {
     const list = JSON.parse(e.data);
     room.setOthers(list);
     people.update(list, room.me.id);
+    chat.setPeople(list);
     boxPanel.update(list);
   });
   es.addEventListener('look', (e) => { const { id, look } = JSON.parse(e.data); room.setPeerLook(id, look); });
