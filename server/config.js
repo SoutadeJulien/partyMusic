@@ -29,7 +29,7 @@ export const ACCESS_CODE = normalizeCode(process.env.PARTY_CODE || randomCode())
 export const prettyCode = (c) => (c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
 
 /** Liste blanche d'adresses IP, ou null si tout le monde est admis. */
-export const ALLOWLIST = parseAllowlist(process.env.PARTY_ALLOWED_IPS, { allowLoopback: !HOSTED });
+export const ALLOWLIST = parseAllowlist(process.env.PARTY_ALLOWED_IPS, { allowLoopback: true }); // TEMPORAIRE : !HOSTED une fois l’en-tête du proxy connu
 
 export const SESSION_COOKIE = 'pm_session';
 export const SESSION_MAX_AGE = 12 * 3600; // secondes
