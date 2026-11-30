@@ -164,13 +164,6 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
   }
 
   function onRequest(req, res) {
-    // TEMPORAIRE (diagnostic de la liste blanche) : en-têtes du proxy qui portent une adresse, renvoyés au seul
-    // visiteur qui les demande (c'est sa propre adresse). À retirer une fois l'en-tête de l'hébergeur connu.
-    if (req.method === 'GET' && req.url === '/api/diag-ip') {
-      const headers = Object.fromEntries(Object.entries(req.headers)
-        .filter(([k]) => /forward|real|client|remote|^x-|^via$/i.test(k) && !/cookie|auth/i.test(k)));
-      return send(res, 200, { remote: req.socket.remoteAddress, headers, seen: clientIp(req) });
-    }
     if (!allowed(req)) return send(res, 403, `Accès réservé : ton adresse IP (${clientIp(req)}) n'est pas autorisée.`);
     handle(req, res).catch((err) => {
       if (res.headersSent) return;

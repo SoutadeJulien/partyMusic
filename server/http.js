@@ -66,13 +66,14 @@ export function sameOrigin(req) {
   return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host || '') && req.headers.origin === `http://${host}`;
 }
 
-/** Adresse du visiteur : derrière le proxy de l'hébergeur, c'est la dernière entrée de X-Forwarded-For. */
+/**
+ * Adresse du visiteur. Derrière le proxy d'AlwaysData, c'est l'en-tête X-Real-IP : le proxy l'écrase toujours
+ * (une valeur envoyée par le visiteur est remplacée), alors qu'il transmet X-Forwarded-For tel quel, donc
+ * falsifiable (mesuré en prod). Sans X-Real-IP, l'adresse de la connexion (celle du proxy).
+ */
 export function clientIp(req) {
-  if (HOSTED) {
-    const chain = String(req.headers['x-forwarded-for'] || '').split(',').map((v) => v.trim()).filter(Boolean);
-    if (chain.length) return chain[chain.length - 1];
-  }
-  return String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const real = HOSTED && String(req.headers['x-real-ip'] || '').trim();
+  return real || String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
 }
 
 // ---------- flux d'événements (Server-Sent Events) ----------
