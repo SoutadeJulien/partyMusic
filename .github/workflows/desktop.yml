@@ -7,7 +7,7 @@ name: Appli de bureau
 #   macOS   : partyMusic-<version>-mac-arm64.dmg (Apple Silicon) et partyMusic-<version>-mac-x64.dmg (Intel)
 # Version de l'appli = tag de la release, sans le « v » (v1.4.0 -> 1.4.0).
 #
-# Variable du dépôt (Settings → Secrets and variables → Actions → Variables), facultative :
+# Variable (ou secret) du dépôt (Settings → Secrets and variables → Actions), facultative :
 #   PARTYMUSIC_URL  adresse du serveur (ex. https://partymusic.example.com), figée dans l'appli.
 #                   Sans elle, l'appli la demande au premier lancement.
 # Les applis ne sont pas signées : avertissement au premier lancement (Windows SmartScreen : « Informations
@@ -52,7 +52,7 @@ jobs:
       - name: Version et adresse du serveur
         env:
           TAG: ${{ github.event.release.tag_name }}
-          URL: ${{ vars.PARTYMUSIC_URL }}
+          URL: ${{ vars.PARTYMUSIC_URL || secrets.PARTYMUSIC_URL }} # variable ou secret, au choix
         run: |
           VERSION="${TAG#v}"
           # tag qui n'est pas une version (ou essai manuel) : 1.0.0-<numéro du run>
