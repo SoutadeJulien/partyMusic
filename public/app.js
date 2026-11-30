@@ -3,7 +3,9 @@
 import { $, applyIcons, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
 import { AUDIO, SAMPLE_RATE, WORLD } from './shared.js';
-import { createRoom, GRAPHICS, savedGraphics } from './room.js';
+import { createRoom, GRAPHICS, savedGraphics, savedPovSensitivity } from './room.js';
+import { initSettings } from './settings.js';
+import { createChat } from './chat.js';
 import { createVoice } from './voice.js';
 import { createDj } from './dj.js';
 import { createStream } from './stream.js';
@@ -53,6 +55,14 @@ const lastAudio = { vol: -1, pan: 0, shown: '' }; // derniers volume, placement 
 // Qualité graphique (Réglages)
 $('#graphics').append(...GRAPHICS.map(([k, label]) => Object.assign(document.createElement('option'), { value: k, textContent: label, selected: k === savedGraphics() })));
 $('#graphics').onchange = (e) => { room.setGraphics(e.target.value); e.target.blur(); };
+// Sensibilité de la souris en vue à la première personne (Réglages → Contrôles)
+const povSens = $('#povSens'), povSensVal = $('#povSensVal');
+const showPovSens = () => { povSensVal.textContent = `${Math.round(povSens.value * 100)} %`; };
+povSens.value = String(savedPovSensitivity());
+showPovSens();
+povSens.oninput = () => { room.setPovSensitivity(povSens.value); showPovSens(); };
+initSettings();
+const chat = createChat({ pod: $('#podChat'), badge: $('#chatBadge'), myId: () => room.me.id, notify: (t) => toast(t) });
 initPanels();
 createLookEditor({ button: $('#lookBtn'), room, notify: (t) => toast(t) });
 const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), boxNameAt: (x, y) => room.boxNameAt(x, y) });
@@ -61,6 +71,7 @@ applyIcons();
 
 // Diagnostic (adresse se terminant par #stats) : images par seconde, appels de dessin et triangles.
 if (location.hash === '#stats') {
+  window.pmRoom = room; // diagnostic et tests de bout en bout (déplacer son personnage : pmRoom.goTo(x, y))
   const box = document.createElement('div');
   box.className = 'stats';
   document.body.append(box);
@@ -162,6 +173,7 @@ function enterRoom() {
     for (const [id, look] of Object.entries(w.looks || {})) room.setPeerLook(id, look);
     (w.boxNames || []).forEach((name, b) => room.setBoxName(b, name));
     (w.boxThemes || []).forEach((theme, b) => room.setBoxTheme(b, theme));
+    chat.setAll(w.chat);
     nowPlaying = w.nowPlaying || '';
     setDj(w.dj);
     setConn(null);
@@ -187,6 +199,8 @@ function enterRoom() {
     boxPanel.renamed(box, name, by, byId);
   });
   es.addEventListener('board', (e) => room.boardRemote(JSON.parse(e.data)));
+  es.addEventListener('chat', (e) => chat.receive(JSON.parse(e.data)));
+  es.addEventListener('channels', (e) => chat.setChannels(JSON.parse(e.data)));
   es.addEventListener('lights', (e) => room.setLights(JSON.parse(e.data)));
   es.addEventListener('dj', (e) => setDj(JSON.parse(e.data)));
   es.addEventListener('nowplaying', (e) => { nowPlaying = JSON.parse(e.data).title || ''; renderMusic(); });

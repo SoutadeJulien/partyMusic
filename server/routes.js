@@ -4,7 +4,7 @@
 //   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, look
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, look, chat, channels
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
 //   POST /api/lights      { mode, color }      pour tout le monde
@@ -17,6 +17,9 @@
 //   POST /api/screen      { on, quality? }     partager son écran dans son box (qualité : SCREEN_QUALITIES) -> 409 { error: 'box' | 'full' }
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
 //   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
+//   POST /api/chat        { channel, text }    message dans un salon -> 429 trop rapide ou salon inconnu (événement chat)
+//   POST /api/channel     { op: 'create', name } | { op: 'rename', id, name } | { op: 'delete', id }
+//                         -> 409 { error: 'unknown' | 'default' | 'full' }, 429 { error: 'slow' } (événement channels)
 //   WS   /api/audio       paquets Opus binaires (voir room.relayAudio)
 //   WS   /api/screen      partage d'écran : images VP8 et son Opus (voir room.relayScreen)
 //
@@ -87,6 +90,23 @@ const ACTIONS = {
       const t = v.validBoxTheme(body);
       if (!t) return 400;
       if (!room.setBoxTheme(me, t)) return 403;
+    },
+  },
+  '/api/chat': {
+    limit: 4096,
+    run(room, me, body) {
+      const m = v.validChatMessage(body);
+      if (!m) return 400;
+      if (!room.sendChat(me, m)) return 429;
+    },
+  },
+  '/api/channel': {
+    limit: SMALL,
+    run(room, me, body) {
+      const op = v.validChannelOp(body);
+      if (!op) return 400;
+      const r = room.channelOp(me, op);
+      if (r !== true) return [r === 'slow' ? 429 : 409, r];
     },
   },
   '/api/screen': {

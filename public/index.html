@@ -72,7 +72,6 @@
         <button type="button" class="pod-head" title="Présents (P)"><span data-icon="users"></span><span id="peopleCount">1</span><span class="key">P</span></button>
         <div class="pod-body">
           <ul id="peopleList" class="people"></ul>
-          <div id="voiceSlot"></div>
         </div>
       </section>
       <button type="button" id="soundBtn" class="mic" title="Couper tout le son (H)"><span data-icon="headphones"></span></button>
@@ -92,22 +91,46 @@
     </div>
 
     <div class="corner bottom-right">
+      <section class="pod" id="podChat" data-key="KeyT">
+        <button type="button" class="pod-head" title="Chat (T)"><span data-icon="message-square"></span><span id="chatBadge" class="badge hidden"></span><span class="key">T</span></button>
+        <div class="pod-body chat"></div>
+      </section>
       <section class="pod" id="podSettings" data-open-first-visit>
-        <button type="button" class="pod-head" title="Aide et réglages"><span data-icon="settings"></span></button>
-        <div class="pod-body help">
-          <h2>Commandes</h2>
-          <ul>
-            <li><b>Flèches, ZQSD / WASD</b> ou <b>clic</b> au sol : se déplacer</li>
-            <li><b>Clic droit glissé</b> : tourner la caméra · <b>molette</b> : zoom · <b>C</b> : recentrer</li>
-            <li><b>V</b> : vue à la première personne (clic : regarder à la souris, <b>Échap</b> : libérer la souris)</li>
-            <li><b>1 à 8</b> : danser · <b>M</b> : micro (casque conseillé) · <b>H</b> : couper tout le son</li>
-            <li><b>E</b> : s'asseoir (poste, table de réunion), écrire au tableau</li>
-            <li><b>B</b> : panneau du box (nom, partage d'écran, volumes) · clic sur la télé : écrans en grand</li>
-            <li><b>P</b> : présents · <b>L</b> : lumières (dans le club) · <b>Échap</b> : tout replier</li>
-          </ul>
-          <label class="slider">Graphismes <select id="graphics" aria-label="Qualité graphique"></select></label>
-          <button type="button" id="lookBtn"><span data-icon="shirt"></span>Mon personnage</button>
-          <button type="button" id="leaveBtn"><span data-icon="log-out"></span>Quitter la salle</button>
+        <button type="button" class="pod-head" title="Réglages et aide"><span data-icon="settings"></span></button>
+        <div class="pod-body settings">
+          <div class="settings-tabs" role="tablist" aria-label="Réglages">
+            <button type="button" role="tab" data-tab="sound"><span data-icon="volume-2"></span>Son</button>
+            <button type="button" role="tab" data-tab="display"><span data-icon="monitor"></span>Affichage</button>
+            <button type="button" role="tab" data-tab="controls"><span data-icon="gamepad-2"></span>Contrôles</button>
+            <button type="button" role="tab" data-tab="help"><span data-icon="keyboard"></span>Aide</button>
+          </div>
+          <div class="settings-panel" role="tabpanel" data-tab="sound">
+            <div id="voiceSlot"></div>
+            <p class="note muted">Volume de la musique : panneau Musique (en haut à gauche). Volumes des écrans et de la musique dans un box : panneau du box.</p>
+          </div>
+          <div class="settings-panel" role="tabpanel" data-tab="display">
+            <label class="slider">Graphismes <select id="graphics" aria-label="Qualité graphique"></select></label>
+            <p class="note muted">PC portable ou ventilateur bruyant : « Économie ».</p>
+          </div>
+          <div class="settings-panel" role="tabpanel" data-tab="controls">
+            <label class="slider" title="Vitesse à laquelle la souris fait tourner le regard en vue à la première personne (V)">Souris (POV)
+              <input type="range" id="povSens" min="0.2" max="3" step="0.05" aria-label="Sensibilité de la souris en vue à la première personne"><output id="povSensVal"></output></label>
+          </div>
+          <div class="settings-panel help" role="tabpanel" data-tab="help">
+            <ul>
+              <li><b>Flèches, ZQSD / WASD</b> ou <b>clic</b> au sol : se déplacer</li>
+              <li><b>Clic droit glissé</b> : tourner la caméra · <b>molette</b> : zoom · <b>C</b> : recentrer</li>
+              <li><b>V</b> : vue à la première personne (clic : regarder à la souris, <b>Échap</b> : libérer la souris)</li>
+              <li><b>1 à 8</b> : danser · <b>M</b> : micro (casque conseillé) · <b>H</b> : couper tout le son</li>
+              <li><b>E</b> : s'asseoir ou se relever (poste, table, banc), écrire au tableau</li>
+              <li><b>B</b> : panneau du box (nom, partage d'écran, volumes) · clic sur la télé : écrans en grand</li>
+              <li><b>T</b> : chat · <b>P</b> : présents · <b>L</b> : lumières (dans le club) · <b>Échap</b> : tout replier</li>
+            </ul>
+          </div>
+          <div class="row settings-foot">
+            <button type="button" id="lookBtn"><span data-icon="shirt"></span>Mon personnage</button>
+            <button type="button" id="leaveBtn"><span data-icon="log-out"></span>Quitter la salle</button>
+          </div>
         </div>
       </section>
     </div>

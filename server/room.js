@@ -1,5 +1,5 @@
 // État partagé de la salle : participants, DJ, titre en cours, lumières, tableau blanc, postes,
-// noms des box, partages d'écran et allure des personnages.
+// noms des box, partages d'écran, allure des personnages et chat (salons et messages, gardés en base).
 // Les entrées sont déjà validées (validate.js) : ce module ne fait que les transitions d'état et la diffusion.
 import crypto from 'node:crypto';
 import { emit, ssePing } from './http.js';
@@ -8,6 +8,7 @@ import { OFFLINE_GRACE } from './config.js';
 import {
   AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
   BOX_NAMES, DEFAULT_BOX_THEMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, DEFAULT_SCREEN_QUALITY, screenBytes, boxAt, voiceReaches,
+  CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL,
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
@@ -53,6 +54,12 @@ export function createRoom({ store }) {
   let peersDirty = false;
 
   const online = () => [...listeners.values()].filter((l) => l.sse);
+  /** Salons et derniers messages de chacun (arrivée dans la salle). */
+  const chatState = () => {
+    const channels = store.chatChannels();
+    return { channels, messages: channels.flatMap((c) => store.chatHistory(c.id, CHAT_HISTORY)) };
+  };
+
   function broadcast(event, data, exceptId = null) {
     for (const l of listeners.values()) if (l.sse && l.id !== exceptId) emit(l.sse, event, data);
   }
@@ -114,6 +121,8 @@ export function createRoom({ store }) {
           boxTheme: createRateLimiter(1, 4),
           look: createRateLimiter(1, 5),
           voiceState: createRateLimiter(5, 10),
+          chat: createRateLimiter(2, 8),        // messages : 2 par seconde, rafales de 8
+          channels: createRateLimiter(0.2, 5),  // salons créés, renommés, supprimés : 1 toutes les 5 s, rafales de 5
         },
       };
       listeners.set(l.id, l);
@@ -129,6 +138,7 @@ export function createRoom({ store }) {
       emit(res, 'welcome', {
         id: l.id, name: l.name, x: l.x, y: l.y, dance: l.dance, seat: l.seat,
         nowPlaying, lights, board, dj: djInfo(), boxNames, boxThemes, look: l.look,
+        chat: chatState(),
         // allures des autres : envoyées à part, pas dans « peers » qui part 10 fois par seconde
         looks: Object.fromEntries(online().filter((o) => o.look && o.id !== l.id).map((o) => [o.id, o.look])),
       });
@@ -230,6 +240,26 @@ export function createRoom({ store }) {
     },
 
     /** Changement des lumières pour tous (ignoré silencieusement en cas de rafale). */
+    /** Message de chat (validChatMessage). false : trop rapide ou salon inconnu. */
+    sendChat(l, { channel, text }) {
+      if (!store.chatChannels().some((c) => c.id === channel) || !l.limits.chat()) return false;
+      const m = store.addMessage(channel, l.name, text, Date.now());
+      broadcast('chat', { ...m, authorId: l.id });
+      return true;
+    },
+    /** Créer, renommer, supprimer un salon (validChannelOp). Renvoie true, ou un motif d'erreur. */
+    channelOp(l, op) {
+      const channels = store.chatChannels();
+      if (op.op !== 'create' && !channels.some((c) => c.id === op.id)) return 'unknown';
+      if (op.op !== 'create' && op.id === CHAT_DEFAULT_CHANNEL) return 'default'; // « général » reste tel quel
+      if (op.op === 'create' && channels.length >= CHAT_CHANNELS_MAX) return 'full';
+      if (!l.limits.channels()) return 'slow';
+      if (op.op === 'create') store.addChannel(op.name, l.name);
+      else if (op.op === 'rename') store.renameChannel(op.id, op.name, l.name);
+      else store.deleteChannel(op.id);
+      broadcast('channels', { channels: store.chatChannels(), op: op.op, id: op.id ?? null, by: l.name });
+      return true;
+    },
     setLights(l, next) {
       if (!l.limits.lights()) return;
       lights = { ...next, by: l.name };

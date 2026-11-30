@@ -1,7 +1,7 @@
 // Validation des données reçues des navigateurs : tout ce qui entre passe par ici.
 // Chaque fonction renvoie une valeur propre, ou null si la donnée est invalide.
 import {
-  BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, BOX_THEMES, SKINS, HAIRS, CLOTHES, OUTFITS, SCALE_RANGE, DANCES, DANCE_POWERS, LIGHT_MODES,
+  BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, CHAT_TEXT_MAX, CHAT_CHANNEL_MAX, BOX_THEMES, SKINS, HAIRS, CLOTHES, OUTFITS, SCALE_RANGE, DANCES, DANCE_POWERS, LIGHT_MODES,
   BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_ERASER_W, BOARD_TEXT_SIZES, BOARD_TEXT_MAX, BOARD_LINE_MAX,
 } from '../public/shared.js';
 
@@ -31,6 +31,28 @@ export function validBoxName(body) {
   const box = body?.box;
   if (!Number.isInteger(box) || box < 0 || box >= BOXES.length || typeof body?.name !== 'string') return null;
   return { box, name: body.name.replace(CONTROL_CHARS, '').replace(/[<>]/g, '').trim().slice(0, BOX_NAME_MAX) };
+}
+
+/** Message de chat : { channel, text }. Retours à la ligne gardés (3 au plus d'affilée), autres caractères de contrôle retirés. */
+export function validChatMessage(body) {
+  const channel = body?.channel;
+  if (!Number.isSafeInteger(channel) || channel < 1 || typeof body?.text !== 'string') return null;
+  const text = body.text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '')
+    .replace(/\n{4,}/g, '\n\n\n').trim().slice(0, CHAT_TEXT_MAX);
+  return text ? { channel, text } : null;
+}
+
+/** Nom de salon : une ligne, sans < >, 1 à CHAT_CHANNEL_MAX caractères. null si vide ou invalide. */
+export const cleanChannelName = (n) => (typeof n === 'string' && n.replace(/\s+/g, ' ').replace(CONTROL_CHARS, '').replace(/[<>]/g, '').trim().slice(0, CHAT_CHANNEL_MAX)) || null;
+
+/** Opération sur les salons : { op: 'create', name } | { op: 'rename', id, name } | { op: 'delete', id }. null si invalide. */
+export function validChannelOp(body) {
+  const id = body?.id;
+  if (body?.op === 'create') { const name = cleanChannelName(body.name); return name && { op: 'create', name }; }
+  if (!Number.isSafeInteger(id) || id < 1) return null;
+  if (body?.op === 'rename') { const name = cleanChannelName(body.name); return name && { op: 'rename', id, name }; }
+  if (body?.op === 'delete') return { op: 'delete', id };
+  return null;
 }
 
 /** Thème d'un box : { box, theme }. null si invalide. */

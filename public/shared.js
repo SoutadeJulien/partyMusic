@@ -30,6 +30,14 @@ export const BOX_CORRIDOR = 1.6;             // couloir central : z de -1.6 à 1
 export const BOX_BACK = 9.95;                // mur du fond
 export const BOX_NAMES = ['Atlas', 'Boréal', 'Cobalt', 'Delta', 'Écho', 'Fjord'];
 export const BOX_NAME_MAX = 24;
+
+// ---------- chat (salons créés, renommés, supprimés par n'importe qui) ----------
+export const CHAT_TEXT_MAX = 500;         // caractères par message
+export const CHAT_CHANNEL_MAX = 32;       // caractères par nom de salon
+export const CHAT_CHANNELS_MAX = 20;      // salons au plus
+export const CHAT_HISTORY = 100;          // messages par salon envoyés à l'arrivée
+export const CHAT_KEEP = 1000;            // messages gardés par salon (les plus anciens sont effacés)
+export const CHAT_DEFAULT_CHANNEL = 1;    // « général » : ni renommable ni supprimable
 /** Thèmes de décoration des box (public/themes.js) : [clé, libellé]. */
 export const BOX_THEMES = [
   ['office', 'Bureau'], ['zen', 'Jungle zen'], ['lounge', 'Lounge'], ['cafe', 'Café'], ['library', 'Bibliothèque'],
