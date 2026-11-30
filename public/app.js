@@ -70,21 +70,30 @@ const chat = createChat({
     ding();
   },
 });
-/** Deux notes brèves et douces (mention dans le chat), dans le volume général. */
-function ding() {
+/** Notes brèves et douces ([fréquence, décalage en s]), dans le volume général ; rien si le son est coupé. */
+function chime(notes, volume = 0.18) {
   if (!ctx || !speakers || deaf) return;
   const t = ctx.currentTime;
-  [[880, 0], [1320, 0.09]].forEach(([f, dt]) => {
+  for (const [f, dt] of notes) {
     const o = new OscillatorNode(ctx, { type: 'sine', frequency: f });
     const g = new GainNode(ctx, { gain: 0 });
     g.gain.setValueAtTime(0, t + dt);
-    g.gain.linearRampToValueAtTime(0.18, t + dt + 0.01);
+    g.gain.linearRampToValueAtTime(volume, t + dt + 0.01);
     g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.25);
     o.connect(g).connect(speakers);
     o.start(t + dt);
     o.stop(t + dt + 0.3);
-  });
+  }
 }
+const ding = () => chime([[880, 0], [1320, 0.09]]);               // mention dans le chat
+const joinSound = () => chime([[523, 0], [659, 0.08], [784, 0.16]], 0.12);  // arrivée : do mi sol, montant
+const leaveSound = () => chime([[784, 0], [659, 0.08], [523, 0.16]], 0.12); // départ : sol mi do, descendant
+
+// Sons d'arrivée et de départ (Réglages → Son), activés par défaut
+const PRESENCE_KEY = 'pm_presence_sound';
+const presenceBox = $('#presenceSound');
+presenceBox.checked = localStorage.getItem(PRESENCE_KEY) !== '0';
+presenceBox.onchange = () => localStorage.setItem(PRESENCE_KEY, presenceBox.checked ? '1' : '0');
 initPanels();
 createLookEditor({ button: $('#lookBtn'), room, notify: (t) => toast(t) });
 const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), boxNameAt: (x, y) => room.boxNameAt(x, y) });
@@ -116,7 +125,7 @@ setInterval(() => $('#clubControls').classList.toggle('hidden', room.me.x > WORL
 
 // ---------- connexion ----------
 
-$('#name').value = localStorage.getItem('pm_name') || '';
+if (!$('#name').value) $('#name').value = localStorage.getItem('pm_name') || ''; // sans écraser un prénom déjà tapé pendant le chargement
 api.me().then((r) => {
   if (r.ok) $('#codeField').classList.add('hidden'); // session encore valide
 }).catch(() => {});
@@ -223,6 +232,12 @@ function enterRoom() {
   });
   es.addEventListener('board', (e) => room.boardRemote(JSON.parse(e.data)));
   es.addEventListener('chat', (e) => chat.receive(JSON.parse(e.data)));
+  // quelqu'un entre dans la salle ou la quitte (pas une simple reconnexion : le serveur ne l'annonce pas)
+  es.addEventListener('presence', (e) => {
+    const { op, name } = JSON.parse(e.data);
+    if (!presenceBox.checked) return;
+    if (op === 'join') { joinSound(); toast(`${name} a rejoint la salle`); } else { leaveSound(); toast(`${name} a quitté la salle`); }
+  });
   es.addEventListener('channels', (e) => chat.setChannels(JSON.parse(e.data)));
   es.addEventListener('lights', (e) => room.setLights(JSON.parse(e.data)));
   es.addEventListener('dj', (e) => setDj(JSON.parse(e.data)));

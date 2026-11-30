@@ -487,3 +487,21 @@ test('sécurité : une session expire côté serveur après SESSION_MAX_AGE', as
   assert.ok(app.room.byToken(token));
   assert.equal(app.room.byToken(token, Date.now() + SESSION_MAX_AGE * 1000 + 1000), undefined);
 });
+
+test('présence : arrivée et départ annoncés aux autres, pas une simple reconnexion', async () => {
+  const a = await client('Témoin', 'test2345', '10.0.8.1');
+  await a.openEvents();
+  const b = await client('Arrivant', 'test2345', '10.0.8.2');
+  await b.openEvents();
+  assert.deepEqual(await a.next('presence', (d) => d.id === b.id), { op: 'join', id: b.id, name: 'Arrivant' });
+
+  // même personne, nouvel onglet (même adresse) : ni départ ni arrivée annoncés
+  const b2 = await client('Arrivant', 'test2345', '10.0.8.2');
+  await b2.openEvents();
+  await sleep(150);
+  assert.ok(!a.events.some((e) => e.type === 'presence' && (e.data.id === b.id || e.data.id === b2.id)));
+
+  assert.equal((await b2.post('/api/leave', {})).status, 200);
+  assert.deepEqual(await a.next('presence', (d) => d.id === b2.id), { op: 'leave', id: b2.id, name: 'Arrivant' });
+  a.close(); b.close?.(); b2.close?.();
+});

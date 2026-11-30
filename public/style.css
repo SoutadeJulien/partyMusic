@@ -338,3 +338,5 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 .chat-suggest { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); max-height: 180px; overflow-y: auto; }
 .chat-suggest li { padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .chat-suggest li.on, .chat-suggest li:hover { background: var(--bg); color: var(--accent); font-weight: 600; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.check input { margin: 0; accent-color: var(--accent); }
