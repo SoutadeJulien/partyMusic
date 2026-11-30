@@ -85,7 +85,7 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 ## Utiliser
 
 1. Ouvrir l'adresse, saisir son prénom et le code d'accès.
-2. Se déplacer avec les **flèches**, **ZQSD** (AZERTY) / **WASD** (QWERTY), ou en **cliquant** sur le sol. La **molette** rapproche ou éloigne la caméra, le **clic droit maintenu** la fait tourner, la **touche C** la recentre.
+2. Se déplacer avec les **flèches**, **ZQSD** (AZERTY) / **WASD** (QWERTY), ou en **cliquant** sur le sol. La **molette** rapproche ou éloigne la caméra, le **clic droit maintenu** la fait tourner, la **touche C** la recentre. La **touche V** passe en **vue à la première personne** (POV) : un clic capture la souris pour regarder autour, ZQSD avance dans la direction du regard, un clic vise au centre de l'écran (sol, tableau, télé) ; **Échap** libère la souris, **V** revient à la vue normale.
    L'interface est repliée en pastilles dans les coins : un clic (ou sa touche) ouvre un panneau, **Échap** replie tout. L'aide des commandes est dans le panneau **Réglages** (roue dentée).
 3. **Diffuser** : panneau **Musique** en haut à gauche, bouton **Diffuser ma musique**, puis :
    - **Capturer un onglet** (Spotify web, YouTube…) : choisir l'onglet et cocher *Partager l'audio de l'onglet* — conseillé ;

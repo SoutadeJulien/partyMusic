@@ -31,6 +31,11 @@ const HALF = (WORLD / 2) * METERS_PER_UNIT;
 
 // Caméra orbitale autour du joueur : yaw = rotation autour de lui (0 = vue depuis le sud), pitch = inclinaison.
 const CAM_PITCH = Math.atan2(7.5, 9), CAM_DIST = Math.hypot(7.5, 9);
+// Vue à la première personne (touche V) : caméra dans les yeux, même yaw (on regarde vers -sin(yaw), -cos(yaw)),
+// lookPitch = regard vers le haut (+) ou le bas (-). La souris (pointeur verrouillé) fait regarder autour.
+const POV_LOOK = 0.0025;      // radians par pixel de souris
+const POV_PITCH_MAX = 1.35;
+const NEAR = 0.5, POV_NEAR = 0.12; // plan proche : plus près en POV, pour ne pas couper un mur que l'on longe
 
 // e.code = position physique : ZQSD sur AZERTY = WASD sur QWERTY
 const MOVE = {
@@ -60,6 +65,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   let lights = { ...DEFAULT_LIGHTS };
   let djId = null;
   let zoom = 1, yaw = 0, pitch = CAM_PITCH;
+  let pov = false, lookPitch = 0, eyeY = 1.6;
   const boxNames = [...BOX_NAMES];
   const boxThemes = [...DEFAULT_BOX_THEMES];
   const looks = new Map(); // id -> allure choisie (« Mon personnage »), absente : tirée du prénom
@@ -112,8 +118,9 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   // Brouillard de la couleur de l'horizon du ciel (atténué comme lui) : au loin, le sol se fond dans le ciel,
   // sans bande noire entre les deux.
   scene.fog = new THREE.FogExp2(0x29355f, 0.02);
-  const camera = new THREE.PerspectiveCamera(48, 1, 0.5, 200); // plan proche à 0,5 m : meilleure précision de profondeur
+  const camera = new THREE.PerspectiveCamera(48, 1, NEAR, 200); // plan proche à 0,5 m : meilleure précision de profondeur
   camera.position.set(0, 8, 18);
+  camera.rotation.order = 'YXZ'; // POV : tourner (yaw) puis lever les yeux (pitch), sans roulis
 
   let composer = null, env = null;
   if (renderer) {
@@ -171,6 +178,33 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   const meAvatar = createAvatar(scene, 'Vous', AVATAR_COLORS.me);
 
+  // ---------- vue à la première personne ----------
+
+  // viseur au centre de l'écran, pendant que la souris est capturée
+  const crosshair = document.createElement('div');
+  crosshair.className = 'crosshair hidden';
+  stage.append(crosshair);
+  const locked = () => document.pointerLockElement === canvas;
+  const releasePointer = () => { if (locked()) document.exitPointerLock(); };
+  const showCrosshair = () => crosshair.classList.toggle('hidden', !(pov && locked()));
+  document.addEventListener('pointerlockchange', showCrosshair);
+  function setPov(on) {
+    if (pov === on) return;
+    pov = on;
+    meAvatar.group.visible = !on; // on ne voit pas l'intérieur de sa propre tête
+    camera.near = on ? POV_NEAR : NEAR;
+    camera.updateProjectionMatrix();
+    if (on) {
+      lookPitch = 0;
+      if (me.seat !== null) yaw = seats[me.seat].heading + Math.PI; // assis : face à son bureau
+      flash('Vue à la 1re personne : clic pour regarder à la souris, V pour revenir');
+    } else {
+      releasePointer();
+      flash('Vue normale');
+    }
+    showCrosshair();
+  }
+
   function applyLights(l) {
     lights = l;
     lightBar.update(l);
@@ -218,10 +252,11 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   addEventListener('keydown', (e) => {
     if (!isActive() || shortcutsBlocked(e)) return; // pas pendant une saisie (nom du box…)
-    if (e.code === 'KeyC' && !e.repeat) { yaw = 0; pitch = CAM_PITCH; zoom = 1; return; }
+    if (e.code === 'KeyC' && !e.repeat) { if (pov) lookPitch = 0; else { yaw = 0; pitch = CAM_PITCH; zoom = 1; } return; }
+    if (e.code === 'KeyV' && !e.repeat) { setPov(!pov); return; }
     if (e.code === 'KeyE' && !e.repeat) {
       if (me.seat !== null) { standUp(); return; }
-      if (office.nearBoard(me.x, me.y)) { keys.clear(); board.open(); return; }
+      if (office.nearBoard(me.x, me.y)) { keys.clear(); releasePointer(); board.open(); return; }
       const st = nearSeat();
       if (st) { if (seatTaken(st.id)) flash('Poste occupé'); else sitDown(st); }
       return;
@@ -254,10 +289,18 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   let orbit = null; // glissé en cours (clic droit)
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  const look = (mx, my) => {
+    yaw -= mx * POV_LOOK;
+    lookPitch = Math.min(POV_PITCH_MAX, Math.max(-POV_PITCH_MAX, lookPitch - my * POV_LOOK));
+  };
   canvas.addEventListener('pointermove', (e) => {
+    if (pov && locked()) { look(e.movementX, e.movementY); return; }
     if (!orbit) return;
-    yaw -= (e.clientX - orbit.x) * 0.006;
-    pitch = Math.min(1.35, Math.max(0.2, pitch + (e.clientY - orbit.y) * 0.004));
+    if (pov) look((e.clientX - orbit.x) * 2.4, (e.clientY - orbit.y) * 2.4); // clic droit glissé, sans capture
+    else {
+      yaw -= (e.clientX - orbit.x) * 0.006;
+      pitch = Math.min(1.35, Math.max(0.2, pitch + (e.clientY - orbit.y) * 0.004));
+    }
     orbit = { x: e.clientX, y: e.clientY };
   });
   const endOrbit = () => { orbit = null; };
@@ -271,12 +314,17 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       return;
     }
     if (e.button !== 0) return;
+    if (pov && !locked()) { // premier clic en POV : la souris fait regarder autour (Échap pour la libérer)
+      canvas.requestPointerLock()?.catch?.(() => {});
+      return;
+    }
     const r = canvas.getBoundingClientRect();
-    pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    if (pov) pointer.set(0, 0); // souris capturée : on vise le centre de l'écran
+    else pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    if (office.nearBoard(me.x, me.y) && raycaster.intersectObject(office.boardMesh).length) { board.open(); return; }
+    if (office.nearBoard(me.x, me.y) && raycaster.intersectObject(office.boardMesh).length) { releasePointer(); board.open(); return; }
     const box = boxAt(me.x, me.y);
-    if (box >= 0 && raycaster.intersectObject(office.tvs[box].mesh).length) { onTvClick(box); return; }
+    if (box >= 0 && raycaster.intersectObject(office.tvs[box].mesh).length) { releasePointer(); onTvClick(box); return; }
     if (raycaster.ray.intersectPlane(floorPlane, hitPoint)) {
       standUp();
       goTo(toUnits(hitPoint.x), toUnits(hitPoint.z));
@@ -285,6 +333,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (pov) return;
     zoom = Math.min(1.8, Math.max(0.55, zoom * (e.deltaY > 0 ? 1.08 : 0.93)));
   }, { passive: false });
 
@@ -401,13 +450,22 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     if (!target) marker.visible = false;
     marker.scale.setScalar(1 + 0.15 * Math.sin(t * 6));
 
-    // caméra à la troisième personne, derrière et au-dessus du joueur
-    const mx = toMeters(me.x), mz = toMeters(me.y);
-    camTarget.set(mx, 0.6, mz);
-    const dist = CAM_DIST * zoom * Math.max(1, 1 / Math.sqrt(camera.aspect)); // écran en portrait : reculer
-    camPos.set(mx + Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist, mz + Math.cos(yaw) * Math.cos(pitch) * dist);
-    camera.position.lerp(camPos, 1 - Math.exp(-dt * 4));
-    camera.lookAt(camTarget);
+    if (pov) {
+      // dans les yeux : hauteur de la tête (assis, debout, taille du personnage), lissée pour ne pas tanguer en dansant
+      const head = meAvatar.h.head.getWorldPosition(camPos).y + 0.04;
+      eyeY += (head - eyeY) * Math.min(1, dt * 8);
+      const g = meAvatar.group.position; // position affichée (la place, si l'on est assis)
+      camera.position.set(g.x - Math.sin(yaw) * 0.1, eyeY, g.z - Math.cos(yaw) * 0.1);
+      camera.rotation.set(lookPitch, yaw, 0);
+    } else {
+      // caméra à la troisième personne, derrière et au-dessus du joueur
+      const mx = toMeters(me.x), mz = toMeters(me.y);
+      camTarget.set(mx, 0.6, mz);
+      const dist = CAM_DIST * zoom * Math.max(1, 1 / Math.sqrt(camera.aspect)); // écran en portrait : reculer
+      camPos.set(mx + Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist, mz + Math.cos(yaw) * Math.cos(pitch) * dist);
+      camera.position.lerp(camPos, 1 - Math.exp(-dt * 4));
+      camera.lookAt(camTarget);
+    }
     renderer.info.reset();
     composer.render(dt);
   }
@@ -431,6 +489,9 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     setLights: applyLights,
     stats: () => renderer?.info.render, // diagnostic (nombre d'appels de dessin)
     getYaw: () => yaw,
+    /** Vue à la première personne (touche V). */
+    setPov,
+    isPov: () => pov,
     setDance(d) { if (d) { Object.assign(me.dance, d); danceBar.update(me.dance); } },
     /** Poste occupé au retour d'une reconnexion. */
     setSeat(id) {
