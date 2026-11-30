@@ -42,4 +42,8 @@ export const api = {
   voiceState: (mic, deaf) => send('/api/voicestate', { mic, deaf }),
   /** Son personnage (null : celui tiré du prénom). Résout avec la réponse. */
   look: (look) => post('/api/look', { look }),
+  /** Message de chat. Résout avec la réponse : 429 si trop rapide. */
+  chat: (channel, text) => post('/api/chat', { channel, text }),
+  /** Salons : { op: 'create', name } | { op: 'rename', id, name } | { op: 'delete', id }. Résout avec la réponse. */
+  channel: (op) => post('/api/channel', op),
 };

@@ -1,22 +1,25 @@
 // Routes HTTP et WebSocket. Toutes les routes POST exigent la même origine (anti-CSRF) ;
 // toutes sauf /api/join exigent une session (cookie pm_session).
 //
-//   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 429 bloqué | 503 salle pleine
+//   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 409 prénom déjà présent | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, look
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, look, chat, channels
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
 //   POST /api/lights      { mode, color }      pour tout le monde
 //   POST /api/seat        { seat | null }      -> 409 si le poste est pris
 //   POST /api/board       { op: 'add', item } | { op: 'clear' }  -> 429 si trop rapide
-//   POST /api/dj          { on: boolean }      prendre la main / la rendre
-//   POST /api/nowplaying  { title }            -> 409 si l'on n'est pas le DJ
+//   POST /api/dj          { on: boolean }      prendre la main / la rendre -> 429 si trop rapide
+//   POST /api/nowplaying  { title }            -> 409 si l'on n'est pas le DJ (ou trop rapide)
 //   POST /api/boxname     { box, name }        renommer le box où l'on est (nom vide : nom d'origine) -> 403 sinon
 //   POST /api/boxtheme    { box, theme }       décoration du box où l'on est (BOX_THEMES) -> 403 sinon
 //   POST /api/screen      { on, quality? }     partager son écran dans son box (qualité : SCREEN_QUALITIES) -> 409 { error: 'box' | 'full' }
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
 //   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
+//   POST /api/chat        { channel, text }    message dans un salon -> 429 trop rapide ou salon inconnu (événement chat)
+//   POST /api/channel     { op: 'create', name } | { op: 'rename', id, name } | { op: 'delete', id }
+//                         -> 409 { error: 'unknown' | 'default' | 'full' }, 429 { error: 'slow' } (événement channels)
 //   WS   /api/audio       paquets Opus binaires (voir room.relayAudio)
 //   WS   /api/screen      partage d'écran : images VP8 et son Opus (voir room.relayScreen)
 //
@@ -56,7 +59,7 @@ const ACTIONS = {
       if (!room.boardOp(me, op)) return 429;
     },
   },
-  '/api/dj': { limit: SMALL, run: (room, me, body) => { if (typeof body?.on === 'boolean') room.claimDj(me, body.on); } },
+  '/api/dj': { limit: SMALL, run: (room, me, body) => { if (typeof body?.on !== 'boolean') return 400; if (!room.claimDj(me, body.on)) return 429; } },
   '/api/nowplaying': { limit: 4096, run: (room, me, body) => { if (!room.setNowPlaying(me, v.cleanTitle(body?.title))) return 409; } },
   '/api/boxname': {
     limit: SMALL,
@@ -87,6 +90,23 @@ const ACTIONS = {
       const t = v.validBoxTheme(body);
       if (!t) return 400;
       if (!room.setBoxTheme(me, t)) return 403;
+    },
+  },
+  '/api/chat': {
+    limit: 4096,
+    run(room, me, body) {
+      const m = v.validChatMessage(body);
+      if (!m) return 400;
+      if (!room.sendChat(me, m)) return 429;
+    },
+  },
+  '/api/channel': {
+    limit: SMALL,
+    run(room, me, body) {
+      const op = v.validChannelOp(body);
+      if (!op) return 400;
+      const r = room.channelOp(me, op);
+      if (r !== true) return [r === 'slow' ? 429 : 409, r];
     },
   },
   '/api/screen': {
@@ -128,8 +148,14 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
     guard.succeed(ip);
     const old = sessionOf(req);
     if (old) room.remove(old);
+    const name = v.cleanName(body?.name);
+    // un prénom = une personne connectée : personne ne parle (ni n'écrit dans le chat) sous le nom d'un autre présent
+    // même adresse IP : c'est sans doute la même personne (nouvel onglet, PC sorti de veille) ; on remplace l'ancienne session
+    const twin = room.onlineByName(name);
+    if (twin && twin.ip === ip) room.remove(twin);
+    else if (twin) return send(res, 409, { error: `« ${name} » est déjà dans la salle : choisis un autre prénom (ou ajoute une initiale).` });
     if (room.isFull()) return send(res, 503, { error: 'La salle est pleine.' });
-    const l = room.join(v.cleanName(body?.name));
+    const l = room.join(name, ip);
     return send(res, 200, { id: l.id, name: l.name }, { 'Set-Cookie': sessionCookie(l.token) });
   }
 

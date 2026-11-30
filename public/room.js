@@ -33,7 +33,10 @@ const HALF = (WORLD / 2) * METERS_PER_UNIT;
 const CAM_PITCH = Math.atan2(7.5, 9), CAM_DIST = Math.hypot(7.5, 9);
 // Vue à la première personne (touche V) : caméra dans les yeux, même yaw (on regarde vers -sin(yaw), -cos(yaw)),
 // lookPitch = regard vers le haut (+) ou le bas (-). La souris (pointeur verrouillé) fait regarder autour.
-const POV_LOOK = 0.0025;      // radians par pixel de souris
+const POV_LOOK = 0.0025;      // radians par pixel de souris, à la sensibilité 1 (réglable : Réglages → Contrôles)
+const POV_SENS_KEY = 'pm_pov_sensitivity';
+/** Sensibilité de la souris en POV (0,2 à 3), mémorisée. */
+export const savedPovSensitivity = () => Math.min(3, Math.max(0.2, Number(localStorage.getItem(POV_SENS_KEY)) || 1));
 const POV_PITCH_MAX = 1.35;
 const NEAR = 0.5, POV_NEAR = 0.12;
 
@@ -80,7 +83,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   let lights = { ...DEFAULT_LIGHTS };
   let djId = null;
   let zoom = 1, yaw = 0, pitch = CAM_PITCH;
-  let pov = false, lookPitch = 0, eyeY = 1.6;
+  let pov = false, lookPitch = 0, eyeY = 1.6, povSens = savedPovSensitivity();
   const boxNames = [...BOX_NAMES];
   const boxThemes = [...DEFAULT_BOX_THEMES];
   const looks = new Map(); // id -> allure choisie (« Mon personnage »), absente : tirée du prénom
@@ -224,7 +227,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     if (on) {
       lookPitch = 0;
       if (me.seat !== null) yaw = seats[me.seat].heading + Math.PI; // assis : face à son bureau
-      flash('Vue à la 1re personne : clic pour regarder à la souris, V pour revenir');
+      flash('Vue à la 1re personne : clic pour regarder à la souris, ZQSD pour avancer, V pour revenir');
     } else {
       releasePointer();
       flash('Vue normale');
@@ -291,7 +294,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     if (!MOVE[e.code]) return;
     if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
     e.preventDefault();
-    standUp();
+    if (me.seat !== null) return; // assis : on ne se relève qu'avec E
     keys.add(e.code);
     stopMoving();
   });
@@ -317,8 +320,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   let orbit = null; // glissé en cours (clic droit)
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   const look = (mx, my) => {
-    yaw -= mx * POV_LOOK;
-    lookPitch = Math.min(POV_PITCH_MAX, Math.max(-POV_PITCH_MAX, lookPitch - my * POV_LOOK));
+    yaw -= mx * POV_LOOK * povSens;
+    lookPitch = Math.min(POV_PITCH_MAX, Math.max(-POV_PITCH_MAX, lookPitch - my * POV_LOOK * povSens));
   };
   canvas.addEventListener('pointermove', (e) => {
     if (pov && locked()) { look(e.movementX, e.movementY); return; }
@@ -352,10 +355,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     if (office.nearBoard(me.x, me.y) && raycaster.intersectObject(office.boardMesh).length) { releasePointer(); board.open(); return; }
     const box = boxAt(me.x, me.y);
     if (box >= 0 && raycaster.intersectObject(office.tvs[box].mesh).length) { releasePointer(); onTvClick(box); return; }
-    if (raycaster.ray.intersectPlane(floorPlane, hitPoint)) {
-      standUp();
-      goTo(toUnits(hitPoint.x), toUnits(hitPoint.z));
-    }
+    // clic au sol : on y va, sauf en POV (la souris sert à regarder) et assis (on ne se relève qu'avec E)
+    if (!pov && me.seat === null && raycaster.ray.intersectPlane(floorPlane, hitPoint)) goTo(toUnits(hitPoint.x), toUnits(hitPoint.z));
     canvas.focus();
   });
   canvas.addEventListener('wheel', (e) => {
@@ -425,7 +426,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   function updateHint() {
     let text = '', seated = false;
     if (performance.now() < flashUntil) text = flashText;
-    else if (me.seat !== null) { text = `E ou flèches : se lever (${placeOf(seats[me.seat])})`; seated = true; }
+    else if (me.seat !== null) { text = `E : se lever (${placeOf(seats[me.seat])})`; seated = true; }
     else if (office.nearBoard(me.x, me.y)) text = 'E : écrire au tableau';
     else {
       const st = nearSeat();
@@ -530,6 +531,11 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     /** Vue à la première personne (touche V). */
     setPov,
     isPov: () => pov,
+    /** Sensibilité de la souris en POV (0,2 à 3). */
+    setPovSensitivity(v) {
+      povSens = Math.min(3, Math.max(0.2, +v || 1));
+      localStorage.setItem(POV_SENS_KEY, String(povSens));
+    },
     setDance(d) { if (d) { Object.assign(me.dance, d); danceBar.update(me.dance); } },
     /** Poste occupé au retour d'une reconnexion. */
     setSeat(id) {

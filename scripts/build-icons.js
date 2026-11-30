@@ -9,6 +9,7 @@ const ICONS = [
   'music', 'users', 'mic', 'mic-off', 'person-standing', 'lightbulb', 'settings', 'radio', 'log-out', 'x',
   'skip-back', 'play', 'skip-forward', 'square',
   'presentation', 'screen-share', 'screen-share-off', 'maximize', 'pencil', 'shirt', 'shuffle', 'rotate-ccw', 'headphones', 'headphone-off',
+  'minimize', 'picture-in-picture-2', 'message-square', 'plus', 'trash-2', 'send', 'hash', 'volume-2', 'gamepad-2', 'monitor', 'keyboard', 'check',
 ];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

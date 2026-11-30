@@ -97,7 +97,7 @@ Une appli **partyMusic** (Electron, dossier `electron/`) ouvre la salle dans sa 
 
 1. Ouvrir l'adresse, saisir son prénom et le code d'accès.
 2. Se déplacer avec les **flèches**, **ZQSD** (AZERTY) / **WASD** (QWERTY), ou en **cliquant** sur le sol. La **molette** rapproche ou éloigne la caméra, le **clic droit maintenu** la fait tourner, la **touche C** la recentre. La **touche V** passe en **vue à la première personne** (POV) : un clic capture la souris pour regarder autour, ZQSD avance dans la direction du regard, un clic vise au centre de l'écran (sol, tableau, télé) ; **Échap** libère la souris, **V** revient à la vue normale.
-   L'interface est repliée en pastilles dans les coins : un clic (ou sa touche) ouvre un panneau, **Échap** replie tout. L'aide des commandes est dans le panneau **Réglages** (roue dentée).
+   L'interface est repliée en pastilles dans les coins : un clic (ou sa touche) ouvre un panneau, **Échap** replie tout. Le panneau **Réglages** (roue dentée, en bas à droite) a quatre onglets : **Son** (volume des voix, anti-bruit), **Affichage** (graphismes), **Contrôles** (sensibilité de la souris en vue POV) et **Aide** (toutes les commandes).
 3. **Diffuser** : panneau **Musique** en haut à gauche, bouton **Diffuser ma musique**, puis :
    - **Capturer un onglet** (Spotify web, YouTube…) : choisir l'onglet et cocher *Partager l'audio de l'onglet* — conseillé ;
    - **le son du PC** (Spotify Desktop…) : *Écran entier* + *Partager aussi l'audio du système* — tout le son du PC part, notifications comprises ;
@@ -106,25 +106,27 @@ Une appli **partyMusic** (Electron, dossier `electron/`) ouvre la salle dans sa 
    Si quelqu'un diffuse déjà, tu prends sa place (il est prévenu).
 4. Dans le club, choisir sa danse avec les **touches 1 à 8**, ou dans le panneau **Danse** en bas à gauche (avec son intensité). Danse et lumières ne s'affichent que dans le club.
 5. Changer les lumières (pour tout le monde) : panneau **Lumières**, à côté de la danse, ou **touche L**.
-6. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Couper tout le son : bouton **casque** à côté, ou **touche H** (le micro se coupe aussi, et se rouvre quand on remet le son). Le panneau **Présents** (**touche P**) liste les présents et règle le volume des voix. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
-7. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
-8. Changer de personnage : panneau **Réglages** (roue dentée), **Mon personnage**. *Au hasard* pour s'inspirer, *Celui de mon prénom* pour revenir au personnage d'origine.
-9. S'asseoir à un poste, à la table d'un box, à la cafétéria, sur un banc ou à une table du jardin : près d'une chaise, **touche E**. Touche E ou flèches pour se lever.
-10. Dans un box, panneau **Box** en haut à gauche (**touche B**) : renommer le box, **Partager mon écran** (choisir un onglet et cocher *Partager l'audio de l'onglet* pour le son), **En grand** (ou clic sur la télé), volumes des écrans et de la musique du club, et **Décor** pour changer la décoration du box (pour tout le monde). Le partage s'arrête si l'on sort du box. Chrome ou Edge conseillés pour partager : sous Firefox, l'image se fige quand l'onglet partyMusic passe en arrière-plan.
+6. **Chat écrit** : panneau **Chat** en bas à droite (**touche T**, Entrée pour envoyer, Maj+Entrée pour aller à la ligne). Messages par **salons** : *+* pour en créer un, crayon pour le renommer, corbeille pour le supprimer avec ses messages (pour tout le monde ; « général » reste). Les messages sont gardés sur le serveur (les 1 000 derniers par salon) ; en arrivant, on retrouve les 100 derniers de chaque salon. Une pastille compte les messages non lus.
+7. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Couper tout le son : bouton **casque** à côté, ou **touche H** (le micro se coupe aussi, et se rouvre quand on remet le son). Le panneau **Présents** (**touche P**) liste les présents ; le volume des voix et l'anti-bruit sont dans **Réglages → Son**. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
+8. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
+9. Changer de personnage : panneau **Réglages** (roue dentée), **Mon personnage**. *Au hasard* pour s'inspirer, *Celui de mon prénom* pour revenir au personnage d'origine.
+10. S'asseoir à un poste, à la table d'un box, à la cafétéria, sur un banc ou à une table du jardin : près d'une chaise, **touche E**. On ne se relève qu'avec **E** (les flèches et les clics ne font plus lever par mégarde).
+11. Dans un box, panneau **Box** en haut à gauche (**touche B**) : renommer le box, **Partager mon écran** (choisir un onglet et cocher *Partager l'audio de l'onglet* pour le son), **En grand** (ou clic sur la télé : bouton plein écran, qui sert aussi à le quitter ; *Tout voir* revient à l'écran entier sans zoom ; le bouton en haut à droite d'un écran ouvre un **lecteur détaché**, une fenêtre flottante qui reste au-dessus des autres applis, comme sur Discord, dans Chrome, Edge et l'appli de bureau), volumes des écrans et de la musique du club, et **Décor** pour changer la décoration du box (pour tout le monde). Le partage s'arrête si l'on sort du box. Chrome ou Edge conseillés pour partager : sous Firefox, l'image se fige quand l'onglet partyMusic passe en arrière-plan.
 
 ## Sécurité
 
 | Élément | Protection |
 |---|---|
 | Liste blanche d'IP | Facultative : variable `PARTY_ALLOWED_IPS` (adresses ou plages CIDR, IPv4 ou IPv6, séparées par des virgules : `82.64.12.34, 10.0.0.0/8, 2a01:e0a:12::/48`). Une adresse absente ne reçoit rien (page, API, WebSocket : `403` avec son IP affichée, pour qu'on puisse l'ajouter) ; chaque refus est journalisé. Vide : tout le monde voit la page de connexion. La liste est lue au démarrage (redémarrer le site après un changement) ; le nombre d'entrées et les entrées invalides s'affichent dans les journaux. Attention aux IP qui changent (box internet sans IP fixe, 4G) : préférer une plage, ou l'IP du VPN de l'entreprise. |
-| Accès | Code d'accès obligatoire, comparé en temps constant ; blocage 5 min après 5 échecs par IP (vraie IP derrière le proxy) ; 50 participants max. |
-| Session | Cookie aléatoire 256 bits, `HttpOnly`, `Secure`, `SameSite=Strict`, expire en 12 h. |
+| Accès | Code d'accès obligatoire (8 caractères au moins conseillés : avertissement dans les journaux sinon), comparé en temps constant ; blocage 5 min après 5 échecs par IP ; 50 participants max. Vraie IP du visiteur : en-tête `X-Real-IP`, posé et écrasé par le proxy d'AlwaysData (`X-Forwarded-For`, transmis tel quel par le proxy, serait falsifiable). |
+| Session | Cookie aléatoire 256 bits, `HttpOnly`, `Secure`, `SameSite=Strict`. Expire en 12 h, côté navigateur **et côté serveur** (il faut ensuite ressaisir le code). Un prénom = une personne présente : le même prénom depuis une autre adresse est refusé (pas d'usurpation dans le chat ou la voix) ; depuis la même adresse, il remplace l'ancienne session (nouvel onglet, PC sorti de veille). |
 | Fichiers servis | Liste blanche figée au démarrage : les fichiers de `public/` de types connus (`.html`, `.js`, `.css`, images). Aucune navigation possible dans le disque. |
 | Transport | HTTPS (certificat auto-signé en local, Let's Encrypt via AlwaysData en ligne). L'audio passe par le WebSocket du même site, chiffré lui aussi. |
 | Relais audio | WebSocket réservé aux participants connectés et à la page elle-même (vérification de l'origine) ; seul le DJ du moment peut envoyer de la musique ; paquets limités en taille et en nombre ; voix envoyées seulement aux personnes proches (ou du même box). |
 | Partage d'écran | WebSocket à part (`/api/screen`) aux mêmes règles ; accepté seulement de quelqu'un qui a déclaré partager depuis un box (4 au plus par box), relayé aux seules personnes de ce box ; arrêté s'il en sort ; paquets limités à 3 Mo, en nombre (150/s) et en débit selon la qualité déclarée (2,5 fois le débit visé, 1,5 Mo/s au moins : 5 Mo/s en qualité maximale). Comme le son, les images passent en clair par le serveur (chiffrées pendant le transport) : un box n'est pas un lieu confidentiel. |
-| Anti-spam | Débit limité par participant (seau à jetons) pour les lumières, le tableau et l'audio. |
+| Anti-spam | Débit limité par participant (seau à jetons) pour les lumières, le tableau, l'audio, le chat (2 messages/s, salons : 1 toutes les 5 s), la prise de main du DJ et le titre en cours. |
 | Navigateur | CSP stricte (aucun script externe ni inline), anti-iframe, anti-CSRF (vérification de l'`Origin`). |
+| Chat | Messages et noms de salon nettoyés (caractères de contrôle, longueur bornée), affichés en texte seul (aucun HTML interprété) ; 20 salons au plus ; gardés en base (1 000 derniers par salon), lisibles par toute personne admise : pas d'informations confidentielles. |
 | Messages | Validés champ par champ : position, danse, lumières, éléments de tableau, poste, titre en cours (DJ seulement), nom et thème de box (depuis l'intérieur seulement), personnage (seulement les pièces et couleurs proposées). |
 | Micro, écran | Micro coupé par défaut, demandé seulement au clic sur « Micro » ; écran demandé seulement au clic sur « Partager mon écran » (le navigateur fait choisir quoi partager). La page n'a accès à aucun autre périphérique (caméra, position…). |
 
@@ -135,11 +137,11 @@ Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le
 - **On n'entend rien** : quelqu'un doit diffuser (bouton 🎵), et il faut être près du DJ. Vérifier le volume dans le panneau Musique.
 - **On n'entend pas un collègue** : il doit avoir activé son micro et être à moins de 12 m.
 - **« Ce navigateur ne sait pas lire le son de la salle »** : utiliser Chrome, Edge ou Firefox à jour.
-- **Les voix sont moins fortes que sur Discord** : monter le curseur **Voix** du panneau Présents (jusqu'à 300 %). Si un seul PC est concerné, c'est souvent Windows :
+- **Les voix sont moins fortes que sur Discord** : monter le curseur **Voix** (Réglages → Son) (jusqu'à 300 %). Si un seul PC est concerné, c'est souvent Windows :
   - *Paramètres → Son → Mélangeur de volume* : le navigateur (Chrome, Edge) peut y être réglé plus bas que le reste ;
   - *Panneau de configuration → Son → onglet Communications* : choisir **Ne rien faire**. Sinon Windows baisse le navigateur de 50 à 80 % dès qu'une appli de communication (Discord, Teams, ou le micro de partyMusic) est active ;
   - *Son → (sortie) → Propriétés → Améliorations / Spatial audio* : une « égalisation de volume » ou un son spatial du pilote peut écraser le navigateur ; essayer sans.
-- **Les autres entendent mon clavier ou mon ventilateur** : panneau Présents, **Anti-bruit** sur *RNNoise* (par défaut) ou *GTCRN* (plus fin, un peu plus gourmand).
+- **Les autres entendent mon clavier ou mon ventilateur** : panneau Présents, **Réglages → Son → Anti-bruit** sur *RNNoise* (par défaut) ou *GTCRN* (plus fin, un peu plus gourmand).
 - **Écho** : mettre un casque. Pour diffuser, préférer la capture d'un **onglet** à celle du son système.
 - **Salle noire ou message « WebGL désactivé »** : activer l'accélération matérielle du navigateur. Le son fonctionne quand même.
 
@@ -160,7 +162,7 @@ server/
   http.js              en-têtes de sécurité, réponses, JSON, cookies, SSE
   rate-limit.js        anti-spam (seau à jetons)
   cert.js              certificat auto-signé du mode local
-  store.js             données gardées (SQLite node:sqlite dans data/) : noms et thèmes des box, personnage choisi par prénom
+  store.js             données gardées (SQLite node:sqlite dans data/) : noms et thèmes des box, personnage choisi par prénom, salons et messages du chat
 public/
   shared.js            règles communes au serveur et au navigateur (tailles, danses, lumières, tableau, son)
   index.html           la page (la même pour tout le monde)
@@ -183,6 +185,8 @@ public/
   humans.js            personnages (assemblés tête/buste/jambes/pieds) et animations : clips marche/course/attente, poses calculées (danses, assis, DJ, barman, pole)
   panels.js            panneaux repliables des coins (fermés par défaut, état mémorisé)
   hud.js               contenu des panneaux « lumières » et « ma danse »
+  settings.js          panneau Réglages : onglets Son, Affichage, Contrôles, Aide
+  chat.js              chat écrit par salons (créer, renommer, supprimer)
   people.js            panneau « présents »
   look-editor.js       fenêtre « Mon personnage » (réglages et aperçu 3D)
   icons.js             icônes Lucide (ISC), générées par scripts/build-icons.js : npm run icons

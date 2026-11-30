@@ -87,6 +87,8 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
   let local = null;  // notre partage en cours
   let shownBox = -1; // télé dont la texture est remplacée par la mosaïque
   let focus = null;  // id affiché seul dans la fenêtre « Écrans » (null : tous)
+  let pip = null;    // lecteur détaché en cours : { t (vignette), video }
+  const pipSupported = !!document.pictureInPictureEnabled && 'captureStream' in HTMLCanvasElement.prototype;
   let quality = SCREEN_QUALITIES.some(([k]) => k === localStorage.getItem(QUALITY_KEY)) ? localStorage.getItem(QUALITY_KEY) : DEFAULT_SCREEN_QUALITY;
 
   const shareGain = ctx.createGain();
@@ -105,10 +107,15 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     if (!t) {
       const canvas = el('canvas', { width: 16, height: 9 });
       const caption = el('figcaption', { textContent: name });
-      const fig = el('figure', { className: 'screen-tile' }, canvas, caption);
+      const pipBtn = el('button', { type: 'button', className: 'icon-btn pip-btn', title: 'Lecteur détaché : fenêtre flottante, au-dessus des autres applis' }, el('span', {}));
+      setIcon(pipBtn.firstChild, 'picture-in-picture-2');
+      pipBtn.hidden = !pipSupported;
+      const fig = el('figure', { className: 'screen-tile' }, canvas, caption, pipBtn);
       t = { id, name, canvas, g: canvas.getContext('2d', { alpha: false }), fig, caption, dec: null, codecId: -1, needKey: true, lastSeq: null,
         player: null, last: performance.now(), dirty: true, zoom: { s: 1, x: 0, y: 0 }, pendingSince: null, software: false };
       zoomable(t);
+      pipBtn.addEventListener('pointerdown', (e) => e.stopPropagation()); // pas de « cet écran seul » au passage
+      pipBtn.onclick = (e) => { e.stopPropagation(); detach(t); };
       tiles.set(id, t);
       layoutDirty = true;
     }
@@ -119,6 +126,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     const t = tiles.get(id);
     if (!t) return;
     if (t.dec && t.dec.state !== 'closed') t.dec.close();
+    if (pip?.t === t) document.exitPictureInPicture?.().catch(() => {});
     t.frame?.close();
     t.player?.close();
     t.fig.remove();
@@ -157,6 +165,39 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     });
     fig.addEventListener('dblclick', () => { t.zoom = { s: 1, x: 0, y: 0 }; applyZoom(t); });
   }
+  /**
+   * Lecteur détaché (à la Discord) : la vignette est filmée (captureStream) dans une vidéo mise en
+   * Picture-in-Picture, une fenêtre flottante que le système garde au-dessus des autres applis, redimensionnable.
+   * Le son de l'écran continue de passer par la page. Un second clic (ou la croix du lecteur) le ferme.
+   */
+  async function detach(t) {
+    if (pip?.t === t) { document.exitPictureInPicture().catch(() => {}); return; }
+    if (document.pictureInPictureElement) await document.exitPictureInPicture().catch(() => {});
+    const video = el('video', { muted: true, playsInline: true, className: 'pip-source' });
+    video.srcObject = t.canvas.captureStream();
+    document.body.append(video);
+    const mine = { t, video };
+    pip = mine;
+    t.fresh = true; // repeindre tout de suite en pleine taille
+    video.addEventListener('leavepictureinpicture', () => {
+      video.srcObject?.getTracks().forEach((tr) => tr.stop());
+      video.remove();
+      if (pip === mine) pip = null;
+      t.fig.classList.remove('detached');
+    }, { once: true });
+    try {
+      await video.play();
+      await video.requestPictureInPicture();
+      t.fig.classList.add('detached');
+    } catch (e) {
+      console.warn('lecteur détaché', e);
+      video.srcObject?.getTracks().forEach((tr) => tr.stop());
+      video.remove();
+      if (pip === mine) pip = null;
+      notify('Lecteur détaché impossible ici (Chrome, Edge ou l’appli de bureau).');
+    }
+  }
+
   /** Zoome d'un facteur `f` en gardant immobile le point (px, py) de la vignette. */
   function zoomAt(t, f, px, py) {
     const z = t.zoom, s = Math.min(ZOOM_MAX, Math.max(1, z.s * f));
@@ -522,8 +563,17 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
 
   const title = el('h2', {});
   const tabs = el('div', { className: 'row screen-tabs' });
-  const fullBtn = el('button', { type: 'button', className: 'icon-btn', title: 'Plein écran', onclick: () => overlay.requestFullscreen?.().catch(() => {}) }, el('span', {}));
-  setIcon(fullBtn.firstChild, 'maximize');
+  // bascule : un second clic (ou Échap) quitte le plein écran
+  const fullBtn = el('button', { type: 'button', className: 'icon-btn', onclick: () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else overlay.requestFullscreen?.().catch(() => {});
+  } }, el('span', {}));
+  const renderFull = () => {
+    const on = document.fullscreenElement === overlay;
+    setIcon(fullBtn.firstChild, on ? 'minimize' : 'maximize');
+    fullBtn.title = on ? 'Quitter le plein écran (Échap)' : 'Plein écran';
+  };
+  document.addEventListener('fullscreenchange', renderFull);
   const closeBtn = el('button', { type: 'button', className: 'icon-btn', title: 'Fermer (Échap)', onclick: () => close() }, el('span', {}));
   setIcon(closeBtn.firstChild, 'x');
   const zoomBtn = (text, title, onclick) => el('button', { type: 'button', className: 'zoom-btn', textContent: text, title, onclick });
@@ -533,12 +583,13 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
   const zoomCenter = (f) => { const t = zoomTile(); if (t) zoomAt(t, f, t.fig.clientWidth / 2, t.fig.clientHeight / 2); };
   const zoomBar = el('div', { className: 'row zoom-bar' },
     zoomBtn('−', 'Dézoomer', () => zoomCenter(1 / 1.25)), zoomLabel, zoomBtn('+', 'Zoomer (ou molette sur l’écran)', () => zoomCenter(1.25)),
-    zoomBtn('Ajuster', 'Écran entier (ou double-clic)', () => { const t = zoomTile(); if (t) { t.zoom = { s: 1, x: 0, y: 0 }; applyZoom(t); } }));
+    zoomBtn('Tout voir', 'Revenir à l’écran entier, sans zoom (ou double-clic)', () => { const t = zoomTile(); if (t) { t.zoom = { s: 1, x: 0, y: 0 }; applyZoom(t); } }));
   const grid = el('div', { className: 'screen-grid' });
   const empty = el('p', { className: 'note muted', textContent: 'Personne ne partage son écran dans ce box. Clique sur « Partager mon écran » dans le panneau du box.' });
   const overlay = el('div', { className: 'screen-overlay hidden' },
     el('div', { className: 'screen-panel' }, el('div', { className: 'row screen-head' }, title, tabs, zoomBar, fullBtn, closeBtn), grid, empty));
   document.body.append(overlay);
+  renderFull();
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen() && !document.fullscreenElement) close(); });
 
   const isOpen = () => !overlay.classList.contains('hidden');
@@ -579,7 +630,7 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     const now = performance.now(), big = isOpen();
     for (const t of tiles.values()) {
       if (!t.frame || t.id === myId()) continue;
-      const shown = big && t.fig.isConnected;
+      const shown = (big && t.fig.isConnected) || pip?.t === t; // détachée : en pleine taille, même vue en grand fermée
       const needsFull = shown && t.small; // vue en grand ouverte sur une vignette dessinée en petit
       if (!t.fresh && !needsFull) continue;
       if (!shown && now - (t.lastPaint ?? 0) < 100) continue;

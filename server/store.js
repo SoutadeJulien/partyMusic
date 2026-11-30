@@ -6,7 +6,7 @@
 // Sans node:sqlite (Node trop ancien), le serveur démarre quand même : les données restent en mémoire.
 import fs from 'node:fs';
 import path from 'node:path';
-import { BOXES, BOX_THEMES } from '../public/shared.js';
+import { BOXES, BOX_THEMES, CHAT_KEEP, CHAT_DEFAULT_CHANNEL } from '../public/shared.js';
 import { validLook } from './validate.js';
 
 const sqlite = await import('node:sqlite').catch(() => null);
@@ -30,6 +30,21 @@ const MIGRATIONS = [
      by TEXT NOT NULL,
      at INTEGER NOT NULL
    )`,
+  `CREATE TABLE chat_channels (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     name TEXT NOT NULL,
+     by TEXT NOT NULL,            -- qui l'a créé (ou renommé en dernier)
+     at INTEGER NOT NULL
+   );
+   CREATE TABLE chat_messages (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     channel INTEGER NOT NULL REFERENCES chat_channels (id) ON DELETE CASCADE,
+     author TEXT NOT NULL,        -- prénom affiché
+     text TEXT NOT NULL,
+     at INTEGER NOT NULL
+   );
+   CREATE INDEX chat_messages_channel ON chat_messages (channel, id);
+   INSERT INTO chat_channels (id, name, by, at) VALUES (${CHAT_DEFAULT_CHANNEL}, 'général', 'partyMusic', 0)`,
 ];
 
 const THEME_KEYS = new Set(BOX_THEMES.map(([k]) => k));
@@ -57,7 +72,26 @@ function migrate(db) {
 /** Stockage en mémoire : même interface, rien n'est gardé (Node sans node:sqlite). */
 function memoryStore() {
   const names = new Map(), looks = new Map(), themes = new Map();
+  const channels = new Map([[CHAT_DEFAULT_CHANNEL, { id: CHAT_DEFAULT_CHANNEL, name: 'général' }]]);
+  const messages = []; // { id, channel, author, text, at }
+  let nextChannel = CHAT_DEFAULT_CHANNEL + 1, nextMessage = 1;
   return {
+    chatChannels: () => [...channels.values()].map((c) => ({ ...c })),
+    addChannel(name) { const c = { id: nextChannel++, name }; channels.set(c.id, c); return { ...c }; },
+    renameChannel(id, name) { const c = channels.get(id); if (c) c.name = name; return !!c; },
+    deleteChannel(id) {
+      if (!channels.delete(id)) return false;
+      for (let i = messages.length - 1; i >= 0; i--) if (messages[i].channel === id) messages.splice(i, 1);
+      return true;
+    },
+    addMessage(channel, author, text, at) {
+      const m = { id: nextMessage++, channel, author, text, at };
+      messages.push(m);
+      const mine = messages.filter((x) => x.channel === channel);
+      if (mine.length > CHAT_KEEP) messages.splice(messages.indexOf(mine[0]), 1);
+      return { ...m };
+    },
+    chatHistory: (channel, limit) => messages.filter((m) => m.channel === channel).slice(-limit).map((m) => ({ ...m })),
     persistent: false,
     boxNames: () => names,
     setBoxName(box, name, by) { if (name === null) names.delete(box); else names.set(box, { name, by }); },
@@ -96,7 +130,17 @@ export function createStore(dir) {
     themes: db.prepare('SELECT box, theme, by FROM box_themes'),
     setTheme: db.prepare('INSERT INTO box_themes (box, theme, by, at) VALUES (?, ?, ?, ?) ON CONFLICT (box) DO UPDATE SET theme = excluded.theme, by = excluded.by, at = excluded.at'),
     resetTheme: db.prepare('DELETE FROM box_themes WHERE box = ?'),
+    channels: db.prepare('SELECT id, name FROM chat_channels ORDER BY id'),
+    addChannel: db.prepare('INSERT INTO chat_channels (name, by, at) VALUES (?, ?, ?) RETURNING id, name'),
+    renameChannel: db.prepare('UPDATE chat_channels SET name = ?, by = ?, at = ? WHERE id = ?'),
+    deleteChannel: db.prepare('DELETE FROM chat_channels WHERE id = ?'),
+    deleteChannelMessages: db.prepare('DELETE FROM chat_messages WHERE channel = ?'),
+    addMessage: db.prepare('INSERT INTO chat_messages (channel, author, text, at) VALUES (?, ?, ?, ?) RETURNING id, channel, author, text, at'),
+    trimMessages: db.prepare(`DELETE FROM chat_messages WHERE channel = ? AND id <= (
+      SELECT id FROM chat_messages WHERE channel = ? ORDER BY id DESC LIMIT 1 OFFSET ${CHAT_KEEP})`),
+    history: db.prepare('SELECT id, channel, author, text, at FROM (SELECT * FROM chat_messages WHERE channel = ? ORDER BY id DESC LIMIT ?) ORDER BY id'),
   };
+  const row = (r) => (r ? { ...r } : r); // objets sans prototype de node:sqlite -> objets ordinaires (JSON, tests)
 
   return {
     persistent: file !== ':memory:',
@@ -129,6 +173,23 @@ export function createStore(dir) {
       if (look === null) q.resetLook.run(nameKey(name));
       else q.setLook.run(nameKey(name), JSON.stringify(look), Date.now());
     },
+    /** Salons du chat, dans l'ordre de création : [{ id, name }]. */
+    chatChannels: () => q.channels.all().map(row),
+    addChannel: (name, by) => row(q.addChannel.get(name, by, Date.now())),
+    renameChannel: (id, name, by) => q.renameChannel.run(name, by, Date.now(), id).changes > 0,
+    /** Supprime le salon et ses messages. */
+    deleteChannel(id) {
+      q.deleteChannelMessages.run(id);
+      return q.deleteChannel.run(id).changes > 0;
+    },
+    /** Ajoute un message (les plus anciens au-delà de CHAT_KEEP sont effacés) ; renvoie le message enregistré. */
+    addMessage(channel, author, text, at) {
+      const m = row(q.addMessage.get(channel, author, text, at));
+      q.trimMessages.run(channel, channel);
+      return m;
+    },
+    /** Derniers messages d'un salon, du plus ancien au plus récent. */
+    chatHistory: (channel, limit) => q.history.all(channel, limit).map(row),
     close: () => db.close(),
   };
 }

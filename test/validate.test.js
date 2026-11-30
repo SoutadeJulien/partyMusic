@@ -85,3 +85,22 @@ test('personnage : seules les pièces et couleurs proposées passent', async () 
     { ...ok, top: '#123456' }, { ...ok, bottom: undefined }, { ...ok, scale: 3 }, { ...ok, scale: '1' },
   ]) assert.equal(validLook(bad), undefined, JSON.stringify(bad));
 });
+
+test('chat : message et opérations sur les salons', async () => {
+  const { validChatMessage, validChannelOp, cleanChannelName } = await import('../server/validate.js');
+  const { CHAT_TEXT_MAX, CHAT_CHANNEL_MAX } = await import('../public/shared.js');
+  assert.deepEqual(validChatMessage({ channel: 1, text: ' a\r\nb\u0007 ' }), { channel: 1, text: 'a\nb' });
+  assert.equal(validChatMessage({ channel: 1, text: 'x'.repeat(CHAT_TEXT_MAX + 50) }).text.length, CHAT_TEXT_MAX);
+  assert.equal(validChatMessage({ channel: 0, text: 'a' }), null);
+  assert.equal(validChatMessage({ channel: '1', text: 'a' }), null);
+  assert.equal(validChatMessage({ channel: 1, text: 42 }), null);
+  assert.equal(cleanChannelName('  <script>a\nb  '), 'scripta b');
+  assert.equal(cleanChannelName('x'.repeat(99)).length, CHAT_CHANNEL_MAX);
+  assert.equal(cleanChannelName('   '), null);
+  assert.deepEqual(validChannelOp({ op: 'create', name: 'déco' }), { op: 'create', name: 'déco' });
+  assert.deepEqual(validChannelOp({ op: 'rename', id: 3, name: 'b' }), { op: 'rename', id: 3, name: 'b' });
+  assert.deepEqual(validChannelOp({ op: 'delete', id: 3 }), { op: 'delete', id: 3 });
+  assert.equal(validChannelOp({ op: 'delete', id: -1 }), null);
+  assert.equal(validChannelOp({ op: 'drop', id: 3 }), null);
+  assert.equal(validChannelOp({ op: 'create', name: '' }), null);
+});

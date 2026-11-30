@@ -414,3 +414,76 @@ test('adresse du visiteur : X-Real-IP (posé par le proxy), jamais X-Forwarded-F
     guarded.server.close();
   }
 });
+
+test('chat : messages relayés à tous, salons créés, renommés, supprimés ; « général » protégé', async () => {
+  const a = await client('Alice', 'test2345', '10.0.5.1');
+  const b = await client('Bob', 'test2345', '10.0.5.2');
+  const welcome = await a.openEvents();
+  assert.ok(welcome.chat.channels.some((c) => c.id === 1 && c.name === 'général'));
+  await b.openEvents();
+
+  assert.equal((await a.post('/api/chat', { channel: 1, text: '  Salut <b>tout le monde</b>\n\n\n\n\nfin ' })).status, 204);
+  const m = await b.next('chat');
+  assert.equal(m.author, 'Alice');
+  assert.equal(m.authorId, a.id);
+  assert.equal(m.text, 'Salut <b>tout le monde</b>\n\n\nfin'); // affiché en texte (textContent) : pas de HTML interprété
+  assert.equal((await a.post('/api/chat', { channel: 1, text: '   ' })).status, 400);
+  assert.equal((await a.post('/api/chat', { channel: 999, text: 'perdu' })).status, 429);
+
+  assert.equal((await a.post('/api/channel', { op: 'create', name: '  projet\tX  ' })).status, 204);
+  const created = await b.next('channels', (d) => d.op === 'create');
+  const ch = created.channels.find((c) => c.name === 'projet X');
+  assert.ok(ch);
+  assert.equal((await b.post('/api/chat', { channel: ch.id, text: 'dans le salon' })).status, 204);
+  await a.next('chat', (x) => x.channel === ch.id);
+
+  assert.equal((await b.post('/api/channel', { op: 'rename', id: ch.id, name: 'projet Y' })).status, 204);
+  assert.ok((await a.next('channels', (d) => d.op === 'rename')).channels.some((c) => c.id === ch.id && c.name === 'projet Y'));
+  const def = await a.post('/api/channel', { op: 'delete', id: 1 });
+  assert.equal(def.status, 409);
+  assert.deepEqual(await def.json(), { error: 'default' });
+  assert.equal((await a.post('/api/channel', { op: 'rename', id: 1, name: 'autre' })).status, 409);
+  assert.equal((await a.post('/api/channel', { op: 'delete', id: ch.id })).status, 204);
+  assert.ok(!(await b.next('channels', (d) => d.op === 'delete')).channels.some((c) => c.id === ch.id));
+
+  // nouvel arrivant : il reçoit l'historique
+  const c = await client('Chloé', 'test2345', '10.0.5.3');
+  const w = await c.openEvents();
+  assert.ok(w.chat.messages.some((x) => x.channel === 1 && x.author === 'Alice'));
+  assert.ok(!w.chat.messages.some((x) => x.channel === ch.id)); // messages du salon supprimé effacés
+  a.close(); b.close(); c.close();
+});
+
+test('chat : débit limité', async () => {
+  const a = await client('Bavard', 'test2345', '10.0.5.9');
+  const codes = [];
+  for (let i = 0; i < 12; i++) codes.push((await a.post('/api/chat', { channel: 1, text: `msg ${i}` })).status);
+  assert.ok(codes.includes(429));
+});
+
+test('sécurité : un prénom présent ne peut pas être pris depuis une autre adresse ; depuis la même, il remplace', async () => {
+  const a = await client('Usurpé', 'test2345', '10.0.7.1');
+  await a.openEvents();
+  const intrus = await client('usurpé ', 'test2345', '10.0.7.2');
+  assert.equal(intrus.status, 409);
+  const again = await client('Usurpé', 'test2345', '10.0.7.1'); // même personne, autre onglet
+  assert.equal(again.status, 200);
+  assert.equal((await a.get('/api/me')).status, 401); // l'ancienne session est fermée
+  again.close?.();
+});
+
+test('sécurité : prendre la main comme DJ est limité en débit', async () => {
+  const a = await client('Spammeur', 'test2345', '10.0.7.3');
+  const codes = [];
+  for (let i = 0; i < 8; i++) codes.push((await a.post('/api/dj', { on: i % 2 === 0 })).status);
+  assert.ok(codes.includes(429));
+  assert.equal((await a.post('/api/dj', { on: 'oui' })).status, 400);
+});
+
+test('sécurité : une session expire côté serveur après SESSION_MAX_AGE', async () => {
+  const { SESSION_MAX_AGE } = await import('../server/config.js');
+  const a = await client('Ancien', 'test2345', '10.0.7.4');
+  const token = a.cookie.split('=')[1];
+  assert.ok(app.room.byToken(token));
+  assert.equal(app.room.byToken(token, Date.now() + SESSION_MAX_AGE * 1000 + 1000), undefined);
+});
