@@ -5,12 +5,15 @@
 //     avec le son du PC (Spotify Desktop…) : Windows, Linux, macOS 14.2 et plus ;
 //   - l'adresse du serveur : figée au build (app-config.json, variable PARTYMUSIC_URL de la CI)
 //     ou demandée au premier lancement, modifiable par le menu ;
-//   - un certificat auto-signé (serveur local) accepté seulement après confirmation de son empreinte.
+//   - un certificat auto-signé (serveur local) accepté seulement après confirmation de son empreinte ;
+//   - les mises à jour, depuis les releases GitHub (updater.js).
 'use strict';
 const { app, BrowserWindow, Menu, session, desktopCapturer, dialog, shell, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const { setupUpdates } = require('./updater.js');
+let updates = { check: () => {} };
 
 /**
  * Le son du PC peut-il être capturé ici (audio: 'loopback') ?
@@ -158,6 +161,7 @@ function buildMenu() {
       label: 'partyMusic',
       submenu: [
         { label: 'Adresse du serveur…', click: openSetup },
+        { label: `Rechercher une mise à jour… (version ${app.getVersion()})`, click: () => updates.check(true) },
         { label: 'Recharger', accelerator: 'CmdOrCtrl+R', click: () => openServer() },
         { type: 'separator' },
         { role: 'togglefullscreen', label: 'Plein écran' },
@@ -208,6 +212,7 @@ else {
     setupSession();
     buildMenu();
     createWindow();
+    updates = setupUpdates();
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
   });
   app.on('window-all-closed', () => app.quit());

@@ -5,7 +5,8 @@ name: Appli de bureau
 #   Windows : partyMusic-<version>-win-x64.exe (installeur)
 #   Linux   : partyMusic-<version>-linux-x86_64.AppImage et partyMusic-<version>-linux-amd64.deb
 #   macOS   : partyMusic-<version>-mac-arm64.dmg (Apple Silicon) et partyMusic-<version>-mac-x64.dmg (Intel)
-# Version de l'appli = tag de la release, sans le « v » (v1.4.0 -> 1.4.0).
+# Version de l'appli = tag de la release, sans le « v » (v1.4.0 -> 1.4.0). Les applis installées se mettent à jour
+# depuis la dernière release (latest.yml, latest-linux.yml) : publier une version plus haute suffit.
 #
 # Variable (ou secret) du dépôt (Settings → Secrets and variables → Actions), facultative :
 #   PARTYMUSIC_URL  adresse du serveur (ex. https://partymusic.example.com), figée dans l'appli.
@@ -71,7 +72,8 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           shopt -s nullglob
-          files=(dist/*.exe dist/*.AppImage dist/*.deb dist/*.dmg)
+          # latest*.yml et .blockmap : lus par l'appli pour se mettre à jour (Windows, AppImage)
+          files=(dist/*.exe dist/*.AppImage dist/*.deb dist/*.dmg dist/latest*.yml dist/*.blockmap)
           [ ${#files[@]} -gt 0 ] || { echo "::error::aucun fichier produit"; exit 1; }
           gh release upload "$TAG" "${files[@]}" --clobber
 
@@ -85,4 +87,5 @@ jobs:
             electron/dist/*.AppImage
             electron/dist/*.deb
             electron/dist/*.dmg
+            electron/dist/latest*.yml
           retention-days: 7

@@ -89,6 +89,7 @@ Une appli **partyMusic** (Electron, dossier `electron/`) ouvre la salle dans sa 
 - **Adresse du serveur** : figée au build si `PARTYMUSIC_URL` est définie dans le dépôt, en variable ou en secret (*Settings → Secrets and variables → Actions*), sinon demandée au premier lancement ; modifiable par le menu (*Alt* → *partyMusic → Adresse du serveur…*).
 - **Partager / diffuser** : l'appli a son propre choix d'écran ou de fenêtre. La case *Partager aussi le son du PC* envoie tout le son du PC (Spotify Desktop…) : **Windows**, **Linux** (PulseAudio ou PipeWire : le « monitor » de la sortie son par défaut) et **macOS 14.2 ou plus récent** (au premier essai, macOS demande l'autorisation *Enregistrement audio du système* ; si elle a été refusée : *Réglages Système → Confidentialité et sécurité*). Le son de partyMusic lui-même part aussi (voix des collègues comprises) : pour diffuser sans les renvoyer, préférer le navigateur (capture d'un onglet).
 - **Serveur local** (certificat auto-signé) : l'appli affiche l'empreinte du certificat et la retient après confirmation.
+- **Mises à jour** : l'appli vérifie au démarrage puis toutes les 4 h (et par le menu *partyMusic → Rechercher une mise à jour*). **Windows** et **Linux AppImage** : la nouvelle version se télécharge seule, puis l'appli propose de redémarrer (sinon elle s'installe à la fermeture). **macOS** et **Linux .deb** : l'appli signale la nouvelle version et ouvre la page de téléchargement (Apple n'autorise la mise à jour automatique que pour une appli signée avec un compte développeur payant). Publier une release de version plus haute suffit ; les applis en 1.0.0 (sans cette fonction) doivent être réinstallées une fois.
 - **Non signée** : au premier lancement, Windows SmartScreen (*Informations complémentaires → Exécuter quand même*), macOS (clic droit → *Ouvrir*, ou `xattr -cr /Applications/partyMusic.app`).
 - **Publier** : *Releases → Draft a new release*, tag `v1.2.0` (la version de l'appli), *Publish*. Les fichiers arrivent sous la release en 10 à 15 minutes. Essai sans release : *Actions → Appli de bureau → Run workflow* (fichiers dans les artefacts du run).
 - **En local** : `cd electron; npm install; npm start` (ou `npm run dist` pour l'installeur de son système, dans `electron/dist/`).
@@ -207,7 +208,7 @@ public/
   vendor/three/        Three.js 0.170.0 (MIT), servi tel quel (+ GLTFLoader, SkeletonUtils)
   vendor/noise-suppressor/  @sapphi-red/web-noise-suppressor 0.4.2 (MIT) : RNNoise et GTCRN en WebAssembly (AudioWorklet)
   vendor/quarks/       three.quarks 0.16.0 + quarks.core (MIT), imports redirigés vers vendor/three (0.17+ exige Three 0.182)
-electron/               appli de bureau : main.js (fenêtre, permissions, choix de l'écran, certificat), preload.js,
+electron/               appli de bureau : main.js (fenêtre, permissions, choix de l'écran, certificat), updater.js (mises à jour), preload.js,
                        setup.html (adresse du serveur), picker.html (que partager ?), build/icon.png
 test/                  tests (node:test) : syntaxe, modules purs, serveur complet
 .github/workflows/     ci.yml (tests sur chaque pull request), deploy.yml (tests puis déploiement), desktop.yml (appli de bureau à chaque release)
