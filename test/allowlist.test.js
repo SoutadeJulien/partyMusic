@@ -23,10 +23,22 @@ test('adresses et plages IPv4 / IPv6', () => {
   assert.ok(!l.allows('pas une ip'));
 });
 
-test('la machine elle-même est toujours admise', () => {
-  const l = parseAllowlist('1.2.3.4');
-  assert.ok(l.allows('127.0.0.1'));
-  assert.ok(l.allows('::1'));
+test('la machine elle-même : admise en local seulement (en hébergé, c’est le proxy)', () => {
+  const local = parseAllowlist('1.2.3.4', { allowLoopback: true });
+  assert.ok(local.allows('127.0.0.1'));
+  assert.ok(local.allows('::1'));
+  const hosted = parseAllowlist('1.2.3.4');
+  assert.ok(!hosted.allows('127.0.0.1'));
+  assert.ok(!hosted.allows('::1'));
+});
+
+test('guillemets tolérés', () => {
+  const l = parseAllowlist('"2a01:e0a:1078:b0a5::/64"');
+  assert.equal(l.size, 1);
+  assert.deepEqual(l.invalid, []);
+  assert.ok(l.allows('2a01:e0a:1078:b0a5:1234:5678:9abc:def0'));
+  assert.ok(!l.allows('2a01:e0a:1078:b0a6::1'));
+  assert.equal(parseAllowlist("'82.64.12.34'").size, 1);
 });
 
 test('entrées invalides signalées, ignorées', () => {
