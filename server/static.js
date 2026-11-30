@@ -15,8 +15,9 @@ const TYPES = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.glb': 'model/gltf-binary',
+  '.wasm': 'application/wasm', // réduction de bruit du micro (RNNoise, GTCRN)
 };
-const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.glb']);
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.glb', '.wasm']);
 const MIN_COMPRESS = 1024;
 // Brotli au maximum (qualité 11) prend des secondes sur un gros fichier (les modèles 3D) et bloquerait le relais
 // audio : au-delà de BIG, qualité 5 (dix fois plus rapide, à peine plus gros).

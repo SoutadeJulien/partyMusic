@@ -25,7 +25,7 @@ Dans le club :
 - un grand **jardin** en L (environ 1 500 m²), qu'on rejoint par le bout du couloir ou la terrasse de la cafétéria : fontaine sur une place ronde, bassin aux nénuphars, aire de pique-nique, terrasse, allées éclairées et guirlandes, une quarantaine d'arbres, massifs fleuris ; 40 places assises (bancs, tables) ;
 - ailleurs, la musique est presque inaudible : c'est l'endroit pour discuter.
 
-**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut). On entend les autres d'autant plus fort qu'on est près d'eux (sauf dans un même box : plein volume). Le bouton **casque** (touche H) coupe tout le son, et le micro avec (comme sur Discord) ; au-dessus de la tête de chacun, un micro barré signale un micro coupé et un casque barré un son coupé. L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
+**Chat vocal de proximité** : chacun peut activer son micro (coupé par défaut), filtré par une **réduction de bruit** au choix (RNNoise par défaut, GTCRN, celle du navigateur ou aucune). Les voix reçues sont compressées et remontées, comme sur Discord : une voix faible s'entend aussi bien qu'une forte. On entend les autres d'autant plus fort qu'on est près d'eux (sauf dans un même box : plein volume). Le bouton **casque** (touche H) coupe tout le son, et le micro avec (comme sur Discord) ; au-dessus de la tête de chacun, un micro barré signale un micro coupé et un casque barré un son coupé. L'anneau de la personne qui parle devient vert ; celui du DJ est vert lui aussi.
 
 **Ciel de nuit** tout autour (Kenney, CC0) : il n'y a pas de plafond, on le voit en relevant la caméra.
 
@@ -124,6 +124,11 @@ Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le
 - **On n'entend rien** : quelqu'un doit diffuser (bouton 🎵), et il faut être près du DJ. Vérifier le volume dans le panneau Musique.
 - **On n'entend pas un collègue** : il doit avoir activé son micro et être à moins de 12 m.
 - **« Ce navigateur ne sait pas lire le son de la salle »** : utiliser Chrome, Edge ou Firefox à jour.
+- **Les voix sont moins fortes que sur Discord** : monter le curseur **Voix** du panneau Présents (jusqu'à 300 %). Si un seul PC est concerné, c'est souvent Windows :
+  - *Paramètres → Son → Mélangeur de volume* : le navigateur (Chrome, Edge) peut y être réglé plus bas que le reste ;
+  - *Panneau de configuration → Son → onglet Communications* : choisir **Ne rien faire**. Sinon Windows baisse le navigateur de 50 à 80 % dès qu'une appli de communication (Discord, Teams, ou le micro de partyMusic) est active ;
+  - *Son → (sortie) → Propriétés → Améliorations / Spatial audio* : une « égalisation de volume » ou un son spatial du pilote peut écraser le navigateur ; essayer sans.
+- **Les autres entendent mon clavier ou mon ventilateur** : panneau Présents, **Anti-bruit** sur *RNNoise* (par défaut) ou *GTCRN* (plus fin, un peu plus gourmand).
 - **Écho** : mettre un casque. Pour diffuser, préférer la capture d'un **onglet** à celle du son système.
 - **Salle noire ou message « WebGL désactivé »** : activer l'accélération matérielle du navigateur. Le son fonctionne quand même.
 
@@ -174,7 +179,8 @@ public/
   obstacles.js         obstacles du décor et collisions
   pathfind.js          calcul du meilleur chemin (A*) pour le déplacement au clic
   dj.js                diffusion : capture d'onglet / son du PC / fichiers, prise de main
-  voice.js             chat vocal de proximité (plein volume dans un même box)
+  voice.js             chat vocal de proximité (plein volume dans un même box), compresseur des voix reçues
+  noise.js             réduction de bruit du micro (RNNoise, GTCRN, navigateur, aucune)
   stream.js            liaisons WebSocket avec le serveur (audio, partage d'écran)
   opus.js              compression / décompression Opus (WebCodecs)
   pcm-worklet.js       capture du son brut pour l'encodeur
@@ -184,6 +190,7 @@ public/
   models/props.glb     objets du décor (VNB-Leo, Quaternius), générés par scripts/build-props.js : npm run props
   props.js             chargement des objets du décor : prop(nom), instanced(nom, matrices)
   vendor/three/        Three.js 0.170.0 (MIT), servi tel quel (+ GLTFLoader, SkeletonUtils)
+  vendor/noise-suppressor/  @sapphi-red/web-noise-suppressor 0.4.2 (MIT) : RNNoise et GTCRN en WebAssembly (AudioWorklet)
   vendor/quarks/       three.quarks 0.16.0 + quarks.core (MIT), imports redirigés vers vendor/three (0.17+ exige Three 0.182)
 test/                  tests (node:test) : syntaxe, modules purs, serveur complet
 .github/workflows/     ci.yml (tests sur chaque pull request), deploy.yml (tests puis déploiement)
