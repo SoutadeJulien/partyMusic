@@ -27,6 +27,7 @@ server.listen(PORT, BIND_IP, () => {
     console.log(`partyMusic (mode hébergé) écoute sur ${BIND_IP}:${PORT}`);
     console.log(`Code d'accès : ${ACCESS_CODE_FROM_ENV ? 'variable PARTY_CODE' : `${prettyCode(ACCESS_CODE)} (aléatoire : définissez PARTY_CODE)`}`);
     console.log(allowlistLine());
+    if (ACCESS_CODE_FROM_ENV && ACCESS_CODE.length < 8) console.warn('ATTENTION : PARTY_CODE fait moins de 8 caractères (lettres et chiffres) : facile à deviner, allonge-le.');
     return;
   }
   const line = '─'.repeat(64);

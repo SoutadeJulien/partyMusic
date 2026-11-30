@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { emit, ssePing } from './http.js';
 import { createRateLimiter } from './rate-limit.js';
-import { OFFLINE_GRACE } from './config.js';
+import { OFFLINE_GRACE, SESSION_MAX_AGE } from './config.js';
 import {
   AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
   BOX_NAMES, DEFAULT_BOX_THEMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, DEFAULT_SCREEN_QUALITY, screenBytes, boxAt, voiceReaches,
@@ -89,15 +89,26 @@ export function createRoom({ store }) {
 
   return {
     isFull: () => listeners.size >= MAX_LISTENERS,
-    byToken: (token) => byToken.get(token),
+    /** Session de ce jeton, si elle n'a pas dépassé SESSION_MAX_AGE (le cookie expire aussi côté navigateur). */
+    byToken(token, now = Date.now()) {
+      const l = byToken.get(token);
+      return l && now - l.since <= SESSION_MAX_AGE * 1000 ? l : undefined;
+    },
+    /** Participant connecté (flux ouvert) qui porte ce prénom, casse et espaces ignorés. */
+    onlineByName: (name) => {
+      const key = String(name).trim().toLocaleLowerCase('fr');
+      return online().find((o) => o.name.trim().toLocaleLowerCase('fr') === key);
+    },
     remove,
 
     /** Nouveau participant (hors ligne tant que son flux d'événements n'est pas ouvert). */
-    join(name) {
+    join(name, ip = '') {
       /** @type {Listener} */
       const l = {
         id: crypto.randomBytes(ID_BYTES).toString('hex'),
         token: crypto.randomBytes(32).toString('base64url'),
+        since: Date.now(), // ouverture de la session (expire après SESSION_MAX_AGE)
+        ip,                // adresse à la connexion (un même prénom depuis la même adresse remplace l'ancienne session)
         name,
         x: SPAWN.x + (Math.random() - 0.5) * SPAWN.spread,
         y: SPAWN.y,
@@ -121,6 +132,8 @@ export function createRoom({ store }) {
           boxTheme: createRateLimiter(1, 4),
           look: createRateLimiter(1, 5),
           voiceState: createRateLimiter(5, 10),
+          dj: createRateLimiter(0.5, 3),        // prendre / rendre la main : diffusé à tous
+          nowPlaying: createRateLimiter(1, 5),  // titre en cours : diffusé à tous
           chat: createRateLimiter(2, 8),        // messages : 2 par seconde, rafales de 8
           channels: createRateLimiter(0.2, 5),  // salons créés, renommés, supprimés : 1 toutes les 5 s, rafales de 5
         },
@@ -156,13 +169,16 @@ export function createRoom({ store }) {
     },
 
     /** Prendre la main (sans demander) ou la rendre. */
+    /** false : trop rapide. */
     claimDj(l, on) {
+      if (!l.limits.dj()) return false;
       if (on) setDj(l.id);
       else if (dj === l.id) setDj(null);
+      return true;
     },
     /** false si l n'est pas le DJ. */
     setNowPlaying(l, title) {
-      if (dj !== l.id) return false;
+      if (dj !== l.id || !l.limits.nowPlaying()) return false;
       nowPlaying = title;
       broadcast('nowplaying', { title });
       return true;
@@ -362,6 +378,7 @@ export function createRoom({ store }) {
     sweep(now = Date.now()) {
       for (const l of listeners.values()) {
         if (!l.sse && now - l.offlineSince > OFFLINE_GRACE) { remove(l); continue; }
+        if (now - l.since > SESSION_MAX_AGE * 1000) { remove(l); continue; } // session expirée : il faut ressaisir le code
         ssePing(l.sse);
         l.ws?.ping();
         l.screenWs?.ping();

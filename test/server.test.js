@@ -460,3 +460,30 @@ test('chat : débit limité', async () => {
   for (let i = 0; i < 12; i++) codes.push((await a.post('/api/chat', { channel: 1, text: `msg ${i}` })).status);
   assert.ok(codes.includes(429));
 });
+
+test('sécurité : un prénom présent ne peut pas être pris depuis une autre adresse ; depuis la même, il remplace', async () => {
+  const a = await client('Usurpé', 'test2345', '10.0.7.1');
+  await a.openEvents();
+  const intrus = await client('usurpé ', 'test2345', '10.0.7.2');
+  assert.equal(intrus.status, 409);
+  const again = await client('Usurpé', 'test2345', '10.0.7.1'); // même personne, autre onglet
+  assert.equal(again.status, 200);
+  assert.equal((await a.get('/api/me')).status, 401); // l'ancienne session est fermée
+  again.close?.();
+});
+
+test('sécurité : prendre la main comme DJ est limité en débit', async () => {
+  const a = await client('Spammeur', 'test2345', '10.0.7.3');
+  const codes = [];
+  for (let i = 0; i < 8; i++) codes.push((await a.post('/api/dj', { on: i % 2 === 0 })).status);
+  assert.ok(codes.includes(429));
+  assert.equal((await a.post('/api/dj', { on: 'oui' })).status, 400);
+});
+
+test('sécurité : une session expire côté serveur après SESSION_MAX_AGE', async () => {
+  const { SESSION_MAX_AGE } = await import('../server/config.js');
+  const a = await client('Ancien', 'test2345', '10.0.7.4');
+  const token = a.cookie.split('=')[1];
+  assert.ok(app.room.byToken(token));
+  assert.equal(app.room.byToken(token, Date.now() + SESSION_MAX_AGE * 1000 + 1000), undefined);
+});
