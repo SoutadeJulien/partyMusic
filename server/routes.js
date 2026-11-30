@@ -4,7 +4,8 @@
 //   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 409 prénom déjà présent | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, look, chat, channels
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, look, chat, channels,
+//                         presence ({ op: 'join' | 'leave', id, name } : arrivée ou départ, pas pour une simple reconnexion)
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
 //   POST /api/lights      { mode, color }      pour tout le monde
@@ -146,16 +147,17 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
       return send(res, 401, { error: 'Code d’accès incorrect.' });
     }
     guard.succeed(ip);
-    const old = sessionOf(req);
-    if (old) room.remove(old);
     const name = v.cleanName(body?.name);
+    const same = (o) => o.name.trim().toLocaleLowerCase('fr') === name.trim().toLocaleLowerCase('fr');
+    const old = sessionOf(req); // session de ce navigateur : remplacée (en silence si c'est le même prénom)
+    if (old) room.remove(old, { silent: same(old) });
     // un prénom = une personne connectée : personne ne parle (ni n'écrit dans le chat) sous le nom d'un autre présent
     // même adresse IP : c'est sans doute la même personne (nouvel onglet, PC sorti de veille) ; on remplace l'ancienne session
     const twin = room.onlineByName(name);
-    if (twin && twin.ip === ip) room.remove(twin);
+    if (twin && twin.ip === ip) room.remove(twin, { silent: true });
     else if (twin) return send(res, 409, { error: `« ${name} » est déjà dans la salle : choisis un autre prénom (ou ajoute une initiale).` });
     if (room.isFull()) return send(res, 503, { error: 'La salle est pleine.' });
-    const l = room.join(name, ip);
+    const l = room.join(name, ip, { quiet: (!!old && same(old)) || (!!twin && twin.ip === ip) });
     return send(res, 200, { id: l.id, name: l.name }, { 'Set-Cookie': sessionCookie(l.token) });
   }
 

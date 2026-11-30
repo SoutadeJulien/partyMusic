@@ -77,7 +77,13 @@ export function createRoom({ store }) {
     peersDirty = true;
   }
 
-  function remove(l) {
+  /**
+   * Retire un participant. silent : il revient aussitôt sous une nouvelle session (nouvel onglet, reconnexion) :
+   * pas d'annonce de départ.
+   */
+  function remove(l, { silent = false } = {}) {
+    if (!listeners.has(l.id)) return;
+    if (l.announced && !silent) broadcast('presence', { op: 'leave', id: l.id, name: l.name }, l.id);
     listeners.delete(l.id);
     byToken.delete(l.token);
     l.sse?.end();
@@ -102,13 +108,15 @@ export function createRoom({ store }) {
     remove,
 
     /** Nouveau participant (hors ligne tant que son flux d'événements n'est pas ouvert). */
-    join(name, ip = '') {
+    /** quiet : remplace une session de la même personne (pas d'annonce d'arrivée). */
+    join(name, ip = '', { quiet = false } = {}) {
       /** @type {Listener} */
       const l = {
         id: crypto.randomBytes(ID_BYTES).toString('hex'),
         token: crypto.randomBytes(32).toString('base64url'),
         since: Date.now(), // ouverture de la session (expire après SESSION_MAX_AGE)
         ip,                // adresse à la connexion (un même prénom depuis la même adresse remplace l'ancienne session)
+        announced: quiet,  // arrivée déjà annoncée aux autres (ou à taire : simple reconnexion)
         name,
         x: SPAWN.x + (Math.random() - 0.5) * SPAWN.spread,
         y: SPAWN.y,
@@ -156,6 +164,10 @@ export function createRoom({ store }) {
         looks: Object.fromEntries(online().filter((o) => o.look && o.id !== l.id).map((o) => [o.id, o.look])),
       });
       if (l.look) broadcast('look', { id: l.id, look: l.look }, l.id);
+      if (!l.announced) { // première connexion du flux : on annonce l'arrivée (son chez les autres)
+        l.announced = true;
+        broadcast('presence', { op: 'join', id: l.id, name: l.name }, l.id);
+      }
       peersDirty = true;
     },
     disconnectEvents(l, res) {
