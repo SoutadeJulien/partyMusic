@@ -1,15 +1,18 @@
 // Liste blanche d'adresses IP (variable PARTY_ALLOWED_IPS) : seules ces adresses voient le site.
 // Format : adresses ou plages CIDR séparées par des virgules, des points-virgules ou des espaces,
 // IPv4 ou IPv6, ex. « 82.64.12.34, 10.0.0.0/8, 2a01:e0a:12::/48 ». Vide : tout le monde est admis.
-// La machine elle-même (127.0.0.1, ::1) est toujours admise, pour le développement.
+// Guillemets tolérés (« "82.64.12.34" », tel que certains hébergeurs le gardent).
+// En local, la machine elle-même (127.0.0.1, ::1) est admise, pour le développement ; jamais en mode hébergé :
+// c'est l'adresse du proxy de l'hébergeur, et une requête sans X-Forwarded-For passerait pour elle.
 import net from 'node:net';
 
 /**
  * @param {string} [spec]
+ * @param {{ allowLoopback?: boolean }} [o]  admettre 127.0.0.1 et ::1 (mode local seulement)
  * @returns {{ allows: (ip: string) => boolean, size: number, invalid: string[] } | null}  null : pas de liste
  */
-export function parseAllowlist(spec) {
-  const items = String(spec ?? '').split(/[\s,;]+/).filter(Boolean);
+export function parseAllowlist(spec, { allowLoopback = false } = {}) {
+  const items = String(spec ?? '').split(/[\s,;"']+/).filter(Boolean);
   if (!items.length) return null;
   const list = new net.BlockList();
   const invalid = [];
@@ -27,8 +30,10 @@ export function parseAllowlist(spec) {
     else list.addSubnet(addr, prefix, type);
     size++;
   }
-  list.addAddress('127.0.0.1', 'ipv4');
-  list.addAddress('::1', 'ipv6');
+  if (allowLoopback) {
+    list.addAddress('127.0.0.1', 'ipv4');
+    list.addAddress('::1', 'ipv6');
+  }
   return {
     size,
     invalid,
