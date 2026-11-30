@@ -3,7 +3,7 @@
 // IPv4 ou IPv6, ex. « 82.64.12.34, 10.0.0.0/8, 2a01:e0a:12::/48 ». Vide : tout le monde est admis.
 // Guillemets tolérés (« "82.64.12.34" », tel que certains hébergeurs le gardent).
 // En local, la machine elle-même (127.0.0.1, ::1) est admise, pour le développement ; jamais en mode hébergé :
-// c'est l'adresse du proxy de l'hébergeur, et une requête sans X-Forwarded-For passerait pour elle.
+// c'est l'adresse du proxy de l'hébergeur, et une requête sans X-Real-IP passerait pour elle.
 import net from 'node:net';
 
 /**

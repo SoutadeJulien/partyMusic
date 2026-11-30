@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function client(name = 'Test', code = 'test2345', ip = '10.0.0.1') {
   const res = await fetch(`${base}/api/join`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: base, 'X-Forwarded-For': ip },
+    headers: { 'Content-Type': 'application/json', Origin: base, 'X-Real-IP': ip },
     body: JSON.stringify({ name, code }),
   });
   if (res.status !== 200) return { status: res.status, body: await res.json() };
@@ -373,7 +373,7 @@ test('liste blanche d’IP : une adresse inconnue ne voit ni la page, ni l’API
   await new Promise((r) => guarded.server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${guarded.server.address().port}`;
   try {
-    const as = (ip, path, init = {}) => fetch(`${url}${path}`, { ...init, headers: { ...init.headers, 'X-Forwarded-For': ip } });
+    const as = (ip, path, init = {}) => fetch(`${url}${path}`, { ...init, headers: { ...init.headers, 'X-Real-IP': ip } });
     assert.equal((await as('10.1.2.3', '/')).status, 200);
     const page = await as('192.168.9.9', '/');
     assert.equal(page.status, 403);
@@ -384,7 +384,7 @@ test('liste blanche d’IP : une adresse inconnue ne voit ni la page, ni l’API
     const { connect } = await import('node:net');
     const reply = await new Promise((resolve, reject) => {
       const head = ['GET /api/audio HTTP/1.1', 'Host: 127.0.0.1', 'Connection: Upgrade', 'Upgrade: websocket', `Origin: ${url}`,
-        'X-Forwarded-For: 192.168.9.9', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version: 13', '', ''].join('\r\n');
+        'X-Real-IP: 192.168.9.9', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version: 13', '', ''].join('\r\n');
       const sock = connect(guarded.server.address().port, '127.0.0.1', () => sock.write(head));
       let data = '';
       sock.on('data', (d) => { data += d; });
@@ -392,6 +392,23 @@ test('liste blanche d’IP : une adresse inconnue ne voit ni la page, ni l’API
       sock.on('error', reject);
     });
     assert.match(reply, /^HTTP\/1\.1 403/);
+  } finally {
+    guarded.server.closeAllConnections();
+    guarded.server.close();
+  }
+});
+
+test('adresse du visiteur : X-Real-IP (posé par le proxy), jamais X-Forwarded-For (falsifiable)', async () => {
+  const { parseAllowlist } = await import('../server/allowlist.js');
+  const guarded = createApp({ allowlist: parseAllowlist('10.1.0.0/16') });
+  await new Promise((r) => guarded.server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${guarded.server.address().port}`;
+  try {
+    // X-Forwarded-For autorisé mais vraie adresse (X-Real-IP) refusée : refusé
+    assert.equal((await fetch(`${url}/`, { headers: { 'X-Forwarded-For': '10.1.2.3', 'X-Real-IP': '192.168.9.9' } })).status, 403);
+    // sans X-Real-IP : l'adresse de la connexion (le proxy, 127.0.0.1), plus admise d'office en hébergé
+    assert.equal((await fetch(`${url}/`, { headers: { 'X-Forwarded-For': '10.1.2.3' } })).status, 403);
+    assert.equal((await fetch(`${url}/`)).status, 403);
   } finally {
     guarded.server.closeAllConnections();
     guarded.server.close();
