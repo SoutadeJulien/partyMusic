@@ -366,3 +366,34 @@ test('partage d’écran : un spectateur du box peut demander une image clé à 
   assert.deepEqual(got, [viewer.id]);
   for (const c of [sharer, viewer, outside]) { c.screen.ws.close(); c.close(); }
 });
+
+test('liste blanche d’IP : une adresse inconnue ne voit ni la page, ni l’API, ni les WebSocket', async () => {
+  const { parseAllowlist } = await import('../server/allowlist.js');
+  const guarded = createApp({ allowlist: parseAllowlist('10.1.0.0/16') });
+  await new Promise((r) => guarded.server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${guarded.server.address().port}`;
+  try {
+    const as = (ip, path, init = {}) => fetch(`${url}${path}`, { ...init, headers: { ...init.headers, 'X-Forwarded-For': ip } });
+    assert.equal((await as('10.1.2.3', '/')).status, 200);
+    const page = await as('192.168.9.9', '/');
+    assert.equal(page.status, 403);
+    assert.match(await page.text(), /192\.168\.9\.9/);
+    const join = { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: url }, body: JSON.stringify({ name: 'X', code: 'test2345' }) };
+    assert.equal((await as('192.168.9.9', '/api/join', join)).status, 403);
+    assert.equal((await as('10.1.2.3', '/api/join', join)).status, 200);
+    const { connect } = await import('node:net');
+    const reply = await new Promise((resolve, reject) => {
+      const head = ['GET /api/audio HTTP/1.1', 'Host: 127.0.0.1', 'Connection: Upgrade', 'Upgrade: websocket', `Origin: ${url}`,
+        'X-Forwarded-For: 192.168.9.9', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version: 13', '', ''].join('\r\n');
+      const sock = connect(guarded.server.address().port, '127.0.0.1', () => sock.write(head));
+      let data = '';
+      sock.on('data', (d) => { data += d; });
+      sock.on('close', () => resolve(data));
+      sock.on('error', reject);
+    });
+    assert.match(reply, /^HTTP\/1\.1 403/);
+  } finally {
+    guarded.server.closeAllConnections();
+    guarded.server.close();
+  }
+});

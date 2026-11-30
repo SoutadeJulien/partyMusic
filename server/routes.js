@@ -26,6 +26,7 @@ import { codeMatches, sessionToken, sessionCookie, clearedSessionCookie, createL
 import { acceptUpgrade, serveWebSocket } from './websocket.js';
 import { SCREEN_PACKET_MAX, SCREEN_QUALITIES, DEFAULT_SCREEN_QUALITY } from '../public/shared.js';
 import * as v from './validate.js';
+import { ALLOWLIST } from './config.js';
 
 const SMALL = 256; // octets : la plupart des messages tiennent largement
 
@@ -99,7 +100,20 @@ const ACTIONS = {
   },
 };
 
-export function createRoutes({ room, statics }) {
+export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
+  // Liste blanche d'IP : une adresse inconnue ne voit rien du site (pas même la page de connexion).
+  const refused = new Map(); // ip -> dernier refus journalisé (une ligne par minute et par adresse)
+  const allowed = (req) => {
+    if (!allowlist) return true;
+    const ip = clientIp(req);
+    if (allowlist.allows(ip)) return true;
+    const now = Date.now();
+    if (now - (refused.get(ip) ?? 0) > 60_000) {
+      refused.set(ip, now);
+      console.warn(`Accès refusé (IP hors liste blanche) : ${ip}`);
+    }
+    return false;
+  };
   const guard = createLoginGuard();
   const sessionOf = (req) => room.byToken(sessionToken(req));
 
@@ -150,6 +164,7 @@ export function createRoutes({ room, statics }) {
   }
 
   function onRequest(req, res) {
+    if (!allowed(req)) return send(res, 403, `Accès réservé : ton adresse IP (${clientIp(req)}) n'est pas autorisée.`);
     handle(req, res).catch((err) => {
       if (res.headersSent) return;
       send(res, err instanceof HttpError ? err.status : 400, { error: 'bad request' });
@@ -159,6 +174,7 @@ export function createRoutes({ room, statics }) {
   function onUpgrade(req, socket) {
     const refuse = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
     const path = new URL(req.url, 'http://x').pathname;
+    if (!allowed(req)) return refuse('403 Forbidden');
     if (path !== '/api/audio' && path !== '/api/screen') return refuse('404 Not Found');
     if (!sameOrigin(req)) return refuse('403 Forbidden');
     const me = sessionOf(req);
@@ -181,5 +197,8 @@ export function createRoutes({ room, statics }) {
     room.attachScreen(me, conn);
   }
 
-  return { onRequest, onUpgrade, sweep: (now) => guard.sweep(now) };
+  return { onRequest, onUpgrade, sweep(now) {
+    guard.sweep(now);
+    for (const [ip, t] of refused) if (now - t > 60_000) refused.delete(ip);
+  } };
 }

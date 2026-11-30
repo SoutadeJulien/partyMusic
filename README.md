@@ -66,7 +66,7 @@ Le serveur passe tout seul en **mode hébergé** quand AlwaysData lui fournit la
 
 **Une seule fois, sur AlwaysData** (même compte et même utilisateur SSH de déploiement que gastalBike possible) :
 1. *Web → Sites → Ajouter un site* : type **Node.js**, commande `node server.js`, répertoire de travail = le dossier de déploiement (ex. `~/www/partymusic`), même version de Node que pour le SSH.
-2. Dans *Environnement* du site : `PARTY_CODE` = le code d'accès des collègues (sinon il change à chaque redémarrage).
+2. Dans *Environnement* du site : `PARTY_CODE` = le code d'accès des collègues (sinon il change à chaque redémarrage). Facultatif : `PARTY_ALLOWED_IPS` = la **liste blanche** des adresses IP admises (voir plus bas).
 3. Vérifier que l'utilisateur SSH de déploiement peut écrire dans ce dossier.
 
 **Une seule fois, sur GitHub** : les secrets du dépôt (mêmes noms que gastalBike) :
@@ -105,6 +105,7 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 
 | Élément | Protection |
 |---|---|
+| Liste blanche d'IP | Facultative : variable `PARTY_ALLOWED_IPS` (adresses ou plages CIDR, IPv4 ou IPv6, séparées par des virgules : `82.64.12.34, 10.0.0.0/8, 2a01:e0a:12::/48`). Une adresse absente ne reçoit rien (page, API, WebSocket : `403` avec son IP affichée, pour qu'on puisse l'ajouter) ; chaque refus est journalisé. Vide : tout le monde voit la page de connexion. La liste est lue au démarrage (redémarrer le site après un changement) ; le nombre d'entrées et les entrées invalides s'affichent dans les journaux. Attention aux IP qui changent (box internet sans IP fixe, 4G) : préférer une plage, ou l'IP du VPN de l'entreprise. |
 | Accès | Code d'accès obligatoire, comparé en temps constant ; blocage 5 min après 5 échecs par IP (vraie IP derrière le proxy) ; 50 participants max. |
 | Session | Cookie aléatoire 256 bits, `HttpOnly`, `Secure`, `SameSite=Strict`, expire en 12 h. |
 | Fichiers servis | Liste blanche figée au démarrage : les fichiers de `public/` de types connus (`.html`, `.js`, `.css`, images). Aucune navigation possible dans le disque. |
@@ -132,7 +133,8 @@ Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le
 server.js              point d'entrée : lance le serveur (commande utilisée par AlwaysData)
 server/
   app.js               assemble le serveur (fichiers, salle, routes, tâches périodiques)
-  config.js            réglages lus dans l'environnement (PORT, PARTY_CODE, IP, HOSTED)
+  config.js            réglages lus dans l'environnement (PORT, PARTY_CODE, PARTY_ALLOWED_IPS, IP, HOSTED)
+  allowlist.js         liste blanche d'adresses IP (PARTY_ALLOWED_IPS)
   routes.js            routes HTTP et WebSocket — le protocole complet est décrit en tête du fichier
   room.js              état partagé de la salle : participants, DJ, lumières, tableau, noms des box, relais audio et écrans
   validate.js          validation de tout ce qui arrive des navigateurs
@@ -217,7 +219,7 @@ Conventions :
 1. **Point d'entrée** : AlwaysData lance `node server.js` à la racine. Ne pas le renommer ni le déplacer sans changer la commande du site.
 2. **Dépendances** : installées sur le serveur par `npm ci --omit=dev`. Tout paquet importé par le serveur doit être dans `dependencies` et `package-lock.json` doit être à jour (sinon `npm ci` échoue). Aucun `node_modules/` dans le dépôt.
 3. **Version de Node** : la prod utilise celle du site AlwaysData, et `npm ci` celle du SSH (*Environnement*) : les deux doivent être identiques, **22.13 ou plus** (`node:sqlite`, intégré à Node : rien à compiler). Le journal du déploiement affiche la version utilisée. Ne pas utiliser d'API plus récente que cette version ; garder `engines` cohérent.
-4. **Mode hébergé** : avec la variable `IP`, le serveur écoute en HTTP sur `IP`/`PORT`, prend la vraie IP du visiteur dans la dernière entrée de `X-Forwarded-For` et vérifie l'`Origin` contre `https://<hôte>`. Variables : `PORT`, `IP`, `PARTY_CODE` (`HOSTED=1` pour simuler).
+4. **Mode hébergé** : avec la variable `IP`, le serveur écoute en HTTP sur `IP`/`PORT`, prend la vraie IP du visiteur dans la dernière entrée de `X-Forwarded-For` et vérifie l'`Origin` contre `https://<hôte>`. Variables : `PORT`, `IP`, `PARTY_CODE`, `PARTY_ALLOWED_IPS` (`HOSTED=1` pour simuler).
 5. **Casse des noms de fichiers** : la prod est sous Linux. Chaque import doit avoir exactement la casse du fichier (Windows ne le signale pas).
 6. **Fichiers servis** : liste blanche construite au démarrage depuis `public/` (`server/static.js`) ; un nouveau type de fichier doit y être ajouté avec son `Content-Type`.
 7. **CSP stricte** : pas de script ni de style inline (ni `style="…"` dans le HTML), pas de CDN, `connect-src 'self'`.
