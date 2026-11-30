@@ -91,7 +91,9 @@ export function createDj({ ctx, musicIn, analyser, stream, notify }) {
     const track = media.getAudioTracks()[0];
     if (!track) {
       media.getTracks().forEach((t) => t.stop());
-      alert('Aucun son partagé.\n\nPour un onglet (Spotify web, YouTube…) : coche « Partager l\'audio de l\'onglet ».\nPour Spotify Desktop : « Écran entier » + « Partager aussi l\'audio du système ».');
+      alert(/Electron/.test(navigator.userAgent)
+        ? 'Aucun son partagé.\n\nDans l\'appli, coche « Partager aussi le son du PC » (Windows seulement). Sur Linux ou macOS, diffuse depuis le navigateur (onglet Spotify web, YouTube…).'
+        : 'Aucun son partagé.\n\nPour un onglet (Spotify web, YouTube…) : coche « Partager l\'audio de l\'onglet ».\nPour Spotify Desktop : « Écran entier » + « Partager aussi l\'audio du système ».');
       return;
     }
     player.pause();

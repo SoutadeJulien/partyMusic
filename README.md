@@ -82,6 +82,17 @@ Facultatif, pour que le site **redémarre tout seul** après chaque déploiement
 
 **Ensuite** : chaque push ou merge sur `main` lance `.github/workflows/deploy.yml` (tests, envoi des fichiers par rsync, `npm ci --omit=dev` sur le serveur, redémarrage) ; un test ou une installation qui échoue bloque le déploiement, et l'ancienne version continue de tourner. Suivi dans l'onglet *Actions* du dépôt ; relance manuelle possible avec *Run workflow*.
 
+## Appli de bureau (Windows, Linux, macOS)
+
+Une appli **partyMusic** (Electron, dossier `electron/`) ouvre la salle dans sa propre fenêtre, sans onglet à garder ouvert : le son continue fenêtre réduite. Elle est construite à **chaque release publiée** sur GitHub (`.github/workflows/desktop.yml`) et attachée à la release : installeur `.exe` (Windows), `.AppImage` et `.deb` (Linux), `.dmg` (macOS Apple Silicon et Intel).
+
+- **Adresse du serveur** : figée au build si la variable de dépôt `PARTYMUSIC_URL` est définie (*Settings → Secrets and variables → Actions → Variables*), sinon demandée au premier lancement ; modifiable par le menu (*Alt* → *partyMusic → Adresse du serveur…*).
+- **Partager / diffuser** : l'appli a son propre choix d'écran ou de fenêtre. Sous **Windows**, la case *Partager aussi le son du PC* envoie tout le son du PC (Spotify Desktop…), y compris celui de partyMusic : pour diffuser sans renvoyer les voix des collègues, préférer le navigateur (capture d'un onglet). Sous Linux et macOS, Electron ne sait pas capturer le son : diffuser depuis le navigateur.
+- **Serveur local** (certificat auto-signé) : l'appli affiche l'empreinte du certificat et la retient après confirmation.
+- **Non signée** : au premier lancement, Windows SmartScreen (*Informations complémentaires → Exécuter quand même*), macOS (clic droit → *Ouvrir*, ou `xattr -cr /Applications/partyMusic.app`).
+- **Publier** : *Releases → Draft a new release*, tag `v1.2.0` (la version de l'appli), *Publish*. Les fichiers arrivent sous la release en 10 à 15 minutes. Essai sans release : *Actions → Appli de bureau → Run workflow* (fichiers dans les artefacts du run).
+- **En local** : `cd electron; npm install; npm start` (ou `npm run dist` pour l'installeur de son système, dans `electron/dist/`).
+
 ## Utiliser
 
 1. Ouvrir l'adresse, saisir son prénom et le code d'accès.
@@ -192,8 +203,10 @@ public/
   vendor/three/        Three.js 0.170.0 (MIT), servi tel quel (+ GLTFLoader, SkeletonUtils)
   vendor/noise-suppressor/  @sapphi-red/web-noise-suppressor 0.4.2 (MIT) : RNNoise et GTCRN en WebAssembly (AudioWorklet)
   vendor/quarks/       three.quarks 0.16.0 + quarks.core (MIT), imports redirigés vers vendor/three (0.17+ exige Three 0.182)
+electron/               appli de bureau : main.js (fenêtre, permissions, choix de l'écran, certificat), preload.js,
+                       setup.html (adresse du serveur), picker.html (que partager ?), build/icon.png
 test/                  tests (node:test) : syntaxe, modules purs, serveur complet
-.github/workflows/     ci.yml (tests sur chaque pull request), deploy.yml (tests puis déploiement)
+.github/workflows/     ci.yml (tests sur chaque pull request), deploy.yml (tests puis déploiement), desktop.yml (appli de bureau à chaque release)
 ```
 
 ## Développement

@@ -1,0 +1,87 @@
+{
+  "name": "partymusic-desktop",
+  "productName": "partyMusic",
+  "version": "1.0.0",
+  "private": true,
+  "description": "partyMusic dans sa propre fenêtre (Windows, Linux, macOS).",
+  "author": "partyMusic",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "fr.partymusic.desktop",
+    "productName": "partyMusic",
+    "artifactName": "partyMusic-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "picker.html",
+      "picker.js",
+      "setup.html",
+      "setup.js",
+      "app-config.json",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "AudioVideo",
+      "maintainer": "partyMusic <noreply@example.com>"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.music",
+      "identity": "-",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Pour parler aux collègues dans la salle.",
+        "NSCameraUsageDescription": "partyMusic n'utilise pas la caméra."
+      }
+    }
+  },
+  "homepage": "https://github.com/SoutadeJulien/partyMusic"
+}

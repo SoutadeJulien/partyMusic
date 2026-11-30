@@ -1,0 +1,88 @@
+name: Appli de bureau
+
+# Appli Electron (dossier electron/) construite pour Windows, Linux et macOS à chaque release publiée
+# sur GitHub, puis attachée à la release (onglet Releases du dépôt) :
+#   Windows : partyMusic-<version>-win-x64.exe (installeur)
+#   Linux   : partyMusic-<version>-linux-x86_64.AppImage et partyMusic-<version>-linux-amd64.deb
+#   macOS   : partyMusic-<version>-mac-arm64.dmg (Apple Silicon) et partyMusic-<version>-mac-x64.dmg (Intel)
+# Version de l'appli = tag de la release, sans le « v » (v1.4.0 -> 1.4.0).
+#
+# Variable du dépôt (Settings → Secrets and variables → Actions → Variables), facultative :
+#   PARTYMUSIC_URL  adresse du serveur (ex. https://partymusic.example.com), figée dans l'appli.
+#                   Sans elle, l'appli la demande au premier lancement.
+# Les applis ne sont pas signées : avertissement au premier lancement (Windows SmartScreen : « Informations
+# complémentaires » → « Exécuter quand même » ; macOS : clic droit → Ouvrir).
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch: # essai manuel : les fichiers sont gardés comme artefacts du run (pas de release)
+
+permissions:
+  contents: write # attacher les fichiers à la release
+
+jobs:
+  build:
+    name: Build ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win
+          - os: ubuntu-latest
+            target: --linux
+          - os: macos-latest
+            target: --mac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: electron
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: electron/package-lock.json
+      - run: npm ci --no-audit --no-fund
+
+      - name: Version et adresse du serveur
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          URL: ${{ vars.PARTYMUSIC_URL }}
+        run: |
+          VERSION="${TAG#v}"
+          # tag qui n'est pas une version (ou essai manuel) : 1.0.0-<numéro du run>
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$ ]] || VERSION="1.0.0-${GITHUB_RUN_NUMBER}"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          node -e 'require("fs").writeFileSync("app-config.json", JSON.stringify({ url: process.argv[1] || "" }) + "\n")' "$URL"
+          echo "Version $VERSION, serveur : ${URL:-demandé au premier lancement}"
+
+      - name: Build
+        run: npx electron-builder ${{ matrix.target }} --publish never
+
+      - name: Attacher à la release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.exe dist/*.AppImage dist/*.deb dist/*.dmg)
+          [ ${#files[@]} -gt 0 ] || { echo "::error::aucun fichier produit"; exit 1; }
+          gh release upload "$TAG" "${files[@]}" --clobber
+
+      - name: Garder les fichiers (essai manuel)
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: partyMusic-${{ matrix.os }}
+          path: |
+            electron/dist/*.exe
+            electron/dist/*.AppImage
+            electron/dist/*.deb
+            electron/dist/*.dmg
+          retention-days: 7
