@@ -89,10 +89,16 @@ export function createDj({ ctx, musicIn, analyser, stream, notify }) {
       return; // annulé
     }
     const track = media.getAudioTracks()[0];
+    const desktop = /Electron/.test(navigator.userAgent);
+    if (track?.readyState === 'ended') { // appli sur macOS sans l'autorisation : piste muette d'emblée, sans erreur
+      media.getTracks().forEach((t) => t.stop());
+      alert('Le son du PC n\'a pas pu être capturé.\n\nSur Mac : Réglages Système → Confidentialité et sécurité → Enregistrement audio du système (ou Enregistrement de l\'écran et audio du système) : autorise partyMusic, puis relance l\'appli.');
+      return;
+    }
     if (!track) {
       media.getTracks().forEach((t) => t.stop());
-      alert(/Electron/.test(navigator.userAgent)
-        ? 'Aucun son partagé.\n\nDans l\'appli, coche « Partager aussi le son du PC » (Windows seulement). Sur Linux ou macOS, diffuse depuis le navigateur (onglet Spotify web, YouTube…).'
+      alert(desktop
+        ? 'Aucun son partagé.\n\nCoche « Partager aussi le son du PC » sous la liste des écrans (Mac : macOS 14.2 ou plus récent).'
         : 'Aucun son partagé.\n\nPour un onglet (Spotify web, YouTube…) : coche « Partager l\'audio de l\'onglet ».\nPour Spotify Desktop : « Écran entier » + « Partager aussi l\'audio du système ».');
       return;
     }

@@ -2,7 +2,7 @@
 // Le serveur ne change pas : la page est la même que dans le navigateur. Ce que l'appli ajoute :
 //   - une fenêtre à part, qui continue de jouer le son réduite ou en arrière-plan ;
 //   - le choix de l'écran ou de la fenêtre à partager (Electron n'a pas le sélecteur du navigateur),
-//     avec le son du PC sous Windows (Spotify Desktop…) ;
+//     avec le son du PC (Spotify Desktop…) : Windows, Linux, macOS 14.2 et plus ;
 //   - l'adresse du serveur : figée au build (app-config.json, variable PARTYMUSIC_URL de la CI)
 //     ou demandée au premier lancement, modifiable par le menu ;
 //   - un certificat auto-signé (serveur local) accepté seulement après confirmation de son empreinte.
@@ -10,6 +10,21 @@
 const { app, BrowserWindow, Menu, session, desktopCapturer, dialog, shell, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
+
+/**
+ * Le son du PC peut-il être capturé ici (audio: 'loopback') ?
+ *   Windows : oui ;
+ *   Linux : oui, Chromium enregistre le « monitor » de la sortie son par défaut (PulseAudio, ou PipeWire
+ *     par sa couche PulseAudio) ;
+ *   macOS : à partir de 14.2 (Darwin 23.2), par l'API CoreAudio Tap ; macOS demande alors l'autorisation
+ *     « Enregistrement audio du système » (clé NSAudioCaptureUsageDescription, voir package.json).
+ */
+function systemAudioSupported() {
+  if (process.platform !== 'darwin') return process.platform === 'win32' || process.platform === 'linux';
+  const [major, minor] = os.release().split('.').map(Number);
+  return major > 23 || (major === 23 && minor >= 2);
+}
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
@@ -85,6 +100,7 @@ function pickSource(sources) {
 }
 ipcMain.handle('picker:sources', (e) => (!fromLocalPage(e) ? { sources: [] } : {
   platform: process.platform,
+  systemAudio: systemAudioSupported(),
   sources: (picking?.sources ?? []).map((s) => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL(), screen: s.id.startsWith('screen:') })),
 }));
 ipcMain.on('picker:choose', (e, choice) => { if (fromLocalPage(e)) picking?.finish(choice); });
@@ -103,8 +119,8 @@ function setupSession() {
       const choice = await pickSource(sources);
       const source = choice && sources.find((s) => s.id === choice.id);
       if (!source) return callback(null);
-      // son du PC : seulement sous Windows (limite d'Electron), et seulement si la case est cochée
-      const audio = request.audioRequested && choice.audio && process.platform === 'win32' ? 'loopback' : undefined;
+      // son du PC : si la case est cochée et que le système le permet
+      const audio = request.audioRequested && choice.audio && systemAudioSupported() ? 'loopback' : undefined;
       callback({ video: source, ...(audio && { audio }) });
     } catch (e) {
       console.error('partage', e);

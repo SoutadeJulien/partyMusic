@@ -33,9 +33,9 @@ ok.onclick = choose;
 document.getElementById('cancel').onclick = () => window.partyMusicDesktop.choose(null);
 addEventListener('keydown', (e) => { if (e.key === 'Escape') window.partyMusicDesktop.choose(null); });
 
-window.partyMusicDesktop.pickerSources().then(({ platform, sources: s }) => {
+window.partyMusicDesktop.pickerSources().then(({ platform, systemAudio, sources: s }) => {
   sources = s;
-  // le son du PC n'est capturable que sous Windows (limite d'Electron)
-  if (platform !== 'win32') document.getElementById('audioRow').style.visibility = 'hidden';
+  if (!systemAudio) document.getElementById('audioRow').style.visibility = 'hidden'; // macOS avant 14.2
+  if (platform === 'darwin') document.getElementById('audioHint').textContent += ' Au premier essai, macOS demande l’autorisation « Enregistrement audio du système ».';
   render();
 });
