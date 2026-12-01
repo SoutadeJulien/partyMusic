@@ -41,6 +41,7 @@ uniform sampler2D tNight, tMorning, tDay;
 uniform vec3 weights;
 uniform float intensity;
 uniform vec3 horizon; // couleur du brouillard : le sol lointain s'y fond, le ciel aussi
+uniform float band;   // hauteur du fondu du ciel vers l'horizon (large le soir, fin le jour)
 varying vec3 vDir;
 #include <common>
 void main() {
@@ -51,7 +52,7 @@ void main() {
   float up = max( d.y, 0.03 );
   vec2 uv = vec2( atan( d.z, d.x ) * RECIPROCAL_PI2 + 0.5, asin( up ) * RECIPROCAL_PI + 0.5 );
   vec3 c = texture2D( tNight, uv ).rgb * weights.x + texture2D( tMorning, uv ).rgb * weights.y + texture2D( tDay, uv ).rgb * weights.z;
-  c = mix( horizon, c * intensity, smoothstep( 0.0, 0.22, d.y ) );
+  c = mix( horizon, c * intensity, smoothstep( 0.0, band, d.y ) );
   gl_FragColor = vec4( c, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -73,14 +74,17 @@ export function createDaylight({ scene, camera }) {
     return t;
   };
   const skyMat = new THREE.ShaderMaterial({
-    uniforms: { tNight: { value: sky('night') }, tMorning: { value: sky('morning') }, tDay: { value: sky('day') }, weights: { value: new THREE.Vector3(1, 0, 0) }, intensity: { value: 0.85 }, horizon: { value: new THREE.Color(0x29355f) } },
+    uniforms: { tNight: { value: sky('night') }, tMorning: { value: sky('morning') }, tDay: { value: sky('day') }, weights: { value: new THREE.Vector3(1, 0, 0) }, intensity: { value: 0.85 }, horizon: { value: new THREE.Color(0x29355f) }, band: { value: 0.22 } },
     vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: THREE.BackSide, depthWrite: false, fog: false,
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 24), skyMat);
   dome.renderOrder = -1000;
   dome.frustumCulled = false;
   scene.add(dome);
-  const FOG_NIGHT = new THREE.Color(0x29355f), FOG_GOLD = new THREE.Color(0xd9a27c), FOG_DAY = new THREE.Color(0xaec8e4);
+  // Couleurs du brouillard = couleur de l'horizon de chaque ciel (mesurée sur les images, atténuée comme le ciel) :
+  // le sol lointain se fond dans le ciel sans raccord visible.
+  const FOG_NIGHT = new THREE.Color('#303d6d').multiplyScalar(0.85), FOG_GOLD = new THREE.Color('#f9dec4').multiplyScalar(0.8);
+  const FOG_DAY = new THREE.Color('#b2c6f2').multiplyScalar(0.75);
 
   // ---------- soleil ----------
   const sun = new THREE.DirectionalLight(0xffffff, 0);
@@ -96,6 +100,8 @@ export function createDaylight({ scene, camera }) {
   setIndoor(INDOOR);
 
   let mode = savedSkyMode(), state = null, clock = 10, shadowClock = 0;
+  let ground = null; // la plaine autour du monde : sombre la nuit, herbe le jour (sinon une bande noire à l'horizon)
+  const GROUND_NIGHT = new THREE.Color(0x1b2a22), GROUND_DAY = new THREE.Color(0x4a7a3c);
   const lastFocus = new THREE.Vector3(Infinity, 0, 0);
 
   /** Heure prise en compte : celle du PC (Auto), ou une heure fixe (Jour : 14 h 30, Nuit : 23 h). */
@@ -114,7 +120,10 @@ export function createDaylight({ scene, camera }) {
     if (scene.fog) {
       scene.fog.color.copy(FOG_NIGHT).lerp(FOG_DAY, day).lerp(FOG_GOLD, golden * 0.6);
       skyMat.uniforms.horizon.value.copy(scene.fog.color);
-      scene.fog.density = 0.02 - 0.008 * day; // plus clair le jour : l'horizon seulement
+      // brume de nuit et du soir (ambiance) ; le jour, elle ne sert qu'à effacer le bord du sol, tout au fond
+      scene.fog.near = 10 + 90 * day;
+      scene.fog.far = 80 + 110 * day;
+      skyMat.uniforms.band.value = 0.22 - 0.16 * day;
     }
     sun.intensity = SUN_INTENSITY * smooth(0, 0.15, elevation);
     sun.color.copy(WARM).lerp(WHITE, smooth(0.05, 0.5, elevation));
@@ -122,6 +131,7 @@ export function createDaylight({ scene, camera }) {
     setOutdoorDaylight('garden', day);
     emitters.setTagOn('garden', day < 0.75); // lampadaires et guirlandes : dès le crépuscule, jusqu'à l'aube
     for (const { material, night } of nightGlows) material.color.copy(night).multiplyScalar(1 - 0.6 * day); // pâles le jour
+    ground?.color.copy(GROUND_NIGHT).lerp(GROUND_DAY, day);
   }
   apply();
 
@@ -153,5 +163,7 @@ export function createDaylight({ scene, camera }) {
       apply();
     },
     mode: () => mode,
+    /** La plaine autour du monde (room.js) : sa couleur suit le jour. */
+    setGround(material) { ground = material; apply(); },
   };
 }

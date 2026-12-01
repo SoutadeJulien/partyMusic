@@ -135,7 +135,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   scene.background = new THREE.Color(0x0b0f22);
   // Brouillard de la couleur de l'horizon du ciel : au loin, le sol se fond dans le ciel, sans bande noire entre
   // les deux. Le ciel (nuit, matin, jour selon l'heure) et le soleil : daylight.js.
-  scene.fog = new THREE.FogExp2(0x29355f, 0.02);
+  scene.fog = new THREE.Fog(0x29355f, 10, 80); // début et fin réglés selon l'heure (daylight.js)
   const camera = new THREE.PerspectiveCamera(48, 1, NEAR, 200); // plan proche à 0,5 m : meilleure précision de profondeur
   camera.position.set(0, 8, 18);
   camera.rotation.order = 'YXZ'; // POV : tourner (yaw) puis lever les yeux (pitch), sans roulis
@@ -187,6 +187,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   );
   floor.rotation.x = -Math.PI / 2;
   scene.add(ground, floor);
+  daylight.setGround(ground.material);
 
   const lightShow = createLightShow(scene, env);
   const club = buildClub(scene, env);
