@@ -206,12 +206,12 @@ function enterRoom() {
     room.setLights(w.lights);
     room.setDance(w.dance);
     room.setBoards(w.boards);
-    room.setSeat(w.seat);
     room.setPeerLook(w.id, w.look ?? null);
     for (const [id, look] of Object.entries(w.looks || {})) room.setPeerLook(id, look);
     (w.boxNames || []).forEach((name, b) => room.setBoxName(b, name));
     (w.boxThemes || []).forEach((theme, b) => room.setBoxTheme(b, theme));
     (w.boxLayouts || []).forEach((layout, b) => room.setBoxLayout(b, layout));
+    room.setSeat(w.seat); // après les aménagements : les places des box en dépendent
     chat.setAll(w.chat);
     nowPlaying = w.nowPlaying || '';
     setDj(w.dj);
@@ -235,7 +235,7 @@ function enterRoom() {
   });
   es.addEventListener('boxlayout', (e) => {
     const { box, layout, by, byId } = JSON.parse(e.data);
-    room.setBoxLayout(box, layout);
+    room.setBoxLayout(box, layout, { standUp: true });
     boxPanel.layouted(box, by, byId);
   });
   es.addEventListener('boxname', (e) => {

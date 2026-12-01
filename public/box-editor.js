@@ -3,7 +3,7 @@
 // chaises ; on choisit le revêtement des cloisons et si l'on garde les meubles du thème. L'aperçu n'est visible que par
 // soi ; « Enregistrer » l'envoie au serveur, qui le garde et le montre à tout le monde (même règle que le thème :
 // il faut être dans le box).
-import { el, setIcon } from './common.js';
+import { el, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
 import {
   BOX_W, BOX_D, LAYOUT_ITEMS, LAYOUT_GROUPS, LAYOUT_MAX_ITEMS, BOX_SEAT_MAX, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR,
@@ -65,11 +65,13 @@ export function createBoxEditor({ room, notify }) {
     layout.walls = m === 'color' ? { m, c: wallColor.value } : m === 'paper' ? { m, p: wallPaper.value } : { m };
     changed();
   };
-  wallMode.onchange = setWalls;
+  // le choix fait, le focus revient à la salle : R, Suppr et les flèches agissent de nouveau sur l'objet choisi
+  wallMode.onchange = () => { setWalls(); wallMode.blur(); };
   wallColor.oninput = setWalls;
-  wallPaper.onchange = setWalls;
+  wallColor.onchange = () => wallColor.blur();
+  wallPaper.onchange = () => { setWalls(); wallPaper.blur(); };
   const decor = el('input', { type: 'checkbox' });
-  decor.onchange = () => { layout.decor = decor.checked; changed(); };
+  decor.onchange = () => { layout.decor = decor.checked; decor.blur(); changed(); };
 
   const count = el('p', { className: 'note muted' });
   const saveBtn = button(['Enregistrer'], save, 'Enregistrer pour tout le monde', 'primary');
@@ -89,7 +91,7 @@ export function createBoxEditor({ room, notify }) {
       button(['Tout vider'], () => { layout.items = []; select(-1); changed(); }, 'Enlever tous les objets'),
       button(['Origine'], () => { layout = defaultLayout(BOXES[box].side); select(-1); refreshWalls(); changed(); }, 'Revenir à l’aménagement d’origine'),
     ),
-    el('div', { className: 'row layout-actions' }, button(['Annuler'], close, 'Fermer sans enregistrer'), saveBtn),
+    el('div', { className: 'row layout-actions' }, button(['Annuler'], () => close(), 'Fermer sans enregistrer'), saveBtn),
   );
   document.body.append(panel);
 
@@ -209,9 +211,7 @@ export function createBoxEditor({ room, notify }) {
 
   // ---------- clavier (avant les raccourcis de la salle) ----------
   addEventListener('keydown', (e) => {
-    if (box < 0) return;
-    const t = e.target;
-    if (t instanceof HTMLInputElement && t.type !== 'checkbox' || t instanceof HTMLSelectElement) return;
+    if (box < 0 || shortcutsBlocked(e)) return; // pas pendant une saisie (chat, menu) ni au tableau blanc
     let done = true;
     const step = e.shiftKey ? 0.5 : SNAP;
     if (e.code === 'KeyR') rotate(e.shiftKey ? -1 : 1);
@@ -243,9 +243,10 @@ export function createBoxEditor({ room, notify }) {
     panel.classList.remove('hidden');
     render();
   }
-  function close() {
+  /** force : sans demander (on quitte la salle). */
+  function close(force = false) {
     if (box < 0) return;
-    if (dirty && !confirm('Fermer sans enregistrer l’aménagement ?')) return;
+    if (dirty && !force && !confirm('Fermer sans enregistrer l’aménagement ?')) return;
     room.setEditor(box, null);
     panel.classList.add('hidden');
     box = -1;
@@ -265,6 +266,7 @@ export function createBoxEditor({ room, notify }) {
 
   return {
     open,
+    close,
     isOpen: () => box >= 0,
     /** L'aménagement d'un box a été changé (par n'importe qui) pendant qu'on l'édite. */
     changed(b, by, byId) {

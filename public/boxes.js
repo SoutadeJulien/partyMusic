@@ -109,7 +109,7 @@ export function createBoxPanel({ ctx, room, notify, output }) {
 
   return {
     start: () => screens.start(),
-    stop() { screens.stop(); render(); },
+    stop() { screens.stop(); editor.close(true); render(); },
     openScreens: () => screens.open(),
     update(peers) {
       refreshBox();
@@ -121,12 +121,12 @@ export function createBoxPanel({ ctx, room, notify, output }) {
       themeSelect.value = theme;
       if (byId !== room.me.id) notify(`${by} a changé le décor : ${themeLabel(theme)}`);
     },
-    /** Un box a été renommé (par n'importe qui). */
     /** L'aménagement d'un box a changé (par n'importe qui). */
     layouted(b, by, byId) {
       editor.changed(b, by, byId);
       if (b === box && byId !== room.me.id && !editor.isOpen()) notify(`${by} a réaménagé le box`);
     },
+    /** Un box a été renommé (par n'importe qui). */
     renamed(b, name, by, byId) {
       if (b !== box) return;
       label.textContent = name;

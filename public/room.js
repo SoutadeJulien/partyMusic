@@ -27,6 +27,8 @@ const SPEED = 260;      // unités salle par seconde
 const ME_RADIUS = 16;   // encombrement du joueur pour les collisions
 const SEAT_REACH = 55;  // distance max pour s'installer à un poste
 const SEND_EVERY = 100; // ms entre deux envois de position
+/** JSON aux clés triées : deux aménagements égaux donnent le même texte, quel que soit l'ordre de leurs clés. */
+const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
 const HALF = (WORLD / 2) * METERS_PER_UNIT;
 
 // Caméra orbitale autour du joueur : yaw = rotation autour de lui (0 = vue depuis le sud), pitch = inclinaison.
@@ -360,7 +362,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   });
   const endOrbit = () => { orbit = null; };
   canvas.addEventListener('pointerup', (e) => { if (edit && !orbit && e.button === 0) toEditor('up', e); endOrbit(); });
-  canvas.addEventListener('pointercancel', endOrbit);
+  canvas.addEventListener('pointercancel', (e) => { if (edit && !orbit) toEditor('up', e); endOrbit(); });
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 2 || e.button === 1) { // clic droit (ou molette) maintenu : on tourne la caméra
       e.preventDefault();
@@ -597,14 +599,19 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       rebuildNav();
       target = null; path = []; // le chemin en cours peut traverser un nouveau meuble
     },
-    /** Aménagement d'un box (shared.js) ; null : celui d'origine. Ceux qui y étaient assis se lèvent (le serveur aussi). */
+    /**
+     * Aménagement d'un box (shared.js) ; null : celui d'origine. standUp : on était assis dans ce box, on se lève
+     * (le serveur l'a fait aussi : événement boxlayout). Sinon (arrivée), seule une place disparue fait lever.
+     */
     boxLayout: (b) => office.boxLayout(b),
-    setBoxLayout(b, layout) {
+    setBoxLayout(b, layout, { standUp: up = false } = {}) {
       if (b < 0 || b >= BOXES.length) return;
       const next = layout ?? defaultLayout(BOXES[b].side);
-      if (JSON.stringify(next) === JSON.stringify(office.boxLayout(b))) return; // déjà appliqué (le nôtre, revenu du serveur)
-      if (me.seat !== null && Math.floor(me.seat / BOX_SEAT_MAX) === b) standUp(false);
+      const mine = me.seat !== null && Math.floor(me.seat / BOX_SEAT_MAX) === b;
+      if (mine && up) standUp(false);
+      if (canon(next) === canon(office.boxLayout(b))) return; // déjà appliqué (le nôtre, revenu du serveur)
       office.setBoxLayout(b, next);
+      if (me.seat !== null && !seats[me.seat]) me.seat = null; // notre place n'existe plus
       for (const o of others.values()) if (o.seat !== null && !seats[o.seat]) o.seat = null;
       rebuildNav();
       target = null; path = [];
