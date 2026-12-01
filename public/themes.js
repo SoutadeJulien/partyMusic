@@ -15,6 +15,13 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { mergeGeometries } from './vendor/three/utils/BufferGeometryUtils.js';
 import { prop, propSize } from './props.js';
+import { emitters, LAMP_PROPS } from './lighting.js';
+
+/**
+ * Pénombre de chaque thème (lighting.js : zones d'ambiance) : 1 = éclairé comme un bureau, moins = tamisé, et ce sont
+ * ses lampes, bougies et néons qui éclairent. Seulement avec les meubles du thème (ce sont eux qui éclairent).
+ */
+export const THEME_MOODS = { office: 1, cafe: 0.6, zen: 0.65, library: 0.4, lounge: 0.35, chalet: 0.35, medieval: 0.28, neon: 0.25, space: 0.25 };
 
 const GLOW = 0.3;           // clarté des objets du décor (comme office.js)
 export const TABLE_Y = 0.745; // dessus de la table de réunion (hauteur d'assise des personnages)
@@ -163,10 +170,11 @@ export function disposeTheme(group) {
  *                        (-1 nord, 1 sud), z des îlots de postes
  * @param {(x0:number,z0:number,x1:number,z1:number) => void} rectObstacle  obstacle rectangulaire (mètres)
  * @param {(x:number,z:number,r:number) => void} circleObstacle
- * @param {{decor?: boolean}} [o]  decor false : seulement le sol (et le style de la table)
+ * @param {{decor?: boolean, tag?: string}} [o]  decor false : seulement le sol (et le style de la table) ;
+ *                                 tag : étiquette de ses sources lumineuses (lighting.js), à retirer avant de reconstruire
  * @returns {{group: THREE.Group, style: {table: object, chair: string, onTable: string[], onTableN: number}}}
  */
-export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = true } = {}) {
+export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = true, tag = '' } = {}) {
   const build = THEMES[key] ?? THEMES.office;
   const group = new THREE.Group();
   const style = { table: {}, chair: 'officeChair', onTable: [], onTableN: 0 };
@@ -182,6 +190,8 @@ export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = t
     put(name, u, w, face = 'away', y = 0, { shadow = y === 0, glow: g = GLOW } = {}) {
       const o = prop(name, { glow: g, shadow });
       o.position.set(X(u), y, Z(w));
+      const lamp = LAMP_PROPS[name];
+      if (lamp) emitters.add({ x: X(u), y: y + propSize(name).y * lamp[0], z: Z(w), color: lamp[1], intensity: lamp[2], range: lamp[3] }, tag);
       o.rotation.y = typeof face === 'number' ? face : ROT[face];
       group.add(o);
       return o;
@@ -222,6 +232,7 @@ export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = t
     onTable(names, n = 6) { style.onTable = names; style.onTableN = n; },
     /** Bandeaux lumineux au pied des cloisons (LED). */
     ledStrips(color) {
+      for (const u of [0.6, 10.3]) emitters.add({ x: X(u), y: 0.3, z: Z(4.175), color, intensity: 1.4, range: 5, near: 0.1 }, tag);
       const mat = glow(color, 1.5);
       k.box(10.9, 0.03, 0.03, mat, 5.5, 0.06, 0.08);
       k.box(10.9, 0.03, 0.03, mat, 5.5, 0.06, 8.27);
@@ -229,7 +240,11 @@ export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = t
       k.box(0.03, 0.03, 8.2, mat, 10.92, 0.06, 4.175);
     },
     /** Image dessinée (cadre, affiche, bannière) : plan vertical en (u, y, w), tourné vers `face`. */
-    picture(draw, wm, hm, u, y, w, face = 'away', { bright = 0.8, px = 256 } = {}) {
+    picture(draw, wm, hm, u, y, w, face = 'away', { bright = 0.8, px = 256, light = null } = {}) {
+      if (light) { // néon : il éclaire devant lui
+        const a = typeof face === 'number' ? face : ROT[face];
+        emitters.add({ x: X(u + Math.sin(a) * 0.45), y, z: Z(w + Math.cos(a) * 0.45), color: light, intensity: 4, range: 6, near: 0.1 }, tag);
+      }
       const c = document.createElement('canvas');
       c.width = px; c.height = Math.round((px * hm) / wm);
       draw(c.getContext('2d'), c.width, c.height);
@@ -246,7 +261,10 @@ export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = t
       return m;
     },
     /** Ampoule ou flamme : petite sphère lumineuse. */
-    bulb(color, u, y, w, r = 0.06) { return k.mesh(new THREE.SphereGeometry(r, 10, 8), glow(color, 1.8), u, y, w); },
+    bulb(color, u, y, w, r = 0.06) {
+      emitters.add({ x: X(u), y, z: Z(w), color, intensity: 1.2 + r * 34, range: 3.5 + r * 32, near: r + 0.05 }, tag);
+      return k.mesh(new THREE.SphereGeometry(r, 10, 8), glow(color, 1.8), u, y, w);
+    },
   };
 
   if (!decor) { // sans les meubles du thème : seulement son sol et son style de table
@@ -457,7 +475,7 @@ const THEMES = {
     k.rect(9.8, 5.35, 10.9, 7.95);
     k.put('plantBush', 0.55, 0.55, k.rnd() * 6);
     k.circle(0.55, 0.55, 0.35);
-    if (k.north) k.picture(neonSign('CAFÉ', '#ffb347'), 2.2, 0.8, 7.2, 1.75, 0.03, 'away', { bright: 1.0 });
+    if (k.north) k.picture(neonSign('CAFÉ', '#ffb347'), 2.2, 0.8, 7.2, 1.75, 0.03, 'away', { bright: 1.0, light: '#ffb347' });
   },
 
   // Parquet sombre, bibliothèques le long des murs, fauteuil de lecture.
@@ -496,8 +514,8 @@ const THEMES = {
     k.put('loungeChair', 10.3, 6.4, 'west');
     k.rect(9.8, 5.9, 10.9, 6.9);
     if (k.north) {
-      k.picture(neonSign('GAME ON', '#d63cff'), 2.4, 0.8, 6.4, 1.8, 0.03, 'away', { bright: 1.0 });
-      k.picture(neonSign('GG', '#2ad4ff'), 1.0, 0.8, 8.8, 1.8, 0.03, 'away', { bright: 1.0 });
+      k.picture(neonSign('GAME ON', '#d63cff'), 2.4, 0.8, 6.4, 1.8, 0.03, 'away', { bright: 1.0, light: '#d63cff' });
+      k.picture(neonSign('GG', '#2ad4ff'), 1.0, 0.8, 8.8, 1.8, 0.03, 'away', { bright: 1.0, light: '#2ad4ff' });
     }
   },
 
@@ -516,8 +534,8 @@ const THEMES = {
       k.box(0.3, 0.9, 0.3, lit('#2b3245', 0.15), u, 0.45, w);
       k.circle(u, w, 0.25);
     }
-    if (k.north) k.picture(galaxy, 3.0, 1.6, 7.2, 1.6, 0.03, 'away', { bright: 1.0 });
-    else k.picture(galaxy, 2.4, 1.3, 2.1, 1.6, 8.3, 'tv', { bright: 1.0 });
+    if (k.north) k.picture(galaxy, 3.0, 1.6, 7.2, 1.6, 0.03, 'away', { bright: 1.0, light: '#7a6cff' });
+    else k.picture(galaxy, 2.4, 1.3, 2.1, 1.6, 8.3, 'tv', { bright: 1.0, light: '#7a6cff' });
   },
 
   // Dalles de pierre, table à tréteaux, bannières, torches, cheminée, chaudron et caisses.

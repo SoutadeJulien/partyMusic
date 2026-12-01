@@ -12,7 +12,8 @@ import {
 } from './shared.js';
 import { createObstacles } from './obstacles.js';
 import { prop, propSize } from './props.js';
-import { buildTheme, disposeTheme } from './themes.js';
+import { buildTheme, disposeTheme, THEME_MOODS } from './themes.js';
+import { emitters, setAmbientZone, LAMP_PROPS } from './lighting.js';
 import { createFurniture } from './furniture.js';
 import { buildCafeteria } from './cafeteria.js';
 import { buildGarden } from './garden.js';
@@ -59,10 +60,13 @@ export function buildOffice(scene, env) {
   const cx = (OFFICE.x0 + OFFICE.x1) / 2, width = OFFICE.x1 - OFFICE.x0;
 
   // ---------- lumière blanche de bureau (loin du club pour ne pas le délaver) ----------
+  // Des spots très ouverts tournés vers le sol (et non des lumières ponctuelles) : les zones tamisées (lighting.js)
+  // atténuent les spots, pas les lampes du décor ; un box en pénombre n'est donc plus éclairé par le plafond.
   for (const x of [18, 26, 34, 42, 50]) {
-    const l = new THREE.PointLight(0xf4f6ff, 7, 13, 1);
+    const l = new THREE.SpotLight(0xf4f6ff, 7, 13, 1.5, 0.15, 1);
     l.position.set(x, 4.2, 0);
-    scene.add(l);
+    l.target.position.set(x, 0, 0);
+    scene.add(l, l.target);
   }
 
   // ---------- sol en dalles de moquette ----------
@@ -303,6 +307,7 @@ export function buildOffice(scene, env) {
       }
       lamps[b].push({ lamp, halo });
     }
+    lamps[b].light = emitters.add({ x: doorX + 0.88, y: 2.35, z: front - side * 0.3, color: '#ff2a1a', intensity: 1.2, range: 3, near: 0.1, on: false }, 'office');
 
     // Télé murale, toujours tournée vers +Z (face à la caméra par défaut) : au mur du fond pour les box
     // du nord, contre la façade vitrée pour ceux du sud. La table part de la télé vers +Z.
@@ -332,6 +337,8 @@ export function buildOffice(scene, env) {
     o.position.set(x, y, z);
     o.rotation.y = ry;
     scene.add(o);
+    const lamp = LAMP_PROPS[name];
+    if (lamp) emitters.add({ x, y: y + propSize(name).y * lamp[0], z, color: lamp[1], intensity: lamp[2], range: lamp[3] }, 'office');
     return o;
   };
   for (const [x, z, name] of [[18.0, -9.3, 'plantTall']]) {
@@ -372,10 +379,23 @@ export function buildOffice(scene, env) {
     const t = themes[b];
     if (t.group) disposeTheme(t.group);
     const { list, rect: r, circle: c } = createObstacles();
-    const built = buildTheme(key, boxes[b], r, c, { decor });
+    emitters.removeTag(`theme:${b}`);
+    const built = buildTheme(key, boxes[b], r, c, { decor, tag: `theme:${b}` });
     Object.assign(t, { key, decor, group: built.group, obstacles: list });
     scene.add(t.group);
     furniture.setStyle(b, built.style);
+    setBoxMood(b);
+  }
+  /**
+   * Pénombre du box (lighting.js) : celle de son thème s'il garde ses meubles (ce sont ses lampes qui éclairent),
+   * un peu tamisé s'il n'a que des lampes posées dans l'éditeur, sinon éclairé comme un bureau.
+   */
+  function setBoxMood(b, layout = layouts?.[b]) {
+    const lamps = !!layout?.items.some((it) => LAMP_PROPS[it.k]);
+    const mood = Math.min(themes[b].decor ? THEME_MOODS[themes[b].key] ?? 1 : 1, lamps ? 0.55 : 1);
+    const { x0, x1, side } = BOXES[b];
+    const z0 = side * BOX_CORRIDOR, z1 = side * BOX_BACK;
+    setAmbientZone(`box:${b}`, { x0, x1, z0: Math.min(z0, z1), z1: Math.max(z0, z1) }, mood);
   }
   const layouts = BOXES.map((box) => defaultLayout(box.side));
   /** Aménagement appliqué : 3D, obstacles, places (numéros b * BOX_SEAT_MAX + i). */
@@ -383,6 +403,7 @@ export function buildOffice(scene, env) {
     layouts[b] = layout;
     if (themes[b].decor !== layout.decor) buildBoxTheme(b, themes[b].key, layout.decor);
     furniture.setLayout(b, layout);
+    setBoxMood(b);
     const list = furniture.seats(b);
     for (let i = 0; i < BOX_SEAT_MAX; i++) seats[b * BOX_SEAT_MAX + i] = list[i] ? { id: b * BOX_SEAT_MAX + i, ...list[i] } : null;
   }
@@ -424,6 +445,7 @@ export function buildOffice(scene, env) {
       const decor = (layout ?? layouts[b]).decor;
       if (themes[b].decor !== decor) buildBoxTheme(b, themes[b].key, decor);
       furniture.preview(b, layout);
+      setBoxMood(b, layout ?? layouts[b]);
     },
     /** Contour d'un objet dans l'éditeur (null : aucun). */
     highlight: (b, it) => furniture.highlight(b, it),
@@ -439,6 +461,7 @@ export function buildOffice(scene, env) {
     /** Voyants « ne pas déranger » d'un box : rouges (on) ou éteints. */
     setBoxDnd(b, on) {
       for (const { lamp, halo } of lamps[b] ?? []) { lamp.material = on ? lampOn : lampOff; halo.visible = on; }
+      if (lamps[b]) emitters.setOn(lamps[b].light, on);
     },
     /** Renomme un box : plaques de la porte et télé éteinte. */
     setBoxName(b, name) {

@@ -4,6 +4,7 @@ import { $, applyIcons, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
 import { AUDIO, SAMPLE_RATE, WORLD } from './shared.js';
 import { createRoom, GRAPHICS, savedGraphics, savedPovSensitivity } from './room.js';
+import { SKY_MODES, savedSkyMode } from './daylight.js';
 import { initSettings } from './settings.js';
 import { createChat } from './chat.js';
 import { createVoice } from './voice.js';
@@ -55,6 +56,8 @@ const lastAudio = { vol: -1, pan: 0, shown: '' }; // derniers volume, placement 
 // Qualité graphique (Réglages)
 $('#graphics').append(...GRAPHICS.map(([k, label]) => Object.assign(document.createElement('option'), { value: k, textContent: label, selected: k === savedGraphics() })));
 $('#graphics').onchange = (e) => { room.setGraphics(e.target.value); e.target.blur(); };
+$('#skyMode').append(...SKY_MODES.map(([k, label]) => Object.assign(document.createElement('option'), { value: k, textContent: label, selected: k === savedSkyMode() })));
+$('#skyMode').onchange = (e) => { room.setSkyMode(e.target.value); e.target.blur(); };
 // Sensibilité de la souris en vue à la première personne (Réglages → Contrôles)
 const povSens = $('#povSens'), povSensVal = $('#povSensVal');
 const showPovSens = () => { povSensVal.textContent = `${Math.round(povSens.value * 100)} %`; };

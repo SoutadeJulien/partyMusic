@@ -10,6 +10,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { prop, propSize } from './props.js';
 import { GARDEN, CAFETERIA } from './shared.js';
+import { emitters, setAmbientZone, glowAtNight } from './lighting.js';
 
 const GLOW = 0.3;
 const { x0: GX0, x1: GX1, z1: GZ1, door: DOOR } = GARDEN;
@@ -238,7 +239,7 @@ export function buildGarden(scene, { lit, rect, circle, addSeat }) {
   keepClear(GX0 - 30, -10, GX0 + 0.5, 10.5); // l'open space
 
   // ---------- lampadaires et guirlandes ----------
-  const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd59a').multiplyScalar(1.8) });
+  const bulbMat = glowAtNight(new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd59a').multiplyScalar(1.8) }));
   const bulbGeo = new THREE.SphereGeometry(0.14, 14, 10), poleGeo = new THREE.BoxGeometry(0.08, LAMP_H, 0.08);
   const lamps = [
     [54.5, -1.6], [54.5, 1.6], [60, -1.6], [60, 1.6],                                   // allée de la porte
@@ -252,14 +253,17 @@ export function buildGarden(scene, { lit, rect, circle, addSeat }) {
     add(new THREE.Mesh(poleGeo, iron), x, LAMP_H / 2, z);
     add(new THREE.Mesh(bulbGeo, bulbMat), x, LAMP_H + 0.08, z);
     circle(x, z, 0.15);
+    emitters.add({ x, y: LAMP_H - 0.1, z, color: '#ffd59a', intensity: 14, range: 12, near: 0.2 }, 'garden');
   }
   const strings = [[0, 2], [1, 3], [2, 4], [3, 4], [4, 6], [6, 5], [5, 8], [4, 7], // allée de la porte et place
     [13, 15], [14, 16], [13, 14], [15, 16]]; // terrasse
   const PER = 14;
-  const fairy = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), strings.length * PER);
+  const fairy = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 8, 6), glowAtNight(new THREE.MeshBasicMaterial({ color: 0xffffff })), strings.length * PER);
   const warm = ['#ffd59a', '#ff9f6b', '#fff1c1', '#ffb3d1'].map((c) => new THREE.Color(c).multiplyScalar(1.6));
   strings.forEach(([a, b], si) => {
     const [ax, az] = lamps[a], [bx, bz] = lamps[b];
+    // la guirlande éclaire un peu sous elle (une source au milieu, chaude)
+    emitters.add({ x: (ax + bx) / 2, y: LAMP_H - 0.6, z: (az + bz) / 2, color: '#ffc58a', intensity: 3.5, range: 6, near: 0.1 }, 'garden');
     for (let i = 0; i < PER; i++) {
       const t = (i + 0.5) / PER;
       const y = LAMP_H - 0.05 - Math.sin(t * Math.PI) * 0.55; // le fil pend entre les deux poteaux
@@ -268,6 +272,11 @@ export function buildGarden(scene, { lit, rect, circle, addSeat }) {
     }
   });
   scene.add(fairy);
+  // nuit au jardin : la lueur propre et le ciel baissent, les lampadaires et les guirlandes éclairent les allées
+  const NIGHT = 0.22;
+  setAmbientZone('garden-east', { x0: GX0, z0: -12, x1: GX1 + 30, z1: GZ1 + 30 }, NIGHT);
+  setAmbientZone('garden-south', { x0: CAFETERIA.x1, z0: CAFETERIA.z0 + 0.1, x1: GX0, z1: GZ1 + 30 }, NIGHT);
+  setAmbientZone('garden-cafe', { x0: CAFETERIA.x0 - 30, z0: CAFETERIA.z1 + 0.1, x1: CAFETERIA.x1, z1: GZ1 + 30 }, NIGHT);
 
   // ---------- pots à l'entrée ----------
   for (const z of [-2.1, 2.1]) { place('plantTall', GX0 + 0.55, z, z); circle(GX0 + 0.55, z, 0.35); }

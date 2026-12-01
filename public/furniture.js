@@ -10,6 +10,7 @@ import { propParts, propSize } from './props.js';
 import { shadowPart } from './shadows.js';
 import { buildTable, disposeTheme, TABLE_Y } from './themes.js';
 import { createObstacles } from './obstacles.js';
+import { emitters, LAMP_PROPS } from './lighting.js';
 import {
   BOX_W, BOX_D, BOX_SEAT_MAX, LAYOUT_ITEMS, DEFAULT_WALL_COLOR, itemPoint, tableChairs, tableLength, layoutSeats, toUnits,
 } from './shared.js';
@@ -347,6 +348,12 @@ export function createFurniture(scene, { frames, lit }) {
     const layout = previews[b] ?? layouts[b];
     const t = tables[b];
     let nTables = 0;
+    const lights = []; // lampes posées : de vraies sources de lumière (lighting.js)
+    if (layout) layout.items.forEach((it, i) => {
+      const lamp = LAMP_PROPS[it.k];
+      if (lamp) lights.push({ key: i, x: frames[b].x0 + it.u, y: propSize(it.k).y * lamp[0], z: frames[b].wallZ + it.w, color: lamp[1], intensity: lamp[2], range: lamp[3] });
+    });
+    emitters.sync(`layout:${b}`, lights);
     if (layout) for (const it of layout.items) {
       const f = frames[b];
       itemM.compose(v.set(f.x0 + it.u, 0, f.wallZ + it.w), q.setFromAxisAngle(up, (it.r * Math.PI) / 4), one);

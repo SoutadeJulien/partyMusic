@@ -3,7 +3,8 @@
 // Les obstacles sont renvoyés en « unités salle » pour la gestion des collisions du joueur.
 import * as THREE from './vendor/three/three.module.min.js';
 import { makeHuman, animate, pick } from './humans.js';
-import { prop } from './props.js';
+import { prop, propSize } from './props.js';
+import { emitters, LAMP_PROPS } from './lighting.js';
 import { createClubParticles } from './particles.js';
 import { DANCES } from './shared.js';
 import { createObstacles } from './obstacles.js';
@@ -241,6 +242,7 @@ export function buildClub(scene, env) {
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, (width * 160) / 512), m);
     plane.position.set(x, y, z);
     scene.add(plane);
+    emitters.add({ x, y, z: z + 0.6, color, intensity: 3.5, range: 7, near: 0.1 }, 'club'); // le néon éclaire devant lui
   }
 
   // ---------- bar (mur nord) ----------
@@ -359,6 +361,7 @@ export function buildClub(scene, env) {
   place('cake', -7.8, -7.2, 0.4, 0.62); // c'est l'anniversaire de quelqu'un
   for (const [x, z] of [[-7.15, -7.7], [-7.3, -7.1], [-7.85, -7.75]]) place('soda', x, z, 0, 0.62);
   place('floorLamp', -4.95, -9.6, 0, 0.14);
+  emitters.add({ x: -4.95, y: 0.14 + propSize('floorLamp').y * LAMP_PROPS.floorLamp[0], z: -9.6, color: LAMP_PROPS.floorLamp[1], intensity: 2.5, range: 5 }, 'club');
   for (const z of [-8.3, -7.2, -6.1]) {
     const h = vip();
     h.root.position.set(-9.25, 0, z);

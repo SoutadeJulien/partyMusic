@@ -187,7 +187,7 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 #podBox { max-width: 100%; }
 #podBox .pod-body { width: min(320px, calc(100vw - 24px)); }
 #podBox form input { flex: 1; min-width: 0; padding: 4px 8px; font-size: 13px; }
-#podBox select, #voiceSlot select, #graphics, .layout-editor select { flex: 1; min-width: 0; padding: 4px 8px; font-size: 13px; }
+#podBox select, #voiceSlot select, #graphics, #skyMode, .layout-editor select { flex: 1; min-width: 0; padding: 4px 8px; font-size: 13px; }
 #podBox .people:empty { display: none; }
 .badge { font-size: 11px; font-weight: 600; background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 0 6px; }
 

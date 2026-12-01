@@ -18,6 +18,8 @@ import { buildOffice } from './office.js';
 import { createBoard, drawBoard } from './board.js';
 import { createBeatTracker } from './beat.js';
 import { createNavGrid } from './pathfind.js';
+import { createLightPool, patchAmbient } from './lighting.js';
+import { createDaylight } from './daylight.js';
 import { pushOut } from './obstacles.js';
 import { createLightShow } from './lightshow.js';
 import { createLightBar, createDanceBar } from './hud.js';
@@ -43,13 +45,14 @@ const POV_PITCH_MAX = 1.35;
 const NEAR = 0.5, POV_NEAR = 0.12;
 
 // Qualité graphique (Réglages), mémorisée : définition de l'image (fois la taille de l'écran, plafonnée par l'écran),
-// halo des lumières (bloom), images par seconde au plus (0 : au rythme de l'écran). Par défaut 60 i/s : sur un écran
+// halo des lumières (bloom), images par seconde au plus (0 : au rythme de l'écran), vraies lumières des lampes du décor
+// (lights, lighting.js) et leurs ombres (shadows : les deux plus proches). Par défaut 60 i/s : sur un écran
 // à 144 Hz, rendre chaque image coûte plus du double pour un gain invisible dans une salle de discussion.
 export const GRAPHICS = [
-  ['max', 'Maximale', { ratio: 1.5, bloom: true, fps: 0 }],
-  ['high', 'Haute', { ratio: 1.5, bloom: true, fps: 60 }],
-  ['balanced', 'Équilibrée', { ratio: 1, bloom: true, fps: 60 }],
-  ['eco', 'Économie (PC portable)', { ratio: 0.75, bloom: false, fps: 30 }],
+  ['max', 'Maximale', { ratio: 1.5, bloom: true, fps: 0, lights: 8, shadows: true }],
+  ['high', 'Haute', { ratio: 1.5, bloom: true, fps: 60, lights: 6, shadows: false }],
+  ['balanced', 'Équilibrée', { ratio: 1, bloom: true, fps: 60, lights: 4, shadows: false }],
+  ['eco', 'Économie (PC portable)', { ratio: 0.75, bloom: false, fps: 30, lights: 2, shadows: false }],
 ];
 const GRAPHICS_KEY = 'pm_graphics';
 export const savedGraphics = () => {
@@ -130,20 +133,13 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0f22);
-  // Ciel de nuit (Kenney, CC0 : npm run sky) tout autour : il n'y a pas de plafond, on le voit depuis
-  // le club, l'open space et le jardin. Le brouillard prend la couleur de son horizon.
-  new THREE.TextureLoader().load('/sky-night.png', (sky) => {
-    sky.mapping = THREE.EquirectangularReflectionMapping;
-    sky.colorSpace = THREE.SRGBColorSpace;
-    scene.background = sky;
-    scene.backgroundIntensity = 0.85;
-  });
-  // Brouillard de la couleur de l'horizon du ciel (atténué comme lui) : au loin, le sol se fond dans le ciel,
-  // sans bande noire entre les deux.
-  scene.fog = new THREE.FogExp2(0x29355f, 0.02);
+  // Brouillard de la couleur de l'horizon du ciel : au loin, le sol se fond dans le ciel, sans bande noire entre
+  // les deux. Le ciel (nuit, matin, jour selon l'heure) et le soleil : daylight.js.
+  scene.fog = new THREE.Fog(0x29355f, 10, 80); // début et fin réglés selon l'heure (daylight.js)
   const camera = new THREE.PerspectiveCamera(48, 1, NEAR, 200); // plan proche à 0,5 m : meilleure précision de profondeur
   camera.position.set(0, 8, 18);
   camera.rotation.order = 'YXZ'; // POV : tourner (yaw) puis lever les yeux (pitch), sans roulis
+  const daylight = createDaylight({ scene, camera });
 
   let composer = null, env = null;
   if (renderer) {
@@ -151,18 +147,24 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     renderer.toneMappingExposure = 1.1;
     renderer.info.autoReset = false; // compte une image entière (scène + bloom), voir stats()
     env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    composer = new EffectComposer(renderer);
+    // anticrénelage dans le rendu avec halo aussi (le tampon par défaut n'en a pas) : sinon tout ce qui est petit et
+    // lumineux (ampoules, guirlandes, reflets) scintille quand la caméra bouge
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     composer.addPass(new RenderPass(scene, camera));
     // seuil haut : seuls les néons et les lumières du club ont un halo, pas les murs blancs ni les textes du bureau
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.88));
     composer.addPass(new OutputPass());
   }
   let graphics = GRAPHICS.find(([k]) => k === savedGraphics())[2];
+  const lightPool = createLightPool(scene, renderer);
+  let poolKey = '';
   /** Applique une qualité graphique (clé de GRAPHICS). */
   function setGraphics(key) {
     const g = GRAPHICS.find(([k]) => k === key);
     if (!g) return;
     graphics = g[2];
+    const pk = `${graphics.lights}|${graphics.shadows}`;
+    if (pk !== poolKey) { poolKey = pk; lightPool.configure(graphics.lights, graphics.shadows); daylight.setShadows(graphics.shadows); }
     localStorage.setItem(GRAPHICS_KEY, key);
     if (!renderer) return;
     const ratio = Math.min(devicePixelRatio || 1, graphics.ratio);
@@ -185,6 +187,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   );
   floor.rotation.x = -Math.PI / 2;
   scene.add(ground, floor);
+  daylight.setGround(ground.material);
 
   const lightShow = createLightShow(scene, env);
   const club = buildClub(scene, env);
@@ -531,6 +534,11 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       camera.position.lerp(camPos, 1 - Math.exp(-dt * 4));
       camera.lookAt(camTarget);
     }
+    // vraies lumières : sur les lampes les plus proches de ce qu'on regarde (le personnage, ou le box en édition)
+    const focus = edit ? office.boxCenter(edit.b) : { x: toMeters(me.x), z: toMeters(me.y) };
+    lightPool.update(dt, focus.x, focus.z);
+    daylight.update(dt, focus.x, focus.z);
+    patchAmbient(scene); // nouveaux matériaux (meubles, personnages) : zones d'ambiance avant leur premier rendu
     renderer.info.reset();
     if (graphics.bloom) composer.render(dt);
     else renderer.render(scene, camera); // sans halo : une seule passe, tons et couleurs appliqués par le moteur
@@ -560,9 +568,16 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     goTo,
     setLights: applyLights,
     stats: () => renderer?.info.render, // diagnostic (nombre d'appels de dessin)
+    lightStats: () => lightPool.stats(), // diagnostic (lumières réattribuées)
+    /** Diagnostic : nombre de vraies lumières et ombres, sans toucher au réglage enregistré. */
+    setLightPool(n, withShadows) { poolKey = `${n}|${withShadows}`; lightPool.configure(n, withShadows); },
+    /** Diagnostic : halo des lumières (bloom) forcé. */
+    setBloom(on) { graphics = { ...graphics, bloom: on }; },
     /** Images dessinées depuis le début (diagnostic : images par seconde réelles, plafond compris). */
     rendered: () => rendered,
     setGraphics,
+    /** Ciel dehors : 'auto' (heure du PC), 'day' ou 'night' (daylight.js). */
+    setSkyMode: (m) => daylight.setMode(m),
     getYaw: () => yaw,
     /** Vue à la première personne (touche V). */
     setPov,
