@@ -5,6 +5,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { prop, propSize } from './props.js';
 import { CAFETERIA } from './shared.js';
+import { emitters, setAmbientZone } from './lighting.js';
 
 const GLOW = 0.3;
 const { x0, x1, z0, z1, hallDoor, gardenDoor } = CAFETERIA;
@@ -145,7 +146,10 @@ export function buildCafeteria(scene, { lit, rect, circle, addSeat, glassWall, w
     const b = new THREE.Mesh(bulbGeo, bulb);
     b.position.set(x, 2.27, z);
     scene.add(cone, b);
+    emitters.add({ x, y: 2.2, z, color: '#ffcf8a', intensity: 4, range: 5.5, near: 0.12 }, 'cafeteria');
   }
+  // ambiance tamisée : ce sont les suspensions qui éclairent les tables
+  setAmbientZone('cafeteria', { x0: CAFETERIA.x0, z0: CAFETERIA.z0, x1: CAFETERIA.x1, z1: CAFETERIA.z1 }, 0.45);
 
   // ---------- plantes ----------
   for (const [name, x, z] of [['plantTall', 29.5, 23.5], ['plantBig', 29.5, 10.9], ['plantBush', 10.9, 23.4], ['plantTall', 21.0, 23.5], ['plantBush', 13.8, 10.9]]) {

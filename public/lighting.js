@@ -1,0 +1,270 @@
+// Éclairage « comme dans les jeux » :
+//   - sources : chaque décor déclare ses éléments lumineux (lampes, ampoules, néons, torches, lampadaires…)
+//     dans `emitters`, par étiquette (un thème, un aménagement) pour les retirer d'un coup ;
+//   - lot de vraies lumières (createLightPool) : un nombre FIXE de PointLight (selon la qualité graphique), placées
+//     à chaque image sur les sources les plus proches, avec un fondu. Le nombre de lumières ne change jamais en cours
+//     de route : pas de recompilation des shaders, coût constant, quel que soit le nombre de lampes posées.
+//     En qualité maximale, les deux premières projettent de vraies ombres (mises à jour 10 fois par seconde) ;
+//   - zones d'ambiance (setAmbientZone) : là où il y a des lampes (jardin, cafétéria, box tamisés), la lueur propre
+//     des matériaux et la lumière d'ambiance baissent ; les lampes font le reste. Ajouté aux shaders de tous les
+//     matériaux éclairés de la scène (patchAmbient), une seule fois par matériau.
+import * as THREE from './vendor/three/three.module.min.js';
+
+// ---------- sources ----------
+
+/** Lampes du catalogue (props.js) : [hauteur de l'ampoule en fraction de la hauteur, couleur, intensité, portée]. */
+export const LAMP_PROPS = {
+  floorLamp: [0.9, '#ffd59a', 5, 7], lampStanding: [0.88, '#ffd59a', 5, 7], lampRound: [0.9, '#ffe2b0', 4.5, 7],
+  lampSquare: [0.9, '#ffd59a', 4.5, 7], lampFloor2: [0.88, '#ffd59a', 5, 7], tableLamp: [0.75, '#ffcf8a', 2.5, 4.5],
+  chandelier: [0.35, '#ffd59a', 6, 8], ceilingLamp: [0.4, '#fff1d6', 5.5, 8], fireplace: [0.25, '#ff8a3a', 7, 7],
+};
+
+function createEmitters() {
+  const list = new Map(); // id -> { x, y, z, color, intensity, range, near, on, tag }
+  let next = 1;
+  return {
+    list,
+    /** Source lumineuse (mètres) ; renvoie son numéro. */
+    add({ x, y, z, color = '#ffd59a', intensity = 3, range = 6, near = 0.35, on = true }, tag = '') {
+      const id = next++;
+      list.set(id, { x, y, z, color: new THREE.Color(color), intensity, range, near, on, tag });
+      return id;
+    },
+    /**
+     * Sources d'une étiquette remplacées par `items` ({ key, ...source }) : celles de même clé sont mises à jour en
+     * place (pas de nouveau fondu pendant qu'on déplace une lampe), les autres retirées.
+     */
+    sync(tag, items) {
+      const keep = new Set();
+      for (const { key, x, y, z, color = '#ffd59a', intensity = 3, range = 6, near = 0.35, on = true } of items) {
+        const id = `${tag}:${key}`;
+        keep.add(id);
+        const e = list.get(id) ?? { color: new THREE.Color(), tag };
+        Object.assign(e, { x, y, z, intensity, range, near, on });
+        e.color.set(color);
+        list.set(id, e);
+      }
+      for (const [id, e] of list) if (e.tag === tag && !keep.has(id)) list.delete(id);
+    },
+    /** Retire toutes les sources d'une étiquette (un thème, un aménagement reconstruit). */
+    removeTag(tag) { for (const [id, e] of list) if (e.tag === tag) list.delete(id); },
+    setOn(id, on) { const e = list.get(id); if (e) e.on = on; },
+    /** Nombre de sources d'une étiquette. */
+    count: (tag) => [...list.values()].filter((e) => e.tag === tag).length,
+  };
+}
+export const emitters = createEmitters();
+
+// ---------- lot de vraies lumières ----------
+
+const FADE = 2;           // vitesse du fondu (1/s) : une source ajoutée ou retirée met ~0,5 s à s'allumer ou s'éteindre
+const KEEP = 0.6;         // m : une lampe éclairée garde sa lumière tant qu'une autre n'est pas 60 cm plus proche
+const EDGE = 4;           // m : les lumières s'atténuent sur les 4 derniers mètres avant la limite de sélection
+const REACH = 40;          // m : au-delà, une source n'est pas candidate
+const SHADOW_EVERY = 0.1;  // s : chaque ombre est refaite 10 fois par seconde, les deux en alternance (pas d'à-coup)
+
+/**
+ * @param {THREE.Scene} scene
+ * @param {THREE.WebGLRenderer|null} renderer
+ */
+export function createLightPool(scene, renderer) {
+  let slots = []; // { light, id, level }
+  let shadows = false, shadowClock = 0, shadowTurn = 0, flagClock = 0;
+  let swaps = 0; // diagnostic : lampes qui ont pris une lumière (moins il y en a en marchant, moins ça scintille)
+
+  /** count lumières, dont 2 avec ombres si `withShadows`. Change le nombre de lumières : recompile une fois. */
+  function configure(count, withShadows) {
+    for (const s of slots) { s.light.dispose?.(); s.light.removeFromParent(); }
+    slots = Array.from({ length: count }, (_, i) => {
+      const light = new THREE.PointLight(0xffffff, 0, 6, 1.6);
+      light.castShadow = withShadows && i < 2;
+      if (light.castShadow) {
+        light.shadow.mapSize.set(512, 512);
+        light.shadow.bias = -0.002;
+        light.shadow.normalBias = 0.03;
+        light.shadow.autoUpdate = false; // refaite à tour de rôle (update), pas à chaque image
+        light.shadow.needsUpdate = true;
+      }
+      scene.add(light);
+      return { light, id: 0, level: 0 };
+    });
+    shadows = withShadows;
+    if (renderer) {
+      renderer.shadowMap.enabled = withShadows;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.shadowMap.autoUpdate = true; // chaque lumière décide (shadow.needsUpdate)
+    }
+    scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+    flagClock = 1; // drapeaux d'ombre posés dès la prochaine image
+  }
+
+  /** Meshes éclairés : reçoivent les ombres ; les opaques en projettent (sauf userData.noShadow). */
+  function shadowFlags() {
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.material || o.material.isMeshBasicMaterial || o.material.isShaderMaterial) return;
+      o.receiveShadow = true;
+      o.castShadow = !o.userData.noShadow && !(o.material.transparent && !o.material.depthWrite);
+    });
+  }
+
+  const dist = new Map();
+  const ranked = [];
+  /**
+   * À chaque image : (fx, fz) = point d'intérêt (le personnage, ou le box de l'éditeur), en mètres.
+   * Les N sources les plus proches ont une lumière. Pour qu'on ne voie jamais une lumière apparaître ou disparaître
+   * en marchant (le scintillement), chacune est atténuée à l'approche de la limite de sélection (la distance de la
+   * première source sans lumière) : quand elle passe la main, elle est déjà éteinte, et la nouvelle part de zéro.
+   */
+  function update(dt, fx, fz) {
+    if (!slots.length) return;
+    dist.clear();
+    ranked.length = 0;
+    for (const [id, e] of emitters.list) {
+      if (!e.on) continue;
+      const d = Math.hypot(e.x - fx, e.z - fz);
+      if (d > REACH) continue;
+      dist.set(id, d);
+      ranked.push(id);
+    }
+    ranked.sort((a, b) => dist.get(a) - dist.get(b)); // (id : numéro, ou clé texte des sources synchronisées)
+
+    // qui éclaire : les plus proches ; une lampe déjà éclairée n'est remplacée que par une nettement plus proche
+    const wanted = new Set();
+    for (const s of slots) if (s.id && s.level > 0 && dist.has(s.id)) wanted.add(s.id);
+    for (const id of ranked) {
+      if (wanted.has(id)) continue;
+      if (wanted.size < slots.length) { wanted.add(id); continue; }
+      let farthest = null;
+      for (const w of wanted) if (farthest === null || dist.get(w) > dist.get(farthest)) farthest = w;
+      if (dist.get(id) >= dist.get(farthest) - KEEP) break; // les suivantes sont encore plus loin
+      wanted.delete(farthest);
+      wanted.add(id);
+    }
+    // limite de sélection : distance de la (N+1)e source la plus proche. Elle varie sans à-coup quand on se déplace
+    // (contrairement à « la plus proche des sources sans lumière », qui saute à chaque changement d'attribution).
+    const edge = ranked.length > slots.length ? dist.get(ranked[slots.length]) : REACH;
+    const held = new Set(slots.map((s) => s.id));
+    for (const id of ranked) { // les plus proches d'abord, dans les premières places libres (celles des ombres)
+      if (!wanted.has(id) || held.has(id)) continue;
+      const free = slots.find((s) => !s.id);
+      if (!free) break; // une place se libère quand la lampe remplacée a fini de s'éteindre
+      Object.assign(free, { id, level: 0 });
+      swaps++;
+      held.add(id);
+      if (free.light.castShadow) free.light.shadow.needsUpdate = true;
+    }
+    for (const s of slots) {
+      const e = s.id && emitters.list.get(s.id);
+      if (!e) { s.id = 0; s.level = 0; s.light.intensity = 0; continue; }
+      s.level = wanted.has(s.id) ? Math.min(1, s.level + dt * FADE) : s.level - dt * FADE;
+      if (s.level <= 0) { s.id = 0; s.level = 0; s.light.intensity = 0; continue; }
+      const near = Math.min(1, Math.max(0, (edge - (dist.get(s.id) ?? edge)) / EDGE));
+      const k = Math.min(s.level, near);
+      s.light.position.set(e.x, e.y, e.z);
+      s.light.color.copy(e.color);
+      s.light.intensity = e.intensity * k * k * (3 - 2 * k); // adouci
+      s.light.distance = e.range;
+      if (s.light.castShadow && (s.light.shadow.camera.near !== e.near || s.light.shadow.camera.far !== e.range)) {
+        s.light.shadow.camera.near = e.near;
+        s.light.shadow.camera.far = e.range;
+        s.light.shadow.camera.updateProjectionMatrix();
+      }
+    }
+    if (shadows && renderer) {
+      // une seule ombre refaite par image, à tour de rôle : pas d'à-coup (deux ombres = 12 rendus de la scène)
+      shadowClock += dt;
+      if (shadowClock >= SHADOW_EVERY / 2) {
+        shadowClock = 0;
+        const s = slots[shadowTurn++ % 2];
+        if (s?.light.castShadow && s.id) s.light.shadow.needsUpdate = true;
+      }
+      flagClock += dt;
+      if (flagClock >= 1) { flagClock = 0; shadowFlags(); } // nouveaux meubles, personnages
+    }
+  }
+
+  return { configure, update, stats: () => ({ swaps, lit: slots.filter((s) => s.id).length, levels: slots.map((s) => s.light.intensity) }) };
+}
+
+// ---------- zones d'ambiance ----------
+
+const MAX_ZONES = 16;
+const zoneUniforms = {
+  ambZones: { value: Array.from({ length: MAX_ZONES }, () => new THREE.Vector4()) },
+  ambDims: { value: new Array(MAX_ZONES).fill(1) },
+  ambCount: { value: 0 },
+  // partout : la lueur propre des matériaux et la lumière d'ambiance sont baissées, pour que les vraies lumières
+  // (plafonniers, lampes) fassent la différence
+  ambGlobal: { value: 0.6 },
+};
+const zones = new Map(); // clé -> { x0, z0, x1, z1, dim }
+
+/** Zone (mètres) où la lueur propre et la lumière d'ambiance sont multipliées par `dim` (1 : inchangées ; null : retirée). */
+export function setAmbientZone(key, rect, dim) {
+  if (!rect || dim === null || dim >= 1) zones.delete(key);
+  else zones.set(key, { ...rect, dim });
+  let i = 0;
+  for (const z of zones.values()) {
+    if (i >= MAX_ZONES) break;
+    zoneUniforms.ambZones.value[i].set(z.x0, z.z0, z.x1, z.z1);
+    zoneUniforms.ambDims.value[i] = z.dim;
+    i++;
+  }
+  zoneUniforms.ambCount.value = i;
+}
+
+const VERTEX_HEAD = 'varying vec3 vAmbWorld;\n';
+const VERTEX_BODY = `
+  vec4 ambW = vec4( transformed, 1.0 );
+  #ifdef USE_INSTANCING
+    ambW = instanceMatrix * ambW;
+  #endif
+  vAmbWorld = ( modelMatrix * ambW ).xyz;`;
+const FRAGMENT_HEAD = `
+uniform vec4 ambZones[ ${MAX_ZONES} ];
+uniform float ambDims[ ${MAX_ZONES} ];
+uniform int ambCount;
+uniform float ambGlobal;
+varying vec3 vAmbWorld;
+float ambDim() {
+  float d = 1.0;
+  for ( int i = 0; i < ${MAX_ZONES}; i ++ ) {
+    if ( i >= ambCount ) break;
+    vec4 z = ambZones[ i ];
+    if ( vAmbWorld.x > z.x && vAmbWorld.x < z.z && vAmbWorld.z > z.y && vAmbWorld.z < z.w ) d = min( d, ambDims[ i ] );
+  }
+  return d;
+}
+`;
+
+// Les spots (plafonniers du bureau, projecteurs du club) sont atténués comme la lumière d'ambiance ; les lumières
+// ponctuelles (les lampes du décor, createLightPool) ne le sont pas : ce sont elles qui éclairent la pénombre.
+const SPOT_INFO = 'getSpotLightInfo( spotLight, geometryPosition, directLight );';
+if (!THREE.ShaderChunk.lights_fragment_begin.includes(SPOT_INFO)) console.warn('lighting.js : three.js a changé, spots non atténués');
+const SPOTS_DIMMED = THREE.ShaderChunk.lights_fragment_begin.replace(SPOT_INFO, `${SPOT_INFO}
+		directLight.color *= ambD;`);
+
+const patched = new WeakSet();
+/** Ajoute les zones d'ambiance au shader d'un matériau éclairé (Lambert, Phong, Standard), une seule fois. */
+function patchMaterial(m) {
+  if (patched.has(m)) return;
+  patched.add(m);
+  if (!(m.isMeshLambertMaterial || m.isMeshStandardMaterial || m.isMeshPhongMaterial) || m.userData.noAmbient) return;
+  const prev = m.onBeforeCompile;
+  const prevKey = m.customProgramCacheKey(); // avant de remplacer onBeforeCompile (la clé par défaut en dépend)
+  m.onBeforeCompile = (shader, r) => {
+    prev.call(m, shader, r);
+    Object.assign(shader.uniforms, zoneUniforms);
+    shader.vertexShader = VERTEX_HEAD + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>${VERTEX_BODY}`);
+    shader.fragmentShader = FRAGMENT_HEAD + shader.fragmentShader
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\tfloat ambD = ambDim();\n\ttotalEmissiveRadiance *= ambD * ambGlobal;')
+      .replace('#include <lights_fragment_begin>', SPOTS_DIMMED)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse *= ambD * ambGlobal;\n\treflectedLight.indirectSpecular *= ambD * ambGlobal;');
+  };
+  m.customProgramCacheKey = () => `${prevKey}|amb`;
+  m.needsUpdate = true;
+}
+/** Passe sur la scène : tout nouveau matériau éclairé reçoit les zones d'ambiance (appelé avant chaque image : peu coûteux). */
+export function patchAmbient(scene) {
+  scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) patchMaterial(m); });
+}
