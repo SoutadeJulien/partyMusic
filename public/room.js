@@ -49,9 +49,9 @@ const NEAR = 0.5, POV_NEAR = 0.12;
 // (lights, lighting.js) et leurs ombres (shadows : les deux plus proches). Par défaut 60 i/s : sur un écran
 // à 144 Hz, rendre chaque image coûte plus du double pour un gain invisible dans une salle de discussion.
 export const GRAPHICS = [
-  ['max', 'Maximale', { ratio: 1.5, bloom: true, fps: 0, lights: 8, shadows: true }],
-  ['high', 'Haute', { ratio: 1.5, bloom: true, fps: 60, lights: 6, shadows: false }],
-  ['balanced', 'Équilibrée', { ratio: 1, bloom: true, fps: 60, lights: 4, shadows: false }],
+  ['max', 'Maximale', { ratio: 1.5, bloom: true, fps: 0, lights: 12, shadows: true }],
+  ['high', 'Haute', { ratio: 1.5, bloom: true, fps: 60, lights: 10, shadows: false }],
+  ['balanced', 'Équilibrée', { ratio: 1, bloom: true, fps: 60, lights: 6, shadows: false }],
   ['eco', 'Économie (PC portable)', { ratio: 0.75, bloom: false, fps: 30, lights: 2, shadows: false }],
 ];
 const GRAPHICS_KEY = 'pm_graphics';
@@ -536,7 +536,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     }
     // vraies lumières : sur les lampes les plus proches de ce qu'on regarde (le personnage, ou le box en édition)
     const focus = edit ? office.boxCenter(edit.b) : { x: toMeters(me.x), z: toMeters(me.y) };
-    lightPool.update(dt, focus.x, focus.z);
+    lightPool.update(dt, focus.x, focus.z, edit ? edit.b : boxAt(me.x, me.y));
     daylight.update(dt, focus.x, focus.z);
     patchAmbient(scene); // nouveaux matériaux (meubles, personnages) : zones d'ambiance avant leur premier rendu
     renderer.info.reset();

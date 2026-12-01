@@ -58,6 +58,14 @@ function createEmitters() {
     list,
     /** Source lumineuse (mètres) ; renvoie son numéro. */
     add({ x, y, z, color = '#ffd59a', intensity = 3, range = 6, near = 0.35, on = true }, tag = '') {
+      // deux sources du même décor presque au même endroit (torche à deux flammes, lampe et son ampoule) : une seule
+      // lumière, la plus forte ; sinon elles prendraient deux places du lot pour le même éclairage
+      for (const [other, e] of list) {
+        if (e.tag !== tag || typeof other !== 'number' || Math.hypot(e.x - x, e.y - y, e.z - z) > 0.6) continue;
+        if (intensity > e.intensity) Object.assign(e, { x, y, z, intensity, color: new THREE.Color(color) });
+        e.range = Math.max(e.range, range);
+        return other;
+      }
       const id = next++;
       list.set(id, { x, y, z, color: new THREE.Color(color), intensity, range, near, on, tag });
       return id;
@@ -154,18 +162,30 @@ export function createLightPool(scene, renderer) {
    * en marchant (le scintillement), chacune est atténuée à l'approche de la limite de sélection (la distance de la
    * première source sans lumière) : quand elle passe la main, elle est déjà éteinte, et la nouvelle part de zéro.
    */
-  function update(dt, fx, fz) {
+  const rank = new Map(); // distance, moins une avance pour les lampes du box où l'on est
+  const local = new Set();
+  /**
+   * box : numéro du box où l'on est (-1 : aucun). Ses lampes (thème et aménagement) passent avant toutes les autres
+   * et ne s'atténuent pas avec la distance : tout le box est éclairé, même loin d'une lampe.
+   */
+  function update(dt, fx, fz, box = -1) {
     if (!slots.length) return;
     dist.clear();
+    rank.clear();
+    local.clear();
     ranked.length = 0;
+    const mine = box >= 0 ? [`theme:${box}`, `layout:${box}`] : [];
     for (const [id, e] of emitters.list) {
       if (!e.on) continue;
       const d = Math.hypot(e.x - fx, e.z - fz);
       if (d > REACH) continue;
       dist.set(id, d);
+      const inBox = mine.includes(e.tag);
+      if (inBox) local.add(id);
+      rank.set(id, inBox ? d - REACH : d);
       ranked.push(id);
     }
-    ranked.sort((a, b) => dist.get(a) - dist.get(b)); // (id : numéro, ou clé texte des sources synchronisées)
+    ranked.sort((a, b) => rank.get(a) - rank.get(b)); // (id : numéro, ou clé texte des sources synchronisées)
 
     // qui éclaire : les plus proches ; une lampe déjà éclairée n'est remplacée que par une nettement plus proche
     const wanted = new Set();
@@ -174,14 +194,16 @@ export function createLightPool(scene, renderer) {
       if (wanted.has(id)) continue;
       if (wanted.size < slots.length) { wanted.add(id); continue; }
       let farthest = null;
-      for (const w of wanted) if (farthest === null || dist.get(w) > dist.get(farthest)) farthest = w;
-      if (dist.get(id) >= dist.get(farthest) - KEEP) break; // les suivantes sont encore plus loin
+      for (const w of wanted) if (farthest === null || rank.get(w) > rank.get(farthest)) farthest = w;
+      if (rank.get(id) >= rank.get(farthest) - KEEP) break; // les suivantes sont encore plus loin
       wanted.delete(farthest);
       wanted.add(id);
     }
     // limite de sélection : distance de la (N+1)e source la plus proche. Elle varie sans à-coup quand on se déplace
     // (contrairement à « la plus proche des sources sans lumière », qui saute à chaque changement d'attribution).
-    const edge = ranked.length > slots.length ? dist.get(ranked[slots.length]) : REACH;
+    // (les lampes du box où l'on est ne s'atténuent pas : seules les autres comptent pour cette limite)
+    const firstOut = ranked[slots.length];
+    const edge = firstOut === undefined || local.has(firstOut) ? REACH : dist.get(firstOut);
     const held = new Set(slots.map((s) => s.id));
     for (const id of ranked) { // les plus proches d'abord, dans les premières places libres (celles des ombres)
       if (!wanted.has(id) || held.has(id)) continue;
@@ -197,7 +219,7 @@ export function createLightPool(scene, renderer) {
       if (!e) { s.id = 0; s.level = 0; s.light.intensity = 0; continue; }
       s.level = wanted.has(s.id) ? Math.min(1, s.level + dt * FADE) : s.level - dt * FADE;
       if (s.level <= 0) { s.id = 0; s.level = 0; s.light.intensity = 0; continue; }
-      const near = Math.min(1, Math.max(0, (edge - (dist.get(s.id) ?? edge)) / EDGE));
+      const near = local.has(s.id) ? 1 : Math.min(1, Math.max(0, (edge - (dist.get(s.id) ?? edge)) / EDGE));
       const k = Math.min(s.level, near);
       s.light.position.set(e.x, e.y, e.z);
       s.light.color.copy(e.color);
