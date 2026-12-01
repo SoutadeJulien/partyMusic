@@ -195,6 +195,13 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 
 .slider { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
 .slider input { flex: 1; min-width: 90px; }
+/* seuil du micro : le curseur, avec sous lui le niveau du micro et le repère du seuil */
+.mic-gate { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.mic-gate input { width: 100%; margin: 0; }
+.mic-level { position: relative; height: 4px; border-radius: 2px; background: var(--line); }
+.mic-level div { height: 100%; width: 0; border-radius: 2px; background: var(--muted); transition: width 80ms linear; }
+.mic-level div.open { background: var(--ok); }
+.mic-level i { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); }
 
 /* micro : toujours visible, à côté des présents */
 .mic {

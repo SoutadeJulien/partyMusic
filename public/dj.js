@@ -167,6 +167,8 @@ export function createDj({ ctx, musicIn, analyser, stream, notify }) {
   render();
 
   return {
+    /** Je diffuse en ce moment. */
+    isLive: () => live,
     /** On quitte la salle : tout s'arrête, sans prévenir le serveur (la session est déjà close). */
     stop() { if (live || capture || current >= 0) stopAll('', false); },
     /** Quelqu'un d'autre a pris la main : on arrête tout, sans prévenir le serveur (c'est déjà fait). */
