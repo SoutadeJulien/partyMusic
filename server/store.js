@@ -1,9 +1,11 @@
 // Données gardées d'un redémarrage à l'autre : base SQLite (node:sqlite, intégré à Node 22.13+ : aucun
 // paquet à compiler) dans DATA_DIR, dossier exclu du dépôt et du rsync de déploiement.
-// Aujourd'hui : les noms et les thèmes de décoration des box, et l'allure choisie par chacun (liée au prénom).
+// Aujourd'hui : les noms et les thèmes de décoration des box, l'allure choisie par chacun (liée au prénom),
+// et les sessions ouvertes (un redémarrage du serveur ne déconnecte personne).
 // Les fichiers et liens déposés iront ici aussi (fichiers dans DATA_DIR/files).
 //
 // Sans node:sqlite (Node trop ancien), le serveur démarre quand même : les données restent en mémoire.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BOXES, BOX_THEMES, CHAT_KEEP, CHAT_DEFAULT_CHANNEL } from '../public/shared.js';
@@ -51,6 +53,13 @@ const MIGRATIONS = [
      by TEXT NOT NULL,
      at INTEGER NOT NULL
    )`,
+  `CREATE TABLE sessions (
+     token TEXT PRIMARY KEY,      -- empreinte SHA-256 du jeton (le jeton lui-même n'est que dans le cookie)
+     id TEXT NOT NULL,            -- identifiant du participant
+     name TEXT NOT NULL,
+     ip TEXT NOT NULL,            -- adresse à la connexion
+     since INTEGER NOT NULL       -- ouverture (ms depuis 1970) : expire après SESSION_MAX_AGE
+   )`,
 ];
 
 const THEME_KEYS = new Set(BOX_THEMES.map(([k]) => k));
@@ -61,6 +70,8 @@ const nameKey = (name) => String(name).trim().toLocaleLowerCase('fr');
 const parseLook = (json) => { try { return validLook(JSON.parse(json)) ?? null; } catch { return null; } };
 /** Aménagement relu en base, revalidé (objets retirés depuis, etc.) ; null s'il est devenu invalide. */
 const parseLayout = (json) => { try { return validLayout(JSON.parse(json)); } catch { return null; } };
+/** Empreinte d'un jeton de session : une copie de la base ne permet pas de se faire passer pour quelqu'un. */
+const tokenKey = (token) => crypto.createHash('sha256').update(String(token)).digest('base64url');
 
 function migrate(db) {
   const done = db.prepare('PRAGMA user_version').get().user_version;
@@ -79,7 +90,7 @@ function migrate(db) {
 
 /** Stockage en mémoire : même interface, rien n'est gardé (Node sans node:sqlite). */
 function memoryStore() {
-  const names = new Map(), looks = new Map(), themes = new Map(), layouts = new Map();
+  const names = new Map(), looks = new Map(), themes = new Map(), layouts = new Map(), sessions = new Map();
   const channels = new Map([[CHAT_DEFAULT_CHANNEL, { id: CHAT_DEFAULT_CHANNEL, name: 'général' }]]);
   const messages = []; // { id, channel, author, text, at }
   let nextChannel = CHAT_DEFAULT_CHANNEL + 1, nextMessage = 1;
@@ -109,6 +120,10 @@ function memoryStore() {
     setBoxLayout(box, layout, by) { if (layout === null) layouts.delete(box); else layouts.set(box, { layout, by }); },
     lookOf: (name) => looks.get(nameKey(name)) ?? null,
     setLook(name, look) { if (look === null) looks.delete(nameKey(name)); else looks.set(nameKey(name), look); },
+    session: (token) => { const s = sessions.get(tokenKey(token)); return s ? { ...s } : undefined; },
+    saveSession(token, s) { sessions.set(tokenKey(token), { id: s.id, name: s.name, ip: s.ip, since: s.since }); },
+    deleteSession(token) { sessions.delete(tokenKey(token)); },
+    deleteSessionsBefore(since) { for (const [k, s] of sessions) if (s.since < since) sessions.delete(k); },
     close() {},
   };
 }
@@ -151,6 +166,10 @@ export function createStore(dir) {
     addMessage: db.prepare('INSERT INTO chat_messages (channel, author, text, at) VALUES (?, ?, ?, ?) RETURNING id, channel, author, text, at'),
     trimMessages: db.prepare(`DELETE FROM chat_messages WHERE channel = ? AND id <= (
       SELECT id FROM chat_messages WHERE channel = ? ORDER BY id DESC LIMIT 1 OFFSET ${CHAT_KEEP})`),
+    session: db.prepare('SELECT id, name, ip, since FROM sessions WHERE token = ?'),
+    saveSession: db.prepare('INSERT OR REPLACE INTO sessions (token, id, name, ip, since) VALUES (?, ?, ?, ?, ?)'),
+    deleteSession: db.prepare('DELETE FROM sessions WHERE token = ?'),
+    deleteSessionsBefore: db.prepare('DELETE FROM sessions WHERE since < ?'),
     history: db.prepare('SELECT id, channel, author, text, at FROM (SELECT * FROM chat_messages WHERE channel = ? ORDER BY id DESC LIMIT ?) ORDER BY id'),
   };
   const row = (r) => (r ? { ...r } : r); // objets sans prototype de node:sqlite -> objets ordinaires (JSON, tests)
@@ -217,6 +236,12 @@ export function createStore(dir) {
     },
     /** Derniers messages d'un salon, du plus ancien au plus récent. */
     chatHistory: (channel, limit) => q.history.all(channel, limit).map(row),
+    /** Session gardée pour ce jeton : { id, name, ip, since }, ou undefined. */
+    session: (token) => row(q.session.get(tokenKey(token))),
+    saveSession: (token, s) => { q.saveSession.run(tokenKey(token), s.id, s.name, s.ip, s.since); },
+    deleteSession: (token) => { q.deleteSession.run(tokenKey(token)); },
+    /** Oublie les sessions ouvertes avant cette date (expirées). */
+    deleteSessionsBefore: (since) => { q.deleteSessionsBefore.run(since); },
     close: () => db.close(),
   };
 }

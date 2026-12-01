@@ -89,6 +89,7 @@ export function createRoom({ store }) {
     if (l.announced && !silent) broadcast('presence', { op: 'leave', id: l.id, name: l.name }, l.id);
     listeners.delete(l.id);
     byToken.delete(l.token);
+    store.deleteSession(l.token);
     l.sse?.end();
     l.ws?.close();
     l.screenWs?.close();
@@ -106,12 +107,22 @@ export function createRoom({ store }) {
     });
   }
 
-  return {
+  const self = {
     isFull: () => listeners.size >= MAX_LISTENERS,
-    /** Session de ce jeton, si elle n'a pas dépassé SESSION_MAX_AGE (le cookie expire aussi côté navigateur). */
+    /**
+     * Session de ce jeton, si elle n'a pas dépassé SESSION_MAX_AGE (le cookie expire aussi côté navigateur).
+     * Inconnue en mémoire (le serveur a redémarré) : relue en base, la personne revient sans ressaisir le code.
+     */
     byToken(token, now = Date.now()) {
+      if (!token) return undefined;
+      const fresh = (since) => now - since <= SESSION_MAX_AGE * 1000;
       const l = byToken.get(token);
-      return l && now - l.since <= SESSION_MAX_AGE * 1000 ? l : undefined;
+      if (l) return fresh(l.since) ? l : undefined;
+      const s = store.session(token);
+      if (!s) return undefined;
+      // expirée, salle pleine, ou prénom repris entre-temps par quelqu'un d'autre : il faut se reconnecter
+      if (!fresh(s.since) || self.isFull() || self.onlineByName(s.name)) { store.deleteSession(token); return undefined; }
+      return self.join(s.name, s.ip, { quiet: true, restore: { ...s, token } });
     },
     /** Participant connecté (flux ouvert) qui porte ce prénom, casse et espaces ignorés. */
     onlineByName: (name) => {
@@ -122,12 +133,13 @@ export function createRoom({ store }) {
 
     /** Nouveau participant (hors ligne tant que son flux d'événements n'est pas ouvert). */
     /** quiet : remplace une session de la même personne (pas d'annonce d'arrivée). */
-    join(name, ip = '', { quiet = false } = {}) {
+    /** restore : session relue en base après un redémarrage ({ id, token, since }). */
+    join(name, ip = '', { quiet = false, restore = null } = {}) {
       /** @type {Listener} */
       const l = {
-        id: crypto.randomBytes(ID_BYTES).toString('hex'),
-        token: crypto.randomBytes(32).toString('base64url'),
-        since: Date.now(), // ouverture de la session (expire après SESSION_MAX_AGE)
+        id: restore?.id ?? crypto.randomBytes(ID_BYTES).toString('hex'),
+        token: restore?.token ?? crypto.randomBytes(32).toString('base64url'),
+        since: restore?.since ?? Date.now(), // ouverture de la session (expire après SESSION_MAX_AGE)
         ip,                // adresse à la connexion (un même prénom depuis la même adresse remplace l'ancienne session)
         announced: quiet,  // arrivée déjà annoncée aux autres (ou à taire : simple reconnexion)
         name,
@@ -162,6 +174,7 @@ export function createRoom({ store }) {
       };
       listeners.set(l.id, l);
       byToken.set(l.token, l);
+      if (!restore) store.saveSession(l.token, l);
       return l;
     },
 
@@ -433,6 +446,7 @@ export function createRoom({ store }) {
 
     /** Ménage périodique : sessions hors ligne trop longtemps, et pings pour garder les connexions à travers les proxys. */
     sweep(now = Date.now()) {
+      store.deleteSessionsBefore(now - SESSION_MAX_AGE * 1000); // sessions gardées en base jamais revenues
       for (const l of listeners.values()) {
         if (!l.sse && now - l.offlineSince > OFFLINE_GRACE) { remove(l); continue; }
         if (now - l.since > SESSION_MAX_AGE * 1000) { remove(l); continue; } // session expirée : il faut ressaisir le code
@@ -442,4 +456,5 @@ export function createRoom({ store }) {
       }
     },
   };
+  return self;
 }
