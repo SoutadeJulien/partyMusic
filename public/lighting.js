@@ -9,6 +9,38 @@
 //     des matériaux et la lumière d'ambiance baissent ; les lampes font le reste. Ajouté aux shaders de tous les
 //     matériaux éclairés de la scène (patchAmbient), une seule fois par matériau.
 import * as THREE from './vendor/three/three.module.min.js';
+import { CAFETERIA, GARDEN } from './shared.js';
+
+// ---------- intérieur et extérieur ----------
+
+/**
+ * Pièces couvertes (mètres) : le club et l'open space (d'un seul tenant), la cafétéria. Tout le reste est dehors.
+ * Le soleil n'y éclaire pas (daylight.js) et le brouillard n'y commence qu'au loin (sinon, de jour, il délave tout).
+ */
+export const INDOOR = [
+  { x0: -10.4, z0: -10.4, x1: GARDEN.x0 - 0.05, z1: 10.3 },
+  { x0: CAFETERIA.x0 - 0.1, z0: CAFETERIA.z0 - 0.1, x1: CAFETERIA.x1 + 0.1, z1: CAFETERIA.z1 + 0.1 },
+];
+const INDOOR_FOG_START = 40; // m : à l'intérieur, pas de brume avant 40 m (une pièce reste nette)
+// Le brouillard de three.js ne dépend que de la distance : on lui ajoute la position du point dessiné, pour tous les
+// matériaux (écrans et néons compris), en modifiant ses morceaux de shader avant toute compilation.
+{
+  const inside = INDOOR.map((r) => `( p.x > ${r.x0.toFixed(2)} && p.x < ${r.x1.toFixed(2)} && p.y > ${r.z0.toFixed(2)} && p.y < ${r.z1.toFixed(2)} )`).join(' || ');
+  const C = THREE.ShaderChunk;
+  C.fog_pars_vertex += '\n#ifdef USE_FOG\n\tvarying vec3 vFogWorld;\n#endif';
+  // position dans le monde, retrouvée depuis la vue (mvPosition existe dans tous les shaders qui ont du brouillard)
+  C.fog_vertex += '\n#ifdef USE_FOG\n\tvFogWorld = transpose( mat3( viewMatrix ) ) * ( mvPosition.xyz - viewMatrix[ 3 ].xyz );\n#endif';
+  C.fog_pars_fragment += `\n#ifdef USE_FOG\n\tvarying vec3 vFogWorld;\n\tbool fogIndoor( vec2 p ) { return ${inside}; }\n#endif`;
+  C.fog_fragment = `#ifdef USE_FOG
+\tfloat fogD = fogIndoor( vFogWorld.xz ) ? max( 0.0, vFogDepth - ${INDOOR_FOG_START.toFixed(1)} ) : vFogDepth;
+\t#ifdef FOG_EXP2
+\t\tfloat fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogD * fogD );
+\t#else
+\t\tfloat fogFactor = smoothstep( fogNear, fogFar, fogD );
+\t#endif
+\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+#endif`;
+}
 
 // ---------- sources ----------
 

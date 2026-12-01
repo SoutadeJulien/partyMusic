@@ -4,8 +4,7 @@
 //     il n'éclaire que dehors (lighting.js : setIndoor) ; en qualité Maximale, il projette de vraies ombres ;
 //   - jardin : pénombre et lampadaires la nuit, pleine lumière le jour (lighting.js : setOutdoorDaylight).
 import * as THREE from './vendor/three/three.module.min.js';
-import { emitters, setIndoor, setOutdoorDaylight, nightGlows } from './lighting.js';
-import { CAFETERIA, GARDEN } from './shared.js';
+import { emitters, setIndoor, setOutdoorDaylight, nightGlows, INDOOR } from './lighting.js';
 
 export const SKY_MODES = [['auto', 'Auto (heure du PC)'], ['day', 'Jour'], ['night', 'Nuit']];
 const SKY_KEY = 'pm_sky';
@@ -88,10 +87,7 @@ export function createDaylight({ scene, camera }) {
   const WARM = new THREE.Color(0xffb36b), WHITE = new THREE.Color(0xfff4e0);
 
   // le soleil n'entre pas dans le club, l'open space ni la cafétéria (la salle n'a pas de plafond)
-  setIndoor([
-    { x0: -10.4, z0: -10.4, x1: GARDEN.x0 - 0.05, z1: 10.3 },
-    { x0: CAFETERIA.x0 - 0.1, z0: CAFETERIA.z0 - 0.1, x1: CAFETERIA.x1 + 0.1, z1: CAFETERIA.z1 + 0.1 },
-  ]);
+  setIndoor(INDOOR);
 
   let mode = savedSkyMode(), state = null, clock = 10, shadowClock = 0;
   const lastFocus = new THREE.Vector3(Infinity, 0, 0);
@@ -109,7 +105,10 @@ export function createDaylight({ scene, camera }) {
     const { day, golden, dir, elevation } = state;
     skyMat.uniforms.weights.value.set(1 - day, golden, day - golden);
     skyMat.uniforms.intensity.value = 0.85 - 0.1 * day; // ciel de jour : sous le seuil du halo
-    scene.fog?.color.copy(FOG_NIGHT).lerp(FOG_DAY, day).lerp(FOG_GOLD, golden * 0.6);
+    if (scene.fog) {
+      scene.fog.color.copy(FOG_NIGHT).lerp(FOG_DAY, day).lerp(FOG_GOLD, golden * 0.6);
+      scene.fog.density = 0.02 - 0.008 * day; // plus clair le jour : l'horizon seulement
+    }
     sun.intensity = SUN_INTENSITY * smooth(0, 0.15, elevation);
     sun.color.copy(WARM).lerp(WHITE, smooth(0.05, 0.5, elevation));
     sun.userData.dir = dir;
