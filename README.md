@@ -218,6 +218,7 @@ test/                  tests (node:test) : syntaxe, modules purs, serveur comple
 
 ```powershell
 npm run dev   # serveur relancé à chaque modification de server/ ; le front est relu à chaque rechargement de page
+              # pas de code d'accès : le prénom suffit (option --dev, ignorée en mode hébergé)
 npm test      # syntaxe de tous les fichiers, tests unitaires, test d'intégration du serveur (Node 22+)
 ```
 
