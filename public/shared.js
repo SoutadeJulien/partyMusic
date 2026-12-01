@@ -45,8 +45,6 @@ export const BOX_THEMES = [
 ];
 /** Thème de chaque box tant que personne n'en a choisi un autre. */
 export const DEFAULT_BOX_THEMES = ['office', 'zen', 'library', 'lounge', 'cafe', 'neon'];
-export const BOX_DESKS = 9;
-export const BOX_TABLE_SEATS = 11;
 /** side -1 : au nord du couloir, 1 : au sud. Limites intérieures en unités salle (ux0..ux1, uy0..uy1). */
 export const BOXES = [-1, 1].flatMap((side) => BOX_X.slice(0, -1).map((x0, i) => {
   const x1 = BOX_X[i + 1], z0 = side * BOX_CORRIDOR, z1 = side * BOX_BACK;
@@ -57,6 +55,125 @@ export const boxAt = (x, y) => BOXES.findIndex((b) => x > b.ux0 && x < b.ux1 && 
 /** Deux personnes dans le même box ? */
 export const sameBox = (a, b) => { const k = boxAt(a.x, a.y); return k >= 0 && k === boxAt(b.x, b.y); };
 
+// ---------- aménagement des box (éditeur : box-editor.js ; 3D : furniture.js ; serveur : validBoxLayout) ----------
+// Repère d'un box, en mètres : u de la cloison ouest (0) vers l'est (BOX_W), w du mur de la télé (0) vers l'autre
+// bout (BOX_D) ; le même pour les box du nord et du sud. Un aménagement : { items, decor, walls } où
+//   items : objets posés { k (clé de LAYOUT_ITEMS), u, w, r (huitièmes de tour), c (chaises d'une table), s (graine du désordre) }
+//   decor : garder les meubles et les objets du thème (sinon : seulement son sol et son style de table et de chaises)
+//   walls : { m (WALL_MODES), c (couleur #rrggbb), p (WALLPAPERS) } : revêtement intérieur des cloisons, façade exceptée
+export const BOX_W = 11, BOX_D = 8.35;
+export const BOX_SEAT_MAX = 40;    // places assises au plus dans un box
+export const LAYOUT_MAX_ITEMS = 80;
+export const TABLE_SIZES = [4, 6, 8, 10, 12]; // chaises autour d'une table de réunion (4 : table ronde)
+export const LAYOUT_GROUPS = [
+  ['work', 'Travail'], ['lounge', 'Salon'], ['storage', 'Rangement'], ['deco', 'Lumières et déco'], ['plants', 'Plantes'], ['rugs', 'Tapis'],
+];
+// seats : places d'un objet, dans son repère (x, z ; tourné vers +Z), pose assise (avatars.js) à la hauteur seatY.
+const sofa2 = { seats: [[-0.42, 0.08], [0.42, 0.08]], seatY: 0.45 }, sofa3 = { seats: [[-0.7, 0.08], [0, 0.08], [0.7, 0.08]], seatY: 0.45 };
+const armchair = { seats: [[0, 0.08]], seatY: 0.45 };
+/** Objets que l'on peut poser : clé -> { label, group, rug (à plat au sol), seats, seatY }. desk, table et chair : furniture.js. */
+export const LAYOUT_ITEMS = {
+  desk: { label: 'Poste de travail', group: 'work' },
+  table: { label: 'Table de réunion', group: 'work' },
+  chair: { label: 'Chaise', group: 'work' },
+  barTable: { label: 'Mange-debout', group: 'work' },
+  highStool: { label: 'Tabouret haut', group: 'work' },
+  sofa: { label: 'Canapé', group: 'lounge', ...sofa2 },
+  sofaLong: { label: 'Grand canapé', group: 'lounge', ...sofa3 },
+  couchPillows: { label: 'Canapé à coussins', group: 'lounge', ...sofa2 },
+  sofaDesign: { label: 'Canapé design', group: 'lounge', ...sofa2 },
+  armchair: { label: 'Fauteuil', group: 'lounge', ...armchair },
+  armchairPillows: { label: 'Fauteuil à coussins', group: 'lounge', ...armchair },
+  loungeChair: { label: 'Chauffeuse', group: 'lounge', ...armchair },
+  coffeeTable: { label: 'Table basse', group: 'lounge' },
+  tableCoffeeWood: { label: 'Table basse bois', group: 'lounge' },
+  tableCoffeeGlass: { label: 'Table basse verre', group: 'lounge' },
+  sideTable: { label: 'Bout de canapé', group: 'lounge' },
+  bookcase: { label: 'Bibliothèque', group: 'storage' },
+  bookcaseWide: { label: 'Grande bibliothèque', group: 'storage' },
+  bookshelf: { label: 'Étagère à livres', group: 'storage' },
+  shelves: { label: 'Étagères', group: 'storage' },
+  cabinet: { label: 'Buffet', group: 'storage' },
+  cabinetDeco: { label: 'Commode', group: 'storage' },
+  kitchenBar: { label: 'Comptoir', group: 'storage' },
+  fridgeLarge: { label: 'Frigo', group: 'storage' },
+  floorLamp: { label: 'Lampadaire', group: 'deco' },
+  lampStanding: { label: 'Lampadaire à abat-jour', group: 'deco' },
+  lampRound: { label: 'Lampe boule', group: 'deco' },
+  lampSquare: { label: 'Lampe carrée', group: 'deco' },
+  coatRack: { label: 'Portemanteau', group: 'deco' },
+  speakerTall: { label: 'Enceinte', group: 'deco' },
+  trash: { label: 'Corbeille', group: 'deco' },
+  plantTall: { label: 'Grande plante', group: 'plants' },
+  plantBig: { label: 'Plante touffue', group: 'plants' },
+  plantSlim: { label: 'Plante fine', group: 'plants' },
+  plantBush: { label: 'Buisson', group: 'plants' },
+  pottedPlant: { label: 'Plante en pot', group: 'plants' },
+  plantLeafy: { label: 'Plante feuillue', group: 'plants' },
+  plantFern: { label: 'Fougère', group: 'plants' },
+  cactusA: { label: 'Cactus', group: 'plants' },
+  cactusB: { label: 'Grand cactus', group: 'plants' },
+  rugRound: { label: 'Tapis rond', group: 'rugs', rug: true },
+  rugRect: { label: 'Tapis', group: 'rugs', rug: true },
+  rugOval: { label: 'Tapis ovale', group: 'rugs', rug: true },
+  rugPattern: { label: 'Tapis à motifs', group: 'rugs', rug: true },
+  rugStripes: { label: 'Tapis rayé', group: 'rugs', rug: true },
+  carpetRound: { label: 'Tapis rond épais', group: 'rugs', rug: true },
+  carpetRect: { label: 'Grand tapis', group: 'rugs', rug: true },
+  carpetHouse: { label: 'Tapis du salon', group: 'rugs', rug: true },
+};
+export const WALL_MODES = [['glass', 'Verre'], ['frosted', 'Verre dépoli'], ['color', 'Couleur'], ['paper', 'Papier peint']];
+export const WALLPAPERS = [
+  ['stripes', 'Rayures'], ['damask', 'Damassé'], ['brick', 'Briques'], ['wood', 'Lambris'], ['dots', 'Pois'],
+  ['chevron', 'Chevrons'], ['diamond', 'Losanges'], ['leaves', 'Feuillage'], ['subway', 'Carreaux de métro'], ['concrete', 'Béton'],
+];
+export const DEFAULT_WALL_COLOR = '#d8d4cc';
+
+const eighth = (r) => (r * Math.PI) / 4;
+/** Point (x, z) du repère d'un objet, dans le repère du box : [u, w]. */
+export function itemPoint(it, x, z) {
+  const a = eighth(it.r);
+  return [it.u + x * Math.cos(a) + z * Math.sin(a), it.w - x * Math.sin(a) + z * Math.cos(a)];
+}
+/** Chaises d'une table de `c` places, dans le repère de la table : { x, z, h (direction regardée) }. Table en long sur z. */
+export function tableChairs(c) {
+  if (c === 4) return [0, 1, 2, 3].map((i) => ({ x: Math.sin((i * Math.PI) / 2) * 0.95, z: Math.cos((i * Math.PI) / 2) * 0.95, h: (i * Math.PI) / 2 + Math.PI }));
+  const n = c / 2, out = [];
+  for (let i = 0; i < n; i++) {
+    const z = -(n - 1) * 0.4 + i * 0.8;
+    out.push({ x: -1.0, z, h: Math.PI / 2 }, { x: 1.0, z, h: -Math.PI / 2 });
+  }
+  return out;
+}
+/** Longueur d'une table rectangulaire de `c` places (m). */
+export const tableLength = (c) => (c / 2) * 0.8;
+
+/** Places assises d'un aménagement, dans le repère du box : { u, w, heading, pose?, seatY? } (numéro = rang). */
+export function layoutSeats(layout) {
+  const out = [];
+  const seat = (it, x, z, h, extra = {}) => {
+    const [u, w] = itemPoint(it, x, z);
+    out.push({ u, w, heading: h + eighth(it.r), ...extra });
+  };
+  for (const it of layout.items) {
+    if (it.k === 'desk') seat(it, 0, 0.62, Math.PI); // sur la chaise, tourné vers le bureau
+    else if (it.k === 'table') for (const ch of tableChairs(it.c)) seat(it, ch.x + Math.sin(ch.h) * 0.1, ch.z + Math.cos(ch.h) * 0.1, ch.h);
+    else if (it.k === 'chair') seat(it, 0, 0.1, 0, { pose: 'sit', seatY: 0.48 });
+    else for (const [x, z] of LAYOUT_ITEMS[it.k]?.seats ?? []) seat(it, x, z, 0, { pose: 'sit', seatY: LAYOUT_ITEMS[it.k].seatY });
+  }
+  return out;
+}
+
+/** Aménagement d'origine (celui d'avant l'éditeur) : table de 10 et une chaise en bout, 9 postes. side : BOXES[b].side. */
+export function defaultLayout(side) {
+  const items = [{ k: 'table', u: 2.6, w: 3.4, r: 0, c: 10 }, { k: 'chair', u: 2.6, w: 5.95, r: 4 }];
+  const islands = side < 0 ? [6.15, 2.35] : [2.2, 6.0]; // deux îlots de 4 postes face à face
+  for (const iw of islands) for (const s of [1, -1]) for (const du of [-0.72, 0.72]) items.push({ k: 'desk', u: 7.2 + du, w: iw + s * 0.42, r: s > 0 ? 0 : 4 });
+  items.push({ k: 'desk', u: 10.5, w: side < 0 ? 4.25 : 4.1, r: 6 }); // contre la cloison est, face au mur
+  items.forEach((it, i) => { it.s = (i * 137) % 1000; });
+  return { items, decor: true, walls: { m: 'glass' } };
+}
+
 // Places où l'on peut s'asseoir hors des box : tables de la cafétéria (cafeteria.js), bancs, tables de pique-nique
 // et terrasse du jardin (garden.js).
 export const CAFETERIA_SEATS = 32; // 8 tables rondes de 4
@@ -65,7 +182,9 @@ export const GARDEN_SEATS = 40;    // 8 bancs de 2, 2 tables de pique-nique de 6
 export const CAFETERIA = { x0: 10.15, x1: 30.15, z0: 10.15, z1: 24.15, hallDoor: [11.0, 13.0], gardenDoor: [16.0, 18.0] };
 /** Jardin (mètres), en L : à l'est de l'open space (porte au bout du couloir), et au sud jusqu'à z1. */
 export const GARDEN = { x0: 51.9, x1: 80, z1: 30, door: 1.6 };
-export const SEAT_COUNT = BOXES.length * (BOX_DESKS + BOX_TABLE_SEATS) + CAFETERIA_SEATS + GARDEN_SEATS; // office.js
+// Numéros des places : BOX_SEAT_MAX réservés par box (b * BOX_SEAT_MAX + i, i < places de son aménagement),
+// puis la cafétéria et le jardin (office.js).
+export const SEAT_COUNT = BOXES.length * BOX_SEAT_MAX + CAFETERIA_SEATS + GARDEN_SEATS;
 
 // ---------- son ----------
 
@@ -187,6 +306,8 @@ export const DEFAULT_LIGHTS = { mode: 'glow', color: LIGHT_COLORS[0], by: '' };
 // ---------- tableau blanc ----------
 // Coordonnées normalisées (0..1) ; épaisseurs et tailles de texte en millièmes de la largeur.
 
+// Tableaux blancs : 0 = celui du hall, 1 + b = celui du box b (office.js).
+export const BOARD_COUNT = 1 + BOXES.length;
 export const BOARD_W = 2048;
 export const BOARD_H = 922;
 export const BOARD_BG = '#fbfbf8';

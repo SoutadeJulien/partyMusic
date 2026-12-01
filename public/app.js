@@ -131,8 +131,10 @@ setInterval(() => {
 // ---------- connexion ----------
 
 if (!$('#name').value) $('#name').value = localStorage.getItem('pm_name') || ''; // sans écraser un prénom déjà tapé pendant le chargement
-api.me().then((r) => {
-  if (r.ok) $('#codeField').classList.add('hidden'); // session encore valide
+let devServer = false; // serveur de dev (npm run dev) : le prénom suffit, jamais de code
+api.me().then(async (r) => {
+  devServer = !r.ok && (await r.json().catch(() => ({}))).codeRequired === false;
+  if (r.ok || devServer) $('#codeField').classList.add('hidden'); // session encore valide, ou pas de code à taper
 }).catch(() => {});
 
 $('#loginForm').onsubmit = async (e) => {
@@ -148,7 +150,7 @@ $('#loginForm').onsubmit = async (e) => {
     // Le contexte audio doit naître d'un clic, sinon le navigateur le bloque.
     ctx ??= new AudioContext({ latencyHint: 'playback', sampleRate: SAMPLE_RATE });
     ctx.resume();
-    if (!$('#codeField').classList.contains('hidden')) {
+    if (devServer || !$('#codeField').classList.contains('hidden')) {
       const r = await api.join(name, $('#code').value);
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Connexion refusée.');
     }
@@ -185,7 +187,7 @@ function leaveRoom() {
   stream?.stop();
   $('#room').classList.add('hidden');
   $('#login').classList.remove('hidden');
-  $('#codeField').classList.remove('hidden');
+  $('#codeField').classList.toggle('hidden', devServer);
 }
 
 function enterRoom() {
@@ -203,12 +205,13 @@ function enterRoom() {
     Object.assign(room.me, { id: w.id, x: w.x, y: w.y });
     room.setLights(w.lights);
     room.setDance(w.dance);
-    room.setBoard(w.board);
-    room.setSeat(w.seat);
+    room.setBoards(w.boards);
     room.setPeerLook(w.id, w.look ?? null);
     for (const [id, look] of Object.entries(w.looks || {})) room.setPeerLook(id, look);
     (w.boxNames || []).forEach((name, b) => room.setBoxName(b, name));
     (w.boxThemes || []).forEach((theme, b) => room.setBoxTheme(b, theme));
+    (w.boxLayouts || []).forEach((layout, b) => room.setBoxLayout(b, layout));
+    room.setSeat(w.seat); // après les aménagements : les places des box en dépendent
     chat.setAll(w.chat);
     nowPlaying = w.nowPlaying || '';
     setDj(w.dj);
@@ -229,6 +232,11 @@ function enterRoom() {
     const { box, theme, by, byId } = JSON.parse(e.data);
     room.setBoxTheme(box, theme);
     boxPanel.themed(box, theme, by, byId);
+  });
+  es.addEventListener('boxlayout', (e) => {
+    const { box, layout, by, byId } = JSON.parse(e.data);
+    room.setBoxLayout(box, layout, { standUp: true });
+    boxPanel.layouted(box, by, byId);
   });
   es.addEventListener('boxname', (e) => {
     const { box, name, by, byId } = JSON.parse(e.data);

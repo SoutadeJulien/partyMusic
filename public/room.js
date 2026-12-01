@@ -11,7 +11,7 @@ import { api } from './api.js';
 import { shortcutsBlocked } from './common.js';
 import {
   WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS, DANCES, BOX_NAMES, DEFAULT_BOX_THEMES,
-  musicVolumeAt, toMeters, toUnits, boxAt,
+  BOXES, BOX_SEAT_MAX, musicVolumeAt, toMeters, toUnits, boxAt, defaultLayout,
 } from './shared.js';
 import { buildClub } from './club.js';
 import { buildOffice } from './office.js';
@@ -27,6 +27,8 @@ const SPEED = 260;      // unités salle par seconde
 const ME_RADIUS = 16;   // encombrement du joueur pour les collisions
 const SEAT_REACH = 55;  // distance max pour s'installer à un poste
 const SEND_EVERY = 100; // ms entre deux envois de position
+/** JSON aux clés triées : deux aménagements égaux donnent le même texte, quel que soit l'ordre de leurs clés. */
+const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
 const HALF = (WORLD / 2) * METERS_PER_UNIT;
 
 // Caméra orbitale autour du joueur : yaw = rotation autour de lui (0 = vue depuis le sud), pitch = inclinaison.
@@ -89,6 +91,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   const looks = new Map(); // id -> allure choisie (« Mon personnage »), absente : tirée du prénom
   let myName = '';
   let boxMusic = 0; // volume de la musique du club dans les box (réglage de chacun)
+  // Éditeur d'aménagement (box-editor.js) : { b, down, move, up } ; la caméra survole le box, le personnage ne bouge plus.
+  let edit = null;
 
   // ---------- panneaux ----------
 
@@ -197,14 +201,22 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   marker.visible = false;
   scene.add(marker);
 
-  const boardCtx = office.boardCanvas.getContext('2d');
+  const boardCtxs = office.boards.map((b) => b.canvas.getContext('2d'));
   const board = createBoard({
-    onChange(items) {
-      drawBoard(boardCtx, items);
-      office.boardTexture.needsUpdate = true;
+    onChange(b, items) {
+      drawBoard(boardCtxs[b], items);
+      office.boards[b].texture.needsUpdate = true;
     },
   });
   board.setAll([]);
+  /** Tableau à ouvrir avec E : le plus proche, sauf si une place libre est plus près (les chaises longent le tableau des box). */
+  function boardForKey() {
+    const near = office.boardNear(me.x, me.y);
+    if (!near) return null;
+    const st = nearSeat();
+    if (st && !seatTaken(st.id) && Math.hypot(st.x - me.x, st.y - me.y) * METERS_PER_UNIT < near.d) return null;
+    return near.i;
+  }
 
   const meAvatar = createAvatar(scene, 'Vous', AVATAR_COLORS.me);
 
@@ -252,6 +264,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   function nearSeat() {
     let best = null, bestD = SEAT_REACH;
     for (const st of seats) {
+      if (!st) continue; // numéro sans place dans l'aménagement de son box
       const d = Math.hypot(st.x - me.x, st.y - me.y);
       if (d < bestD) { best = st; bestD = d; }
     }
@@ -281,12 +294,13 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   // ---------- entrées ----------
 
   addEventListener('keydown', (e) => {
-    if (!isActive() || shortcutsBlocked(e)) return; // pas pendant une saisie (nom du box…)
+    if (!isActive() || shortcutsBlocked(e) || edit) return; // pas pendant une saisie (nom du box…) ni dans l'éditeur
     if (e.code === 'KeyC' && !e.repeat) { if (pov) lookPitch = 0; else { yaw = 0; pitch = CAM_PITCH; zoom = 1; } return; }
     if (e.code === 'KeyV' && !e.repeat) { setPov(!pov); return; }
     if (e.code === 'KeyE' && !e.repeat) {
       if (me.seat !== null) { standUp(); return; }
-      if (office.nearBoard(me.x, me.y)) { keys.clear(); releasePointer(); board.open(); return; }
+      const bi = boardForKey();
+      if (bi !== null) { keys.clear(); releasePointer(); board.open(bi); return; }
       const st = nearSeat();
       if (st) { if (seatTaken(st.id)) flash('Poste occupé'); else sitDown(st); }
       return;
@@ -317,6 +331,19 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     return route;
   }
 
+  /** Point du sol sous le pointeur, en mètres : [x, z], ou null. */
+  function floorAt(e) {
+    const r = canvas.getBoundingClientRect();
+    pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(pointer, camera);
+    return raycaster.ray.intersectPlane(floorPlane, hitPoint) ? [hitPoint.x, hitPoint.z] : null;
+  }
+  /** Transmet un geste à l'éditeur, en mètres dans le repère du box. */
+  function toEditor(kind, e) {
+    const p = floorAt(e);
+    if (p) edit[kind](...office.toBox(edit.b, p[0], p[1]), e);
+  }
+
   let orbit = null; // glissé en cours (clic droit)
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   const look = (mx, my) => {
@@ -325,7 +352,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   };
   canvas.addEventListener('pointermove', (e) => {
     if (pov && locked()) { look(e.movementX, e.movementY); return; }
-    if (!orbit) return;
+    if (!orbit) { if (edit) toEditor('move', e); return; }
     if (pov) look((e.clientX - orbit.x) * 2.4, (e.clientY - orbit.y) * 2.4); // clic droit glissé, sans capture
     else {
       yaw -= (e.clientX - orbit.x) * 0.006;
@@ -334,8 +361,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     orbit = { x: e.clientX, y: e.clientY };
   });
   const endOrbit = () => { orbit = null; };
-  canvas.addEventListener('pointerup', endOrbit);
-  canvas.addEventListener('pointercancel', endOrbit);
+  canvas.addEventListener('pointerup', (e) => { if (edit && !orbit && e.button === 0) toEditor('up', e); endOrbit(); });
+  canvas.addEventListener('pointercancel', (e) => { if (edit && !orbit) toEditor('up', e); endOrbit(); });
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 2 || e.button === 1) { // clic droit (ou molette) maintenu : on tourne la caméra
       e.preventDefault();
@@ -344,6 +371,11 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       return;
     }
     if (e.button !== 0) return;
+    if (edit) {
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+      toEditor('down', e);
+      return;
+    }
     if (pov && !locked()) { // premier clic en POV : la souris fait regarder autour (Échap pour la libérer)
       canvas.requestPointerLock()?.catch?.(() => {});
       return;
@@ -352,8 +384,10 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     if (pov) pointer.set(0, 0); // souris capturée : on vise le centre de l'écran
     else pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    if (office.nearBoard(me.x, me.y) && raycaster.intersectObject(office.boardMesh).length) { releasePointer(); board.open(); return; }
     const box = boxAt(me.x, me.y);
+    // tableau : celui du box où l'on est (même assis à la table), ou celui du hall si l'on est devant
+    const bi = box >= 0 ? box + 1 : office.boardNear(me.x, me.y)?.i;
+    if (bi !== undefined && raycaster.intersectObject(office.boards[bi].mesh).length) { releasePointer(); board.open(bi); return; }
     if (box >= 0 && raycaster.intersectObject(office.tvs[box].mesh).length) { releasePointer(); onTvClick(box); return; }
     // clic au sol : on y va, sauf en POV (la souris sert à regarder) et assis (on ne se relève qu'avec E)
     if (!pov && me.seat === null && raycaster.ray.intersectPlane(floorPlane, hitPoint)) goTo(toUnits(hitPoint.x), toUnits(hitPoint.z));
@@ -383,7 +417,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   }
 
   function step(dt) {
-    if (me.seat !== null) { walking = false; return; }
+    if (me.seat !== null || edit) { walking = false; return; }
     const fromX = me.x, fromY = me.y, byClick = !keys.size && !!target;
     const [dx, dy] = wantedDirection();
     const len = Math.hypot(dx, dy);
@@ -427,13 +461,13 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     let text = '', seated = false;
     if (performance.now() < flashUntil) text = flashText;
     else if (me.seat !== null) { text = `E : se lever (${placeOf(seats[me.seat])})`; seated = true; }
-    else if (office.nearBoard(me.x, me.y)) text = 'E : écrire au tableau';
+    else if (boardForKey() !== null) text = 'E : écrire au tableau';
     else {
       const st = nearSeat();
       if (st) text = seatTaken(st.id) ? 'Place occupée' : `E : s’asseoir (${placeOf(st)})`;
     }
     hint.textContent = text;
-    hint.classList.toggle('hidden', !text || board.isOpen());
+    hint.classList.toggle('hidden', !text || board.isOpen() || !!edit);
     hint.classList.toggle('seated', seated); // reste affichée tant qu'on est assis : en bas, discrète
   }
 
@@ -487,10 +521,11 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       camera.position.set(g.x - Math.sin(yaw) * 0.1, eyeY, g.z - Math.cos(yaw) * 0.1);
       camera.rotation.set(lookPitch, yaw, 0);
     } else {
-      // caméra à la troisième personne, derrière et au-dessus du joueur
-      const mx = toMeters(me.x), mz = toMeters(me.y);
-      camTarget.set(mx, 0.6, mz);
-      const dist = CAM_DIST * zoom * Math.max(1, 1 / Math.sqrt(camera.aspect)); // écran en portrait : reculer
+      // caméra à la troisième personne, derrière et au-dessus du joueur (éditeur : au-dessus du box entier)
+      const c = edit && office.boxCenter(edit.b);
+      const mx = c ? c.x : toMeters(me.x), mz = c ? c.z : toMeters(me.y);
+      camTarget.set(mx, c ? 0 : 0.6, mz);
+      const dist = (c ? 12 : CAM_DIST) * zoom * Math.max(1, 1 / Math.sqrt(camera.aspect)); // écran en portrait : reculer
       camPos.set(mx + Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist, mz + Math.cos(yaw) * Math.cos(pitch) * dist);
       camera.position.lerp(camPos, 1 - Math.exp(-dt * 4));
       camera.lookAt(camTarget);
@@ -543,7 +578,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       me.seat = st ? id : null;
       if (st) { me.x = st.x; me.y = st.y; }
     },
-    setBoard: (items) => board.setAll(items),
+    setBoards: (all) => board.setAll(all),
     /** Box où l'on est (-1 : aucun). */
     myBox: () => boxAt(me.x, me.y),
     /** Nom du box à cette position (unités salle), '' hors des box. */
@@ -564,6 +599,43 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       rebuildNav();
       target = null; path = []; // le chemin en cours peut traverser un nouveau meuble
     },
+    /**
+     * Aménagement d'un box (shared.js) ; null : celui d'origine. standUp : on était assis dans ce box, on se lève
+     * (le serveur l'a fait aussi : événement boxlayout). Sinon (arrivée), seule une place disparue fait lever.
+     */
+    boxLayout: (b) => office.boxLayout(b),
+    setBoxLayout(b, layout, { standUp: up = false } = {}) {
+      if (b < 0 || b >= BOXES.length) return;
+      const next = layout ?? defaultLayout(BOXES[b].side);
+      const mine = me.seat !== null && Math.floor(me.seat / BOX_SEAT_MAX) === b;
+      if (mine && up) standUp(false);
+      if (canon(next) === canon(office.boxLayout(b))) return; // déjà appliqué (le nôtre, revenu du serveur)
+      office.setBoxLayout(b, next);
+      if (me.seat !== null && !seats[me.seat]) me.seat = null; // notre place n'existe plus
+      for (const o of others.values()) if (o.seat !== null && !seats[o.seat]) o.seat = null;
+      rebuildNav();
+      target = null; path = [];
+    },
+    /**
+     * Éditeur d'aménagement : caméra au-dessus du box b, gestes du bouton gauche transmis (u, w en mètres, événement).
+     * handlers : { down, move, up } ; null pour quitter.
+     */
+    setEditor(b, handlers) {
+      if (handlers) {
+        setPov(false);
+        stopMoving();
+        keys.clear();
+        edit = { b, ...handlers };
+        yaw = 0; pitch = 1.1; zoom = 1;
+      } else if (edit) {
+        office.previewBoxLayout(edit.b, null);
+        office.highlight(edit.b, null);
+        edit = null;
+        yaw = 0; pitch = CAM_PITCH; zoom = 1;
+      }
+    },
+    previewBoxLayout: (b, layout) => office.previewBoxLayout(b, layout),
+    highlight: (b, it) => office.highlight(b, it),
     /** Télés des box (texture remplacée par screen.js pendant un partage). */
     tvs: office.tvs,
     /** Allure d'un participant (nous compris) : null pour revenir au personnage tiré du prénom. */

@@ -49,21 +49,27 @@ function setupUpdates() {
   }
 
   let updater = null;
+  let ready = null; // version déjà téléchargée, installée à la fermeture
+  /** Propose de redémarrer pour installer la version téléchargée. */
+  async function offerRestart(version) {
+    const { response } = await dialog.showMessageBox(parent(), {
+      type: 'info', buttons: ['Redémarrer maintenant', 'Plus tard'], defaultId: 0, cancelId: 1,
+      title: 'Mise à jour prête',
+      message: `partyMusic ${version} est téléchargé.`,
+      detail: 'Redémarrer pour l’installer (quelques secondes), ou plus tard : elle s’installera à la fermeture de l’appli.',
+    });
+    if (response === 0) setImmediate(() => updater.quitAndInstall());
+  }
   if (selfUpdating()) {
     ({ autoUpdater: updater } = require('electron-updater'));
     updater.autoDownload = true;
     updater.autoInstallOnAppQuit = true; // « Plus tard » : installée à la prochaine fermeture
     updater.on('update-downloaded', async ({ version }) => {
       console.log(`mise à jour : ${version} téléchargée`);
+      ready = version;
       if (asked) return;
       asked = true;
-      const { response } = await dialog.showMessageBox(parent(), {
-        type: 'info', buttons: ['Redémarrer maintenant', 'Plus tard'], defaultId: 0, cancelId: 1,
-        title: 'Mise à jour prête',
-        message: `partyMusic ${version} est téléchargé.`,
-        detail: 'Redémarrer pour l’installer (quelques secondes), ou plus tard : elle s’installera à la fermeture de l’appli.',
-      });
-      if (response === 0) setImmediate(() => updater.quitAndInstall());
+      await offerRestart(version);
     });
     updater.on('error', (e) => console.warn('mise à jour', e?.message || e));
     updater.on('checking-for-update', () => console.log('mise à jour : vérification'));
@@ -74,7 +80,8 @@ function setupUpdates() {
   async function check(fromMenu = false) {
     manual = fromMenu;
     try {
-      if (updater) {
+      if (updater && fromMenu && ready) await offerRestart(ready); // déjà téléchargée : on repropose de redémarrer
+      else if (updater) {
         const r = await updater.checkForUpdates();
         const available = r && newer(r.updateInfo?.version, app.getVersion());
         if (fromMenu && !available) await dialog.showMessageBox(parent(), { type: 'info', message: `partyMusic est à jour (version ${app.getVersion()}).` });

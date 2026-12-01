@@ -6,9 +6,9 @@ import { emit, ssePing } from './http.js';
 import { createRateLimiter } from './rate-limit.js';
 import { OFFLINE_GRACE, SESSION_MAX_AGE } from './config.js';
 import {
-  AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
+  AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS, BOARD_COUNT,
   BOX_NAMES, DEFAULT_BOX_THEMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, DEFAULT_SCREEN_QUALITY, screenBytes, boxAt, voiceReaches,
-  CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL,
+  CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL, BOXES, BOX_SEAT_MAX, defaultLayout, layoutSeats,
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
@@ -45,12 +45,14 @@ export function createRoom({ store }) {
   let dj = null; // id du participant qui diffuse
   let nowPlaying = '';
   let lights = { ...DEFAULT_LIGHTS };
-  let board = [];
-  let boardCoords = 0;
+  const boards = Array.from({ length: BOARD_COUNT }, () => ({ items: [], coords: 0 })); // 0 : hall, 1 + b : box b
   const saved = store.boxNames(); // noms gardés en base (store.js)
   const boxNames = BOX_NAMES.map((name, b) => saved.get(b)?.name ?? name);
   const savedThemes = store.boxThemes();
   const boxThemes = DEFAULT_BOX_THEMES.map((theme, b) => savedThemes.get(b)?.theme ?? theme);
+  const savedLayouts = store.boxLayouts();
+  const boxLayouts = BOXES.map((_, b) => savedLayouts.get(b)?.layout ?? null); // null : aménagement d'origine
+  const seatCounts = boxLayouts.map((l, b) => layoutSeats(l ?? defaultLayout(BOXES[b].side)).length);
   let peersDirty = false;
 
   const online = () => [...listeners.values()].filter((l) => l.sse);
@@ -138,6 +140,7 @@ export function createRoom({ store }) {
           screenBytes: null, // octets : plafond selon la qualité du partage (setScreen)
           boxName: createRateLimiter(1, 5),
           boxTheme: createRateLimiter(1, 4),
+          boxLayout: createRateLimiter(0.5, 4), // aménagement enregistré : diffusé à tous
           look: createRateLimiter(1, 5),
           voiceState: createRateLimiter(5, 10),
           dj: createRateLimiter(0.5, 3),        // prendre / rendre la main : diffusé à tous
@@ -158,7 +161,7 @@ export function createRoom({ store }) {
       l.offlineSince = 0;
       emit(res, 'welcome', {
         id: l.id, name: l.name, x: l.x, y: l.y, dance: l.dance, seat: l.seat,
-        nowPlaying, lights, board, dj: djInfo(), boxNames, boxThemes, look: l.look,
+        nowPlaying, lights, boards: boards.map((b) => b.items), dj: djInfo(), boxNames, boxThemes, boxLayouts, look: l.look,
         chat: chatState(),
         // allures des autres : envoyées à part, pas dans « peers » qui part 10 fois par seconde
         looks: Object.fromEntries(online().filter((o) => o.look && o.id !== l.id).map((o) => [o.id, o.look])),
@@ -205,6 +208,8 @@ export function createRoom({ store }) {
 
     /** Un poste ne peut être occupé que par une personne connectée à la fois. false si déjà pris. */
     takeSeat(l, seat) {
+      // place d'un box : elle doit exister dans son aménagement actuel
+      if (seat !== null && seat < BOXES.length * BOX_SEAT_MAX && seat % BOX_SEAT_MAX >= seatCounts[Math.floor(seat / BOX_SEAT_MAX)]) return false;
       if (seat !== null && online().some((o) => o.seat === seat && o.id !== l.id)) return false;
       l.seat = seat;
       peersDirty = true;
@@ -258,6 +263,21 @@ export function createRoom({ store }) {
       return true;
     },
 
+    /**
+     * Change l'aménagement d'un box (seulement depuis l'intérieur), gardé en base ; null : celui d'origine.
+     * Les places du box changent : tous ceux qui y étaient assis se lèvent (chez eux aussi : room.js du navigateur).
+     */
+    setBoxLayout(l, { box, layout }) {
+      if (boxAt(l.x, l.y) !== box || !l.limits.boxLayout()) return false;
+      boxLayouts[box] = layout;
+      seatCounts[box] = layoutSeats(layout ?? defaultLayout(BOXES[box].side)).length;
+      store.setBoxLayout(box, layout, l.name);
+      for (const o of listeners.values()) if (o.seat !== null && Math.floor(o.seat / BOX_SEAT_MAX) === box) o.seat = null;
+      peersDirty = true;
+      broadcast('boxlayout', { box, layout, by: l.name, byId: l.id });
+      return true;
+    },
+
     /** Renomme un box (seulement depuis l'intérieur). Nom vide : nom d'origine. false si refusé. */
     renameBox(l, { box, name }) {
       if (boxAt(l.x, l.y) !== box || !l.limits.boxName()) return false;
@@ -294,17 +314,19 @@ export function createRoom({ store }) {
       broadcast('lights', lights);
     },
 
-    /** Opération sur le tableau, diffusée à tous sauf à son auteur. false si trop rapide. */
+    /** Opération sur un tableau (op.b), diffusée à tous sauf à son auteur. false si trop rapide. */
     boardOp(l, op) {
       if (!l.limits.board()) return false;
+      const board = boards[op.b];
       if (op.op === 'clear') {
-        board = [];
-        boardCoords = 0;
+        board.items = [];
+        board.coords = 0;
       } else {
-        board.push(op.item);
-        boardCoords += coordsOf(op.item);
+        board.items.push(op.item);
+        board.coords += coordsOf(op.item);
         // trop d'éléments ou de coordonnées : les plus anciens disparaissent d'abord
-        while (board.length > 1 && (board.length > BOARD_MAX_ITEMS || boardCoords > BOARD_MAX_COORDS)) boardCoords -= coordsOf(board.shift());
+        const { items } = board;
+        while (items.length > 1 && (items.length > BOARD_MAX_ITEMS || board.coords > BOARD_MAX_COORDS)) board.coords -= coordsOf(items.shift());
       }
       broadcast('board', op, l.id);
       return true;

@@ -1,9 +1,10 @@
 // Panneau du box (en haut à gauche, touche B), visible seulement dans un box de l'open space :
-// renommer le box et choisir sa décoration (pour tout le monde), partager son écran sur la télé, voir les écrans en grand,
-// régler le son des écrans et celui de la musique du club dans le box.
+// renommer le box, choisir sa décoration et l'aménager (pour tout le monde, box-editor.js), partager son écran sur la
+// télé, voir les écrans en grand, régler le son des écrans et celui de la musique du club dans le box.
 import { $, el, setIcon } from './common.js';
 import { api } from './api.js';
 import { createScreens, screenSupported } from './screen.js';
+import { createBoxEditor } from './box-editor.js';
 import { BOX_THEMES, SCREEN_QUALITIES } from './shared.js';
 
 const MUSIC_KEY = 'pm_boxMusic';
@@ -59,6 +60,10 @@ export function createBoxPanel({ ctx, room, notify, output }) {
   };
   const themeLabel = (key) => BOX_THEMES.find(([k]) => k === key)?.[1] ?? key;
 
+  // ---------- aménagement ----------
+  const editor = createBoxEditor({ room, notify });
+  $('#layoutBtn').onclick = () => { $('#layoutBtn').blur(); if (box >= 0) editor.open(box); };
+
   // ---------- partage d'écran ----------
   if (!screenSupported()) {
     shareBtn.disabled = true;
@@ -104,7 +109,7 @@ export function createBoxPanel({ ctx, room, notify, output }) {
 
   return {
     start: () => screens.start(),
-    stop() { screens.stop(); render(); },
+    stop() { screens.stop(); editor.close(true); render(); },
     openScreens: () => screens.open(),
     update(peers) {
       refreshBox();
@@ -115,6 +120,11 @@ export function createBoxPanel({ ctx, room, notify, output }) {
       if (b !== box) return;
       themeSelect.value = theme;
       if (byId !== room.me.id) notify(`${by} a changé le décor : ${themeLabel(theme)}`);
+    },
+    /** L'aménagement d'un box a changé (par n'importe qui). */
+    layouted(b, by, byId) {
+      editor.changed(b, by, byId);
+      if (b === box && byId !== room.me.id && !editor.isOpen()) notify(`${by} a réaménagé le box`);
     },
     /** Un box a été renommé (par n'importe qui). */
     renamed(b, name, by, byId) {

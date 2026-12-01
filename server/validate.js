@@ -3,6 +3,7 @@
 import {
   BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, CHAT_TEXT_MAX, CHAT_CHANNEL_MAX, BOX_THEMES, SKINS, HAIRS, CLOTHES, OUTFITS, SCALE_RANGE, DANCES, DANCE_POWERS, LIGHT_MODES,
   BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_ERASER_W, BOARD_TEXT_SIZES, BOARD_TEXT_MAX, BOARD_LINE_MAX,
+  BOX_W, BOX_D, BOX_SEAT_MAX, LAYOUT_MAX_ITEMS, LAYOUT_ITEMS, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR, layoutSeats,
 } from '../public/shared.js';
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
@@ -94,6 +95,45 @@ export function validDance(body) {
 export function validLights(body) {
   if (!LIGHT_KEYS.includes(body?.mode) || !/^#[0-9a-f]{6}$/i.test(body?.color ?? '')) return null;
   return { mode: body.mode, color: body.color.toLowerCase() };
+}
+
+const WALL_KEYS = WALL_MODES.map(([k]) => k), PAPER_KEYS = WALLPAPERS.map(([k]) => k);
+const inRange = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
+const cm = (v) => Math.round(v * 100) / 100;
+
+/**
+ * Aménagement d'un box (voir shared.js) : { items, decor, walls }, nettoyé (positions au centimètre).
+ * null si invalide : objet inconnu, hors du box, trop d'objets ou de places assises.
+ */
+export function validLayout(l) {
+  if (!l || typeof l !== 'object' || !Array.isArray(l.items) || l.items.length > LAYOUT_MAX_ITEMS) return null;
+  const items = [];
+  for (const it of l.items) {
+    if (!it || !Object.hasOwn(LAYOUT_ITEMS, it.k) || !inRange(it.u, BOX_W) || !inRange(it.w, BOX_D)) return null;
+    if (!Number.isInteger(it.r) || it.r < 0 || it.r > 7) return null;
+    const out = { k: it.k, u: cm(it.u), w: cm(it.w), r: it.r, s: Number.isInteger(it.s) && it.s >= 0 && it.s < 1000 ? it.s : 0 };
+    if (it.k === 'table') {
+      if (!TABLE_SIZES.includes(it.c)) return null;
+      out.c = it.c;
+    }
+    items.push(out);
+  }
+  const w = l.walls ?? {};
+  if (!WALL_KEYS.includes(w.m)) return null;
+  const walls = { m: w.m };
+  if (w.m === 'color') walls.c = /^#[0-9a-f]{6}$/i.test(w.c ?? '') ? w.c.toLowerCase() : DEFAULT_WALL_COLOR;
+  if (w.m === 'paper') { if (!PAPER_KEYS.includes(w.p)) return null; walls.p = w.p; }
+  const layout = { items, decor: l.decor !== false, walls };
+  return layoutSeats(layout).length <= BOX_SEAT_MAX ? layout : null;
+}
+
+/** Aménagement envoyé pour un box : { box, layout } (layout null : celui d'origine). null si invalide. */
+export function validBoxLayout(body) {
+  const box = body?.box;
+  if (!Number.isInteger(box) || box < 0 || box >= BOXES.length) return null;
+  if (body.layout === null) return { box, layout: null };
+  const layout = validLayout(body.layout);
+  return layout && { box, layout };
 }
 
 /** Numéro de poste, ou null pour se lever. undefined si invalide. */

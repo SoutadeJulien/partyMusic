@@ -80,3 +80,21 @@ test('le thème d’un box survit à un redémarrage ; un thème retiré est ign
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('l’aménagement d’un box survit à un redémarrage ; un aménagement devenu invalide est ignoré', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
+  try {
+    let store = createStore(dir);
+    const layout = { items: [{ k: 'sofa', u: 2, w: 3, r: 1, s: 0 }], decor: true, walls: { m: 'color', c: '#123456' } };
+    store.setBoxLayout(0, layout, 'Alice');
+    store.setBoxLayout(1, { items: [{ k: 'objet-retire', u: 1, w: 1, r: 0 }], decor: true, walls: { m: 'glass' } }, 'Bob');
+    store.close();
+    store = createStore(dir);
+    assert.deepEqual([...store.boxLayouts()], [[0, { layout, by: 'Alice' }]]);
+    store.setBoxLayout(0, null, 'Alice');
+    assert.equal(store.boxLayouts().size, 0);
+    store.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

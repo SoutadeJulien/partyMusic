@@ -163,7 +163,7 @@ server/
   http.js              en-têtes de sécurité, réponses, JSON, cookies, SSE
   rate-limit.js        anti-spam (seau à jetons)
   cert.js              certificat auto-signé du mode local
-  store.js             données gardées (SQLite node:sqlite dans data/) : noms et thèmes des box, personnage choisi par prénom, salons et messages du chat
+  store.js             données gardées (SQLite node:sqlite dans data/) : noms, thèmes et aménagements des box, personnage choisi par prénom, salons et messages du chat
 public/
   shared.js            règles communes au serveur et au navigateur (tailles, danses, lumières, tableau, son)
   index.html           la page (la même pour tout le monde)
@@ -172,12 +172,14 @@ public/
   common.js            utilitaires du navigateur (DOM, raccourcis clavier)
   room.js              salle 3D : rendu, déplacements, collisions, caméra, postes, tableau
   club.js              décor du club : DJ, enceintes, bar, VIP, pole dance, foule de PNJ
-  office.js            open space Gear Productions : box vitrés (postes, places de la table, télé), accueil, tableau
+  office.js            open space Gear Productions : box vitrés (télé, tableau, thème et aménagement), accueil, tableau
   cafeteria.js         cafétéria, au sud du hall (cloisons, comptoir, tables où l'on s'assied, suspensions)
   sky-night.png        ciel de nuit (Skyboxes de Kenney, CC0), généré par scripts/build-sky.js : npm run sky
   garden.js            jardin en L (fontaine, bassin, pique-nique, terrasse, bancs, arbres et fleurs instanciés, guirlandes)
-  themes.js            thèmes de décoration des box : sol, table et chaises, meubles, lumières (fusionnés par matériau)
-  boxes.js             panneau du box : renommer, partager son écran, volumes
+  themes.js            thèmes de décoration des box : sol, style de table et de chaises, meubles, lumières (fusionnés par matériau)
+  furniture.js         aménagement des box en 3D : postes, tables, objets posés, revêtement des cloisons (instances partagées)
+  box-editor.js        éditeur d'aménagement d'un box : catalogue, glisser-déposer, rotation, chaises d'une table, murs
+  boxes.js             panneau du box : renommer, décor, aménager, partager son écran, volumes
   screen.js            partage d'écran : capture, VP8 (WebCodecs), télé en mosaïque, vue en grand
   lightshow.js         jeu de lumières : piste, projecteurs et faisceaux, lasers, boule à facettes et ses reflets, fumée
   shadows.js           ombres douces au sol (personnages, meubles)
@@ -218,6 +220,7 @@ test/                  tests (node:test) : syntaxe, modules purs, serveur comple
 
 ```powershell
 npm run dev   # serveur relancé à chaque modification de server/ ; le front est relu à chaque rechargement de page
+              # pas de code d'accès : le prénom suffit (option --dev, ignorée en mode hébergé)
 npm test      # syntaxe de tous les fichiers, tests unitaires, test d'intégration du serveur (Node 22+)
 ```
 

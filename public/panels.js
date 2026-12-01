@@ -33,7 +33,8 @@ export function initPanels(root = document) {
   }
 
   addEventListener('keydown', (e) => {
-    if (e.repeat || shortcutsBlocked(e) || !pods[0]?.offsetParent) return; // salle masquée
+    // salle masquée : aucun panneau visible (pas seulement le premier, celui de la musique est masqué hors du club)
+    if (e.repeat || shortcutsBlocked(e) || !pods.some((p) => p.offsetParent)) return;
     if (e.key === 'Escape') {
       pods.forEach((p) => setOpen(p, false));
       save();

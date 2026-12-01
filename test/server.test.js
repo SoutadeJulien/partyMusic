@@ -124,7 +124,10 @@ test('état partagé : positions, lumières, tableau et postes arrivent aux autr
 
   const item = { t: 'line', c: '#e63946', w: 6, p: [0.1, 0.1, 0.2, 0.2] };
   assert.equal((await a.post('/api/board', { op: 'add', item })).status, 204);
-  assert.deepEqual(await b.next('board'), { op: 'add', item });
+  assert.deepEqual(await b.next('board'), { op: 'add', b: 0, item });
+  assert.equal((await a.post('/api/board', { op: 'add', b: 3, item })).status, 204); // tableau d'un box
+  assert.deepEqual(await b.next('board'), { op: 'add', b: 3, item });
+  assert.equal((await a.post('/api/board', { op: 'clear', b: 99 })).status, 400);
 
   assert.equal((await a.post('/api/seat', { seat: 3 })).status, 204);
   assert.equal((await b.post('/api/seat', { seat: 3 })).status, 409);
@@ -334,6 +337,34 @@ test('box : on n’en change le décor que de l’intérieur, et tout le monde l
   assert.deepEqual(await b.next('boxtheme'), { box: 5, theme: 'space', by: 'Déco', byId: a.id });
   const c = await client('Arrivant');
   assert.equal((await c.openEvents()).boxThemes[5], 'space');
+  a.close(); b.close(); c.close();
+});
+
+test('box : l’aménagement se change de l’intérieur, est validé, et fait lever ceux qui étaient assis', async () => {
+  const { BOX_SEAT_MAX } = await import('../public/shared.js');
+  const a = await client('Archi'), b = await client('Assis');
+  const w = await a.openEvents();
+  assert.deepEqual(w.boxLayouts, [null, null, null, null, null, null]);
+  await b.openEvents();
+  const seat = 2 * BOX_SEAT_MAX + 19; // dernière place d'origine du box 2 (le poste contre la cloison est)
+  assert.equal((await b.post('/api/seat', { seat })).status, 204);
+  const layout = { items: [{ k: 'table', u: 3, w: 3, r: 2, c: 4 }, { k: 'sofa', u: 8.123, w: 6, r: 0 }], decor: false, walls: { m: 'paper', p: 'brick' } };
+  assert.equal((await a.post('/api/boxlayout', { box: 2, layout })).status, 403); // pas dedans
+  await a.post('/api/pos', inBox(2));
+  assert.equal((await a.post('/api/boxlayout', { box: 2, layout: { ...layout, items: [{ k: 'licorne', u: 1, w: 1, r: 0 }] } })).status, 400);
+  assert.equal((await a.post('/api/boxlayout', { box: 2, layout: { ...layout, items: [{ k: 'sofa', u: 30, w: 1, r: 0 }] } })).status, 400); // hors du box
+  assert.equal((await a.post('/api/boxlayout', { box: 2, layout: { ...layout, items: Array(30).fill({ k: 'sofaLong', u: 1, w: 1, r: 0 }) } })).status, 400); // trop de places
+  assert.equal((await a.post('/api/boxlayout', { box: 2, layout })).status, 204);
+  const got = await b.next('boxlayout');
+  assert.equal(got.box, 2);
+  assert.equal(got.layout.items[1].u, 8.12);
+  assert.deepEqual(got.layout.walls, { m: 'paper', p: 'brick' });
+  await b.next('peers', (list) => list.some((p) => p.id === b.id && p.seat === null)); // levé : sa place n'existe plus
+  assert.equal((await b.post('/api/seat', { seat })).status, 409);                    // 4 + 2 places désormais
+  assert.equal((await b.post('/api/seat', { seat: 2 * BOX_SEAT_MAX + 5 })).status, 204);
+  const c = await client('Arrivant');
+  assert.equal((await c.openEvents()).boxLayouts[2].items.length, 2);
+  assert.equal((await a.post('/api/boxlayout', { box: 2, layout: null })).status, 204); // retour à l'origine
   a.close(); b.close(); c.close();
 });
 

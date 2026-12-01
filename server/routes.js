@@ -4,17 +4,18 @@
 //   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 409 prénom déjà présent | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, look, chat, channels,
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, boxlayout, look, chat, channels,
 //                         presence ({ op: 'join' | 'leave', id, name } : arrivée ou départ, pas pour une simple reconnexion)
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
 //   POST /api/lights      { mode, color }      pour tout le monde
 //   POST /api/seat        { seat | null }      -> 409 si le poste est pris
-//   POST /api/board       { op: 'add', item } | { op: 'clear' }  -> 429 si trop rapide
+//   POST /api/board       { op: 'add', b, item } | { op: 'clear', b } (b : tableau, 0 = hall)  -> 429 si trop rapide
 //   POST /api/dj          { on: boolean }      prendre la main / la rendre -> 429 si trop rapide
 //   POST /api/nowplaying  { title }            -> 409 si l'on n'est pas le DJ (ou trop rapide)
 //   POST /api/boxname     { box, name }        renommer le box où l'on est (nom vide : nom d'origine) -> 403 sinon
 //   POST /api/boxtheme    { box, theme }       décoration du box où l'on est (BOX_THEMES) -> 403 sinon
+//   POST /api/boxlayout   { box, layout|null } aménagement du box où l'on est (shared.js ; null : d'origine) -> 403 sinon
 //   POST /api/screen      { on, quality? }     partager son écran dans son box (qualité : SCREEN_QUALITIES) -> 409 { error: 'box' | 'full' }
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
 //   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
@@ -28,9 +29,9 @@
 import { send, readJson, sameOrigin, clientIp, openSse, HttpError } from './http.js';
 import { codeMatches, sessionToken, sessionCookie, clearedSessionCookie, createLoginGuard } from './auth.js';
 import { acceptUpgrade, serveWebSocket } from './websocket.js';
-import { SCREEN_PACKET_MAX, SCREEN_QUALITIES, DEFAULT_SCREEN_QUALITY } from '../public/shared.js';
+import { SCREEN_PACKET_MAX, SCREEN_QUALITIES, DEFAULT_SCREEN_QUALITY, BOARD_COUNT } from '../public/shared.js';
 import * as v from './validate.js';
-import { ALLOWLIST } from './config.js';
+import { ALLOWLIST, DEV } from './config.js';
 
 const SMALL = 256; // octets : la plupart des messages tiennent largement
 
@@ -53,9 +54,11 @@ const ACTIONS = {
   '/api/board': {
     limit: 64 * 1024,
     run(room, me, body) {
+      const b = body?.b ?? 0;
+      if (!Number.isInteger(b) || b < 0 || b >= BOARD_COUNT) return 400;
       let op = null;
-      if (body?.op === 'clear') op = { op: 'clear' };
-      else if (body?.op === 'add') { const item = v.validBoardItem(body.item); if (item) op = { op: 'add', item }; }
+      if (body?.op === 'clear') op = { op: 'clear', b };
+      else if (body?.op === 'add') { const item = v.validBoardItem(body.item); if (item) op = { op: 'add', b, item }; }
       if (!op) return 400;
       if (!room.boardOp(me, op)) return 429;
     },
@@ -91,6 +94,14 @@ const ACTIONS = {
       const t = v.validBoxTheme(body);
       if (!t) return 400;
       if (!room.setBoxTheme(me, t)) return 403;
+    },
+  },
+  '/api/boxlayout': {
+    limit: 32 * 1024,
+    run(room, me, body) {
+      const l = v.validBoxLayout(body);
+      if (!l) return 400;
+      if (!room.setBoxLayout(me, l)) return 403;
     },
   },
   '/api/chat': {
@@ -142,7 +153,7 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
     const ip = clientIp(req);
     if (guard.isLocked(ip)) return send(res, 429, { error: 'Trop d’essais, réessayez dans quelques minutes.' });
     const body = await readJson(req, 2048);
-    if (!codeMatches(body?.code)) {
+    if (!DEV && !codeMatches(body?.code)) {
       guard.fail(ip);
       return send(res, 401, { error: 'Code d’accès incorrect.' });
     }
@@ -176,7 +187,7 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
     if (post && url === '/api/join') return join(req, res);
 
     const me = sessionOf(req);
-    if (!me) return send(res, 401, { error: 'Non connecté.' });
+    if (!me) return send(res, 401, { error: 'Non connecté.', codeRequired: !DEV });
 
     if (req.method === 'GET' && url === '/api/me') return send(res, 200, { id: me.id, name: me.name, x: me.x, y: me.y });
     if (req.method === 'GET' && url === '/api/events') return events(req, res, me);
