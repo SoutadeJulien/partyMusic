@@ -10,6 +10,7 @@ import { el, shortcutsBlocked, setIcon } from './common.js';
 import { AUDIO, voiceVolumeBetween, sameBox } from './shared.js';
 import { createEncoder, createPlayer } from './opus.js';
 import { NOISE_MODES, savedNoiseMode, saveNoiseMode, usesWorklet, createNoiseFilter } from './noise.js';
+import { deviceMenu, savedDevice, outputSelectable } from './devices.js';
 
 const SPEAKING_RMS = 0.02; // au-dessus de ce niveau, quelqu'un parle (anneau vert)
 // Seuil du micro (comme la sensibilité d'entrée de Discord) : sous ce niveau, rien n'est envoyé.
@@ -83,7 +84,27 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     showGate();
   };
   gate.onchange = () => gate.blur();
+  // ---------- périphériques (devices.js) ----------
+  const micSelect = el('select', { ariaLabel: 'Micro utilisé' });
+  const outSelect = el('select', { ariaLabel: 'Sortie du son' });
+  const mics = deviceMenu(micSelect, 'audioinput', async () => {
+    if (encoder) { setMic(false); await setMic(true); } // appliqué tout de suite
+  });
+  /** Envoie tout le son de la page vers la sortie choisie ('' : celle du système). */
+  async function applyOutput(id) {
+    try { await ctx.setSinkId(id); } catch (e) {
+      console.warn('sortie du son', e);
+      notify('Sortie indisponible (débranchée ?) : le son reste sur celle du système.');
+      await ctx.setSinkId('').catch(() => {});
+    }
+  }
+  if (outputSelectable()) {
+    deviceMenu(outSelect, 'audiooutput', applyOutput);
+    if (savedDevice('audiooutput')) applyOutput(savedDevice('audiooutput'));
+  }
   volumeSlot.append(
+    el('label', { className: 'slider', title: 'Le micro utilisé pour parler' }, 'Micro', micSelect),
+    ...(outputSelectable() ? [el('label', { className: 'slider', title: 'Casque ou haut-parleurs : musique, voix et écrans' }, 'Sortie', outSelect)] : []),
     el('label', { className: 'slider' }, 'Voix', vol),
     el('label', { className: 'slider', title: 'Monte-le si ton micro capte le bruit de fond ; la barre montre ton niveau' }, 'Seuil',
       el('span', { className: 'mic-gate' }, gate, el('span', { className: 'mic-level' }, levelBar, gateMark))),
@@ -123,10 +144,18 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
         filter = null;
       }
       const browserNs = wanted === 'browser' || (usesWorklet(wanted) && !filter);
+      const audio = { echoCancellation: true, noiseSuppression: browserNs, autoGainControl: true, channelCount: 1 };
+      const device = savedDevice('audioinput');
       try {
-        micStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: browserNs, autoGainControl: true, channelCount: 1 },
-        });
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: device ? { ...audio, deviceId: { exact: device } } : audio });
+        } catch (e) {
+          if (!device || e?.name === 'NotAllowedError') throw e;
+          // micro choisi débranché : celui du système
+          micStream = await navigator.mediaDevices.getUserMedia({ audio });
+          notify('Micro choisi introuvable : celui du système prend le relais.');
+        }
+        mics.refresh(); // micro autorisé : les vrais noms des appareils sont maintenant connus
       } catch {
         filter?.destroy();
         filter = null;

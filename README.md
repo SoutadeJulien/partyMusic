@@ -178,6 +178,7 @@ public/
   garden.js            jardin en L (fontaine, bassin, pique-nique, terrasse, bancs, arbres et fleurs instanciés, guirlandes)
   themes.js            thèmes de décoration des box : sol, style de table et de chaises, meubles, lumières (fusionnés par matériau)
   daylight.js          jour et nuit dehors : ciel (nuit, matin, jour) selon l'heure du PC ou forcé, soleil et ses ombres
+  devices.js           périphériques audio : micro et sortie choisis dans Réglages → Son, mémorisés
   lighting.js          éclairage : sources lumineuses du décor, lot fixe de vraies lumières (ombres en Maximale), zones de pénombre
   furniture.js         aménagement des box en 3D : postes, tables, objets posés, revêtement des cloisons (instances partagées)
   box-editor.js        éditeur d'aménagement d'un box : catalogue, glisser-déposer, rotation, chaises d'une table, murs
