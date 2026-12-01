@@ -53,6 +53,7 @@ export function createRoom({ store }) {
   const savedLayouts = store.boxLayouts();
   const boxLayouts = BOXES.map((_, b) => savedLayouts.get(b)?.layout ?? null); // null : aménagement d'origine
   const seatCounts = boxLayouts.map((l, b) => layoutSeats(l ?? defaultLayout(BOXES[b].side)).length);
+  const boxDnd = BOXES.map(() => false); // « ne pas déranger » : lampe rouge à la porte ; s'éteint quand le box se vide
   let peersDirty = false;
 
   const online = () => [...listeners.values()].filter((l) => l.sse);
@@ -93,6 +94,16 @@ export function createRoom({ store }) {
     l.screenWs?.close();
     if (dj === l.id) setDj(null);
     peersDirty = true;
+    releaseDnd();
+  }
+
+  /** Les box en « ne pas déranger » où il n'y a plus personne de connecté repassent en accès libre. */
+  function releaseDnd() {
+    boxDnd.forEach((on, box) => {
+      if (!on || online().some((o) => boxAt(o.x, o.y) === box)) return;
+      boxDnd[box] = false;
+      broadcast('boxdnd', { box, on: false, by: '', byId: '' });
+    });
   }
 
   return {
@@ -161,7 +172,7 @@ export function createRoom({ store }) {
       l.offlineSince = 0;
       emit(res, 'welcome', {
         id: l.id, name: l.name, x: l.x, y: l.y, dance: l.dance, seat: l.seat,
-        nowPlaying, lights, boards: boards.map((b) => b.items), dj: djInfo(), boxNames, boxThemes, boxLayouts, look: l.look,
+        nowPlaying, lights, boards: boards.map((b) => b.items), dj: djInfo(), boxNames, boxThemes, boxLayouts, boxDnd, look: l.look,
         chat: chatState(),
         // allures des autres : envoyées à part, pas dans « peers » qui part 10 fois par seconde
         looks: Object.fromEntries(online().filter((o) => o.look && o.id !== l.id).map((o) => [o.id, o.look])),
@@ -181,6 +192,7 @@ export function createRoom({ store }) {
       l.mic = false; // la page fermée, son micro l'est aussi
       if (dj === l.id) setDj(null);
       peersDirty = true;
+      releaseDnd();
     },
 
     /** Prendre la main (sans demander) ou la rendre. */
@@ -200,7 +212,9 @@ export function createRoom({ store }) {
     },
 
     move(l, { x, y }) {
+      const was = boxAt(l.x, l.y);
       l.x = x; l.y = y;
+      if (was >= 0 && boxDnd[was] && boxAt(x, y) !== was) releaseDnd(); // sorti d'un box en « ne pas déranger »
       if (l.screen !== null && boxAt(x, y) !== l.screen) l.screen = null; // sorti du box : le partage s'arrête
       peersDirty = true;
     },
@@ -275,6 +289,15 @@ export function createRoom({ store }) {
       for (const o of listeners.values()) if (o.seat !== null && Math.floor(o.seat / BOX_SEAT_MAX) === box) o.seat = null;
       peersDirty = true;
       broadcast('boxlayout', { box, layout, by: l.name, byId: l.id });
+      return true;
+    },
+
+    /** « Ne pas déranger » pour un box (seulement depuis l'intérieur), pour tout le monde. false si refusé. */
+    setBoxDnd(l, { box, on }) {
+      if (boxAt(l.x, l.y) !== box || !l.limits.boxTheme()) return false;
+      if (boxDnd[box] === on) return true;
+      boxDnd[box] = on;
+      broadcast('boxdnd', { box, on, by: l.name, byId: l.id });
       return true;
     },
 

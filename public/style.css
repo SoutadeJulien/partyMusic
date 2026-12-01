@@ -383,6 +383,10 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 .check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .check input { margin: 0; accent-color: var(--accent); }
 
+/* « ne pas déranger » d'un box : bouton et pastille rouges quand il est allumé */
+#dndBtn.dnd { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+.dnd-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 6px var(--bad); flex: none; }
+
 /* éditeur d'aménagement d'un box (box-editor.js) : à droite, la salle reste cliquable à côté */
 .layout-editor {
   position: fixed; top: 12px; right: 12px; bottom: 12px; width: 300px; z-index: 30;

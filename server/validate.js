@@ -127,6 +127,13 @@ export function validLayout(l) {
   return layoutSeats(layout).length <= BOX_SEAT_MAX ? layout : null;
 }
 
+/** « Ne pas déranger » d'un box : { box, on }. null si invalide. */
+export function validBoxDnd(body) {
+  const box = body?.box;
+  if (!Number.isInteger(box) || box < 0 || box >= BOXES.length || typeof body?.on !== 'boolean') return null;
+  return { box, on: body.on };
+}
+
 /** Aménagement envoyé pour un box : { box, layout } (layout null : celui d'origine). null si invalide. */
 export function validBoxLayout(body) {
   const box = body?.box;

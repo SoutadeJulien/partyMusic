@@ -4,7 +4,7 @@
 //   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 409 prénom déjà présent | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, boxlayout, look, chat, channels,
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, boxlayout, boxdnd, look, chat, channels,
 //                         presence ({ op: 'join' | 'leave', id, name } : arrivée ou départ, pas pour une simple reconnexion)
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
@@ -16,6 +16,7 @@
 //   POST /api/boxname     { box, name }        renommer le box où l'on est (nom vide : nom d'origine) -> 403 sinon
 //   POST /api/boxtheme    { box, theme }       décoration du box où l'on est (BOX_THEMES) -> 403 sinon
 //   POST /api/boxlayout   { box, layout|null } aménagement du box où l'on est (shared.js ; null : d'origine) -> 403 sinon
+//   POST /api/boxdnd      { box, on }          « ne pas déranger » du box où l'on est (s'éteint quand il se vide) -> 403 sinon
 //   POST /api/screen      { on, quality? }     partager son écran dans son box (qualité : SCREEN_QUALITIES) -> 409 { error: 'box' | 'full' }
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
 //   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
@@ -94,6 +95,14 @@ const ACTIONS = {
       const t = v.validBoxTheme(body);
       if (!t) return 400;
       if (!room.setBoxTheme(me, t)) return 403;
+    },
+  },
+  '/api/boxdnd': {
+    limit: SMALL,
+    run(room, me, body) {
+      const d = v.validBoxDnd(body);
+      if (!d) return 400;
+      if (!room.setBoxDnd(me, d)) return 403;
     },
   },
   '/api/boxlayout': {

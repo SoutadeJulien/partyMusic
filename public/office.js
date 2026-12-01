@@ -244,6 +244,26 @@ export function buildOffice(scene, env) {
 
   // 16:9 ; un peu à l'ouest de la table : côté sud, la télé est sur la façade et doit laisser la place à la porte
   const TV = { w: 3.2, h: 1.8, y: 1.5, u: 2.45 };
+  // Voyant « ne pas déranger » : un rouge franc (trop lumineux, le rendu des tons le tirerait vers l'orange) et un halo
+  // rouge dessiné autour, qui ne dépend pas du réglage « halo des lumières » ; éteint : verre rouge sombre.
+  const lampGeo = new THREE.CircleGeometry(0.09, 28);
+  const lampOff = new THREE.MeshBasicMaterial({ color: 0x3a1c1c });
+  const lampOn = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1e14).multiplyScalar(1.15) });
+  const haloTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,40,30,0.9)');
+    grad.addColorStop(0.35, 'rgba(255,30,20,0.35)');
+    grad.addColorStop(1, 'rgba(255,20,10,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const haloMat = new THREE.MeshBasicMaterial({ map: haloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const haloGeo = new THREE.PlaneGeometry(0.7, 0.7);
+  const lamps = []; // par box : voyants et halos « ne pas déranger », des deux côtés de la porte
   const tvBody = lit('#111216', 0.02, { roughness: 0.3, metalness: 0.4 });
   const boxes = []; // par box : plaques, télé, points pour l'habillage
 
@@ -267,6 +287,21 @@ export function buildOffice(scene, env) {
       m.position.set(doorX, 2.35, front + face * 0.04);
       m.rotation.y = face > 0 ? 0 : Math.PI;
       scene.add(m);
+    }
+    // voyant « ne pas déranger », à droite de la plaque, des deux côtés de la porte
+    lamps[b] = [];
+    for (const face of [-1, 1]) {
+      box(0.24, 0.24, 0.03, tvBody, doorX + 0.88, 2.35, front + face * 0.03); // boîtier
+      const lamp = new THREE.Mesh(lampGeo, lampOff);
+      const halo = new THREE.Mesh(haloGeo, haloMat);
+      halo.visible = false;
+      halo.renderOrder = 2;
+      for (const [m, dz] of [[lamp, 0.05], [halo, 0.055]]) {
+        m.position.set(doorX + 0.88, 2.35, front + face * dz);
+        m.rotation.y = face > 0 ? 0 : Math.PI;
+        scene.add(m);
+      }
+      lamps[b].push({ lamp, halo });
     }
 
     // Télé murale, toujours tournée vers +Z (face à la caméra par défaut) : au mur du fond pour les box
@@ -401,6 +436,10 @@ export function buildOffice(scene, env) {
     boards,
     /** Écrans des télés, par box (clic : voir les partages en grand ; texture remplacée pendant un partage). */
     tvs: boxes.map(({ screen, standby }) => ({ mesh: screen, standby: standby.tex })),
+    /** Voyants « ne pas déranger » d'un box : rouges (on) ou éteints. */
+    setBoxDnd(b, on) {
+      for (const { lamp, halo } of lamps[b] ?? []) { lamp.material = on ? lampOn : lampOff; halo.visible = on; }
+    },
     /** Renomme un box : plaques de la porte et télé éteinte. */
     setBoxName(b, name) {
       const o = boxes[b];
