@@ -49,11 +49,18 @@ function createEmitters() {
     /** Retire toutes les sources d'une étiquette (un thème, un aménagement reconstruit). */
     removeTag(tag) { for (const [id, e] of list) if (e.tag === tag) list.delete(id); },
     setOn(id, on) { const e = list.get(id); if (e) e.on = on; },
+    /** Allume ou éteint toutes les sources d'une étiquette (les lampadaires du jardin, le jour). */
+    setTagOn(tag, on) { for (const e of list.values()) if (e.tag === tag) e.on = on; },
     /** Nombre de sources d'une étiquette. */
     count: (tag) => [...list.values()].filter((e) => e.tag === tag).length,
   };
 }
 export const emitters = createEmitters();
+
+/** Matériaux d'ampoules dehors (lampadaires, guirlandes) : vifs la nuit, pâles le jour (daylight.js). */
+export const nightGlows = [];
+/** Ce matériau d'ampoule pâlit le jour ; sa couleur de nuit est gardée. */
+export function glowAtNight(material) { nightGlows.push({ material, night: material.color.clone() }); return material; }
 
 // ---------- lot de vraies lumières ----------
 
@@ -196,13 +203,31 @@ const zoneUniforms = {
   // partout : la lueur propre des matériaux et la lumière d'ambiance sont baissées, pour que les vraies lumières
   // (plafonniers, lampes) fassent la différence
   ambGlobal: { value: 0.6 },
+  // intérieur (club, open space, cafétéria) : le soleil n'y éclaire pas (la salle n'a pas de plafond)
+  ambIndoor: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
+  ambIndoorCount: { value: 0 },
 };
-const zones = new Map(); // clé -> { x0, z0, x1, z1, dim }
+const zones = new Map(); // clé -> { x0, z0, x1, z1, dim, night (pénombre de nuit, pour les zones qui suivent le jour) }
+
+/** Pièces couvertes (mètres) : le soleil (lumière directionnelle) n'y éclaire pas. Au plus 4. */
+export function setIndoor(rects) {
+  rects.slice(0, 4).forEach((r, i) => zoneUniforms.ambIndoor.value[i].set(r.x0, r.z0, r.x1, r.z1));
+  zoneUniforms.ambIndoorCount.value = Math.min(4, rects.length);
+}
+
+/** Zones dehors (clés commençant par `prefix`) : de leur pénombre de nuit (day 0) à pleine lumière (day 1). */
+export function setOutdoorDaylight(prefix, day) {
+  for (const [key, z] of zones) if (key.startsWith(prefix)) z.dim = z.night + (1 - z.night) * day;
+  writeZones();
+}
 
 /** Zone (mètres) où la lueur propre et la lumière d'ambiance sont multipliées par `dim` (1 : inchangées ; null : retirée). */
 export function setAmbientZone(key, rect, dim) {
   if (!rect || dim === null || dim >= 1) zones.delete(key);
-  else zones.set(key, { ...rect, dim });
+  else zones.set(key, { ...rect, dim, night: dim });
+  writeZones();
+}
+function writeZones() {
   let i = 0;
   for (const z of zones.values()) {
     if (i >= MAX_ZONES) break;
@@ -225,7 +250,17 @@ uniform vec4 ambZones[ ${MAX_ZONES} ];
 uniform float ambDims[ ${MAX_ZONES} ];
 uniform int ambCount;
 uniform float ambGlobal;
+uniform vec4 ambIndoor[ 4 ];
+uniform int ambIndoorCount;
 varying vec3 vAmbWorld;
+float ambSun() {
+  for ( int i = 0; i < 4; i ++ ) {
+    if ( i >= ambIndoorCount ) break;
+    vec4 z = ambIndoor[ i ];
+    if ( vAmbWorld.x > z.x && vAmbWorld.x < z.z && vAmbWorld.z > z.y && vAmbWorld.z < z.w ) return 0.0;
+  }
+  return 1.0;
+}
 float ambDim() {
   float d = 1.0;
   for ( int i = 0; i < ${MAX_ZONES}; i ++ ) {
@@ -241,8 +276,11 @@ float ambDim() {
 // ponctuelles (les lampes du décor, createLightPool) ne le sont pas : ce sont elles qui éclairent la pénombre.
 const SPOT_INFO = 'getSpotLightInfo( spotLight, geometryPosition, directLight );';
 if (!THREE.ShaderChunk.lights_fragment_begin.includes(SPOT_INFO)) console.warn('lighting.js : three.js a changé, spots non atténués');
-const SPOTS_DIMMED = THREE.ShaderChunk.lights_fragment_begin.replace(SPOT_INFO, `${SPOT_INFO}
-		directLight.color *= ambD;`);
+const DIR_INFO = 'getDirectionalLightInfo( directionalLight, directLight );';
+if (!THREE.ShaderChunk.lights_fragment_begin.includes(DIR_INFO)) console.warn('lighting.js : three.js a changé, soleil non masqué à l\'intérieur');
+const SPOTS_DIMMED = THREE.ShaderChunk.lights_fragment_begin
+  .replace(SPOT_INFO, `${SPOT_INFO}\n\t\tdirectLight.color *= ambD;`)
+  .replace(DIR_INFO, `${DIR_INFO}\n\t\tdirectLight.color *= ambSun();`); // le soleil : dehors seulement
 
 // Une lampe tout contre un mur (torche, applique, ampoule dans un abat-jour) l'éclaire en 1/distance : un point minuscule
 // et extrêmement lumineux, qui saute d'un pixel à l'autre quand on bouge et que le halo (bloom) change en éclair.

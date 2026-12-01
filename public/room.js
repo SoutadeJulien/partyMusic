@@ -19,6 +19,7 @@ import { createBoard, drawBoard } from './board.js';
 import { createBeatTracker } from './beat.js';
 import { createNavGrid } from './pathfind.js';
 import { createLightPool, patchAmbient } from './lighting.js';
+import { createDaylight } from './daylight.js';
 import { pushOut } from './obstacles.js';
 import { createLightShow } from './lightshow.js';
 import { createLightBar, createDanceBar } from './hud.js';
@@ -132,20 +133,13 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0f22);
-  // Ciel de nuit (Kenney, CC0 : npm run sky) tout autour : il n'y a pas de plafond, on le voit depuis
-  // le club, l'open space et le jardin. Le brouillard prend la couleur de son horizon.
-  new THREE.TextureLoader().load('/sky-night.png', (sky) => {
-    sky.mapping = THREE.EquirectangularReflectionMapping;
-    sky.colorSpace = THREE.SRGBColorSpace;
-    scene.background = sky;
-    scene.backgroundIntensity = 0.85;
-  });
-  // Brouillard de la couleur de l'horizon du ciel (atténué comme lui) : au loin, le sol se fond dans le ciel,
-  // sans bande noire entre les deux.
+  // Brouillard de la couleur de l'horizon du ciel : au loin, le sol se fond dans le ciel, sans bande noire entre
+  // les deux. Le ciel (nuit, matin, jour selon l'heure) et le soleil : daylight.js.
   scene.fog = new THREE.FogExp2(0x29355f, 0.02);
   const camera = new THREE.PerspectiveCamera(48, 1, NEAR, 200); // plan proche à 0,5 m : meilleure précision de profondeur
   camera.position.set(0, 8, 18);
   camera.rotation.order = 'YXZ'; // POV : tourner (yaw) puis lever les yeux (pitch), sans roulis
+  const daylight = createDaylight({ scene, camera });
 
   let composer = null, env = null;
   if (renderer) {
@@ -170,7 +164,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     if (!g) return;
     graphics = g[2];
     const pk = `${graphics.lights}|${graphics.shadows}`;
-    if (pk !== poolKey) { poolKey = pk; lightPool.configure(graphics.lights, graphics.shadows); }
+    if (pk !== poolKey) { poolKey = pk; lightPool.configure(graphics.lights, graphics.shadows); daylight.setShadows(graphics.shadows); }
     localStorage.setItem(GRAPHICS_KEY, key);
     if (!renderer) return;
     const ratio = Math.min(devicePixelRatio || 1, graphics.ratio);
@@ -542,6 +536,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     // vraies lumières : sur les lampes les plus proches de ce qu'on regarde (le personnage, ou le box en édition)
     const focus = edit ? office.boxCenter(edit.b) : { x: toMeters(me.x), z: toMeters(me.y) };
     lightPool.update(dt, focus.x, focus.z);
+    daylight.update(dt, focus.x, focus.z);
     patchAmbient(scene); // nouveaux matériaux (meubles, personnages) : zones d'ambiance avant leur premier rendu
     renderer.info.reset();
     if (graphics.bloom) composer.render(dt);
@@ -580,6 +575,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     /** Images dessinées depuis le début (diagnostic : images par seconde réelles, plafond compris). */
     rendered: () => rendered,
     setGraphics,
+    /** Ciel dehors : 'auto' (heure du PC), 'day' ou 'night' (daylight.js). */
+    setSkyMode: (m) => daylight.setMode(m),
     getYaw: () => yaw,
     /** Vue à la première personne (touche V). */
     setPov,

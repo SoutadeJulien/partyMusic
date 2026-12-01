@@ -10,7 +10,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { prop, propSize } from './props.js';
 import { GARDEN, CAFETERIA } from './shared.js';
-import { emitters, setAmbientZone } from './lighting.js';
+import { emitters, setAmbientZone, glowAtNight } from './lighting.js';
 
 const GLOW = 0.3;
 const { x0: GX0, x1: GX1, z1: GZ1, door: DOOR } = GARDEN;
@@ -239,7 +239,7 @@ export function buildGarden(scene, { lit, rect, circle, addSeat }) {
   keepClear(GX0 - 30, -10, GX0 + 0.5, 10.5); // l'open space
 
   // ---------- lampadaires et guirlandes ----------
-  const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd59a').multiplyScalar(1.8) });
+  const bulbMat = glowAtNight(new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd59a').multiplyScalar(1.8) }));
   const bulbGeo = new THREE.SphereGeometry(0.14, 14, 10), poleGeo = new THREE.BoxGeometry(0.08, LAMP_H, 0.08);
   const lamps = [
     [54.5, -1.6], [54.5, 1.6], [60, -1.6], [60, 1.6],                                   // allée de la porte
@@ -258,7 +258,7 @@ export function buildGarden(scene, { lit, rect, circle, addSeat }) {
   const strings = [[0, 2], [1, 3], [2, 4], [3, 4], [4, 6], [6, 5], [5, 8], [4, 7], // allée de la porte et place
     [13, 15], [14, 16], [13, 14], [15, 16]]; // terrasse
   const PER = 14;
-  const fairy = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), strings.length * PER);
+  const fairy = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 8, 6), glowAtNight(new THREE.MeshBasicMaterial({ color: 0xffffff })), strings.length * PER);
   const warm = ['#ffd59a', '#ff9f6b', '#fff1c1', '#ffb3d1'].map((c) => new THREE.Color(c).multiplyScalar(1.6));
   strings.forEach(([a, b], si) => {
     const [ax, az] = lamps[a], [bx, bz] = lamps[b];
