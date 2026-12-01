@@ -119,9 +119,14 @@ if (location.hash === '#stats') {
   }, 1000);
 }
 
-// Danse et lumières ne servent que dans le club (au-delà de sa cloison vitrée, x = WORLD) : masquées ailleurs.
-// Masquées, leurs raccourcis (1 à 8, L) sont ignorés aussi (hud.js, panels.js).
-setInterval(() => $('#clubControls').classList.toggle('hidden', room.me.x > WORLD), 250);
+// Danse, lumières et panneau Musique ne servent que dans le club (au-delà de sa cloison vitrée, x = WORLD) : masqués ailleurs.
+// Masquées, danse et lumières ont leurs raccourcis (1 à 8, L) ignorés aussi (hud.js, panels.js).
+// Le panneau Musique reste visible pour qui diffuse : de l'open space, on doit pouvoir arrêter.
+setInterval(() => {
+  const outside = room.me.x > WORLD;
+  $('#clubControls').classList.toggle('hidden', outside);
+  $('#podMusic').classList.toggle('hidden', outside && !dj?.isLive());
+}, 250);
 
 // ---------- connexion ----------
 
