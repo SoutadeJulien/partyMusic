@@ -5,6 +5,8 @@
 //   HOSTED=1    force le mode hébergé (HTTP derrière un proxy HTTPS)
 //   PARTY_ALLOWED_IPS  liste blanche d'adresses IP (ex. « 82.64.12.34, 10.0.0.0/8 ») ; vide : tout le monde
 //   DATA_DIR    dossier des données gardées (base SQLite) ; data/ par défaut, ':memory:' pour ne rien garder
+// Option de lancement :
+//   --dev       (npm run dev) on entre avec son seul prénom, sans code ; jamais en mode hébergé
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +21,7 @@ export const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 export const PORT = Number(process.env.PORT) || 8443;
 export const HOSTED = !!process.env.IP || process.env.HOSTED === '1';
 export const BIND_IP = (HOSTED && process.env.IP) || '0.0.0.0';
+export const DEV = process.argv.includes('--dev') && !HOSTED;
 
 function randomCode() {
   const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sans 0/O ni 1/I/L

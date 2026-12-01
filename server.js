@@ -9,7 +9,7 @@
 // Deux modes (server/config.js) :
 //   - local (par défaut) : HTTPS avec certificat auto-signé ;
 //   - hébergé (AlwaysData…) : HTTP derrière le proxy HTTPS de l'hébergeur, vraie IP lue dans X-Forwarded-For.
-import { PORT, HOSTED, BIND_IP, CERT_DIR, ACCESS_CODE, ACCESS_CODE_FROM_ENV, prettyCode, ALLOWLIST } from './server/config.js';
+import { PORT, HOSTED, BIND_IP, CERT_DIR, ACCESS_CODE, ACCESS_CODE_FROM_ENV, prettyCode, ALLOWLIST, DEV } from './server/config.js';
 import { ensureCert, lanIPv4s } from './server/cert.js';
 import { createApp } from './server/app.js';
 
@@ -35,7 +35,7 @@ server.listen(PORT, BIND_IP, () => {
   console.log('  Adresse (pour vous et vos collègues) :');
   console.log(`      https://localhost:${PORT}/   (sur ce PC)`);
   for (const ip of lanIPv4s()) console.log(`      https://${ip}:${PORT}/`);
-  console.log(`  Code d'accès : ${prettyCode(ACCESS_CODE)}`);
+  console.log(`  Code d'accès : ${DEV ? 'aucun (npm run dev : le prénom suffit)' : prettyCode(ACCESS_CODE)}`);
   console.log(`  ${allowlistLine()}`);
   console.log(`  Empreinte du certificat (SHA-256) :\n      ${tls.fingerprint}`);
   console.log(`${line}\n`);

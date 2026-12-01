@@ -30,7 +30,7 @@ import { codeMatches, sessionToken, sessionCookie, clearedSessionCookie, createL
 import { acceptUpgrade, serveWebSocket } from './websocket.js';
 import { SCREEN_PACKET_MAX, SCREEN_QUALITIES, DEFAULT_SCREEN_QUALITY, BOARD_COUNT } from '../public/shared.js';
 import * as v from './validate.js';
-import { ALLOWLIST } from './config.js';
+import { ALLOWLIST, DEV } from './config.js';
 
 const SMALL = 256; // octets : la plupart des messages tiennent largement
 
@@ -144,7 +144,7 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
     const ip = clientIp(req);
     if (guard.isLocked(ip)) return send(res, 429, { error: 'Trop d’essais, réessayez dans quelques minutes.' });
     const body = await readJson(req, 2048);
-    if (!codeMatches(body?.code)) {
+    if (!DEV && !codeMatches(body?.code)) {
       guard.fail(ip);
       return send(res, 401, { error: 'Code d’accès incorrect.' });
     }
@@ -178,7 +178,7 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
     if (post && url === '/api/join') return join(req, res);
 
     const me = sessionOf(req);
-    if (!me) return send(res, 401, { error: 'Non connecté.' });
+    if (!me) return send(res, 401, { error: 'Non connecté.', codeRequired: !DEV });
 
     if (req.method === 'GET' && url === '/api/me') return send(res, 200, { id: me.id, name: me.name, x: me.x, y: me.y });
     if (req.method === 'GET' && url === '/api/events') return events(req, res, me);
