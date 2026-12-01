@@ -64,6 +64,26 @@ export function createBoxPanel({ ctx, room, notify, output }) {
   const editor = createBoxEditor({ room, notify });
   $('#layoutBtn').onclick = () => { $('#layoutBtn').blur(); if (box >= 0) editor.open(box); };
 
+  // ---------- ne pas déranger ----------
+  const dndBtn = $('#dndBtn');
+  function renderDnd() {
+    const on = box >= 0 && room.boxDnd(box);
+    dndBtn.classList.toggle('dnd', on);
+    dndBtn.setAttribute('aria-pressed', String(on));
+    dndBtn.title = on ? 'Le box est en « ne pas déranger » (voyant rouge à la porte) : clic pour le lever'
+      : 'Allumer le voyant rouge à la porte, pour tout le monde (il s’éteint quand le box se vide)';
+    $('#boxDndDot').classList.toggle('hidden', !on);
+  }
+  dndBtn.onclick = async () => {
+    dndBtn.blur();
+    if (box < 0) return;
+    const on = !room.boxDnd(box);
+    const r = await api.boxDnd(box, on).catch(() => null);
+    if (!r?.ok) { notify('Réessaie dans un instant.'); return; }
+    room.setBoxDnd(box, on); // tout de suite chez soi ; le serveur le diffuse aux autres
+    renderDnd();
+  };
+
   // ---------- partage d'écran ----------
   if (!screenSupported()) {
     shareBtn.disabled = true;
@@ -98,7 +118,9 @@ export function createBoxPanel({ ctx, room, notify, output }) {
     if (b === box) return;
     box = b;
     pod.classList.toggle('hidden', box < 0);
+    renderDnd();
     if (box >= 0) {
+      if (room.boxDnd(box)) notify(`${room.boxName(box)} est en « ne pas déranger »`);
       label.textContent = room.boxName(box);
       themeSelect.value = room.boxTheme(box);
       if (document.activeElement !== input) input.value = room.boxName(box);
@@ -120,6 +142,12 @@ export function createBoxPanel({ ctx, room, notify, output }) {
       if (b !== box) return;
       themeSelect.value = theme;
       if (byId !== room.me.id) notify(`${by} a changé le décor : ${themeLabel(theme)}`);
+    },
+    /** « Ne pas déranger » d'un box allumé ou éteint (par n'importe qui, ou parce que le box s'est vidé). */
+    dnd(b, on, by, byId) {
+      if (b !== box) return;
+      renderDnd();
+      if (by && byId !== room.me.id) notify(on ? `${by} a mis le box en « ne pas déranger »` : `${by} a levé le « ne pas déranger »`);
     },
     /** L'aménagement d'un box a changé (par n'importe qui). */
     layouted(b, by, byId) {

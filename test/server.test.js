@@ -368,6 +368,22 @@ test('box : l’aménagement se change de l’intérieur, est validé, et fait l
   a.close(); b.close(); c.close();
 });
 
+test('box : « ne pas déranger » se met de l’intérieur et s’éteint quand le box se vide', async () => {
+  const a = await client('Réunion'), b = await client('Couloir');
+  assert.deepEqual((await a.openEvents()).boxDnd, [false, false, false, false, false, false]);
+  await b.openEvents();
+  assert.equal((await a.post('/api/boxdnd', { box: 4, on: true })).status, 403); // pas dedans
+  await a.post('/api/pos', inBox(4));
+  assert.equal((await a.post('/api/boxdnd', { box: 4, on: 'oui' })).status, 400);
+  assert.equal((await a.post('/api/boxdnd', { box: 4, on: true })).status, 204);
+  assert.deepEqual(await b.next('boxdnd'), { box: 4, on: true, by: 'Réunion', byId: a.id });
+  const c = await client('Arrivant');
+  assert.equal((await c.openEvents()).boxDnd[4], true);
+  await a.post('/api/pos', inBox(0)); // dernier à sortir : la lampe s'éteint
+  assert.deepEqual(await b.next('boxdnd'), { box: 4, on: false, by: '', byId: '' });
+  a.close(); b.close(); c.close();
+});
+
 test('partage d’écran : la qualité choisie fixe le plafond de débit ; une qualité inconnue est refusée', async () => {
   const a = await client('Qualité'), viewer = await client('Regard');
   for (const c of [a, viewer]) { await c.openEvents(); await c.openScreen(); await c.post('/api/pos', inBox(1, c === a ? 0 : 40)); }

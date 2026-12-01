@@ -211,6 +211,7 @@ function enterRoom() {
     (w.boxNames || []).forEach((name, b) => room.setBoxName(b, name));
     (w.boxThemes || []).forEach((theme, b) => room.setBoxTheme(b, theme));
     (w.boxLayouts || []).forEach((layout, b) => room.setBoxLayout(b, layout));
+    (w.boxDnd || []).forEach((on, b) => room.setBoxDnd(b, on));
     room.setSeat(w.seat); // après les aménagements : les places des box en dépendent
     chat.setAll(w.chat);
     nowPlaying = w.nowPlaying || '';
@@ -232,6 +233,11 @@ function enterRoom() {
     const { box, theme, by, byId } = JSON.parse(e.data);
     room.setBoxTheme(box, theme);
     boxPanel.themed(box, theme, by, byId);
+  });
+  es.addEventListener('boxdnd', (e) => {
+    const { box, on, by, byId } = JSON.parse(e.data);
+    room.setBoxDnd(box, on);
+    boxPanel.dnd(box, on, by, byId);
   });
   es.addEventListener('boxlayout', (e) => {
     const { box, layout, by, byId } = JSON.parse(e.data);

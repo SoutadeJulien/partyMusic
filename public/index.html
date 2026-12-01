@@ -47,14 +47,17 @@
       </section>
       <!-- Panneau du box : visible seulement dans un box de l'open space (boxes.js). -->
       <section class="pod hidden" id="podBox" data-key="KeyB">
-        <button type="button" class="pod-head" title="Box (B)"><span data-icon="presentation"></span><span id="boxLabel" class="ellipsis">Box</span><span id="boxShares" class="badge hidden"></span><span class="key">B</span></button>
+        <button type="button" class="pod-head" title="Box (B)"><span data-icon="presentation"></span><span id="boxLabel" class="ellipsis">Box</span><span id="boxDndDot" class="dnd-dot hidden" title="Ne pas déranger"></span><span id="boxShares" class="badge hidden"></span><span class="key">B</span></button>
         <div class="pod-body">
           <form class="row" id="boxRename" autocomplete="off">
             <input type="text" id="boxNameInput" maxlength="24" aria-label="Nom du box">
             <button type="submit" title="Renommer le box pour tout le monde"><span data-icon="pencil"></span>Renommer</button>
           </form>
           <label class="slider">Décor <select id="boxTheme" aria-label="Décoration du box"></select></label>
-          <button type="button" id="layoutBtn" title="Ajouter, déplacer ou enlever postes, tables, meubles et tapis ; murs"><span data-icon="layout-grid"></span>Aménager le box</button>
+          <div class="row">
+            <button type="button" id="layoutBtn" title="Ajouter, déplacer ou enlever postes, tables, meubles et tapis ; murs"><span data-icon="layout-grid"></span>Aménager le box</button>
+            <button type="button" id="dndBtn" aria-pressed="false"><span data-icon="circle-minus"></span>Ne pas déranger</button>
+          </div>
           <p class="note muted">Dans le box, tout le monde s'entend parfaitement, où qu'il soit.</p>
           <div class="row">
             <button type="button" id="shareBtn"><span data-icon="screen-share"></span><span id="shareLabel">Partager mon écran</span></button>

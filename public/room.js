@@ -88,6 +88,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   let pov = false, lookPitch = 0, eyeY = 1.6, povSens = savedPovSensitivity();
   const boxNames = [...BOX_NAMES];
   const boxThemes = [...DEFAULT_BOX_THEMES];
+  const boxDnd = BOX_NAMES.map(() => false); // « ne pas déranger »
   const looks = new Map(); // id -> allure choisie (« Mon personnage »), absente : tirée du prénom
   let myName = '';
   let boxMusic = 0; // volume de la musique du club dans les box (réglage de chacun)
@@ -589,6 +590,13 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       if (b < 0 || b >= boxNames.length || boxNames[b] === name) return;
       boxNames[b] = name;
       office.setBoxName(b, name);
+    },
+    /** « Ne pas déranger » d'un box : voyants rouges à sa porte. */
+    boxDnd: (b) => boxDnd[b] ?? false,
+    setBoxDnd(b, on) {
+      if (b < 0 || b >= boxDnd.length) return;
+      boxDnd[b] = !!on;
+      office.setBoxDnd(b, !!on);
     },
     /** Thème de décoration d'un box (BOX_THEMES). */
     boxTheme: (b) => boxThemes[b] ?? '',
