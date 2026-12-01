@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createStore } from '../server/store.js';
 import { createRoom } from '../server/room.js';
 import { BOXES, BOX_NAMES } from '../public/shared.js';
+import { SESSION_MAX_AGE } from '../server/config.js';
 
 test('les noms des box survivent à un redémarrage (base sur disque)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
@@ -97,4 +98,45 @@ test('l’aménagement d’un box survit à un redémarrage ; un aménagement de
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('un redémarrage du serveur ne déconnecte personne : la session est relue en base', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
+  try {
+    let store = createStore(dir);
+    let room = createRoom({ store });
+    const alice = room.join('Alice', '1.2.3.4');
+    const bob = room.join('Bob', '5.6.7.8');
+    room.remove(bob); // parti : sa session ne revient pas
+    store.close();
+
+    store = createStore(dir); // « redémarrage » : plus rien en mémoire
+    room = createRoom({ store });
+    const back = room.byToken(alice.token);
+    assert.ok(back, 'session d’Alice retrouvée');
+    assert.deepEqual([back.id, back.name, back.ip, back.since], [alice.id, 'Alice', '1.2.3.4', alice.since]);
+    assert.equal(room.byToken(alice.token), back, 'une seule fois en mémoire');
+    assert.equal(room.byToken(bob.token), undefined);
+    assert.equal(room.byToken('inconnu'), undefined);
+    assert.equal(room.byToken(undefined), undefined);
+    store.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('session gardée : expirée ou prénom repris entre-temps, il faut se reconnecter', () => {
+  const store = createStore(':memory:');
+  let room = createRoom({ store });
+  const alice = room.join('Alice');
+  const old = room.join('Vieux');
+  room = createRoom({ store }); // redémarrage (même base)
+  assert.equal(room.byToken(old.token, old.since + SESSION_MAX_AGE * 1000 + 1), undefined);
+  assert.equal(store.session(old.token), undefined, 'session expirée effacée');
+
+  const other = room.join('alice'); // quelqu'un d'autre a pris le prénom
+  room.connectEvents(other, { write() {}, end() {}, writableEnded: false });
+  assert.equal(room.byToken(alice.token), undefined);
+  assert.equal(store.session(alice.token), undefined);
+  store.close();
 });
