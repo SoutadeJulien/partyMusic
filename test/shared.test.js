@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   musicVolumeAt, voiceVolumeAt, toUnits, toMeters, MUSIC_FULL, MUSIC_SILENT, VOICE_FULL, VOICE_SILENT, VOICE_RELAY_RANGE,
   BOARD_PEN_SIZES, BOARD_TEXT_SIZES, DANCES, DEFAULT_DANCE, DEFAULT_LIGHTS, LIGHT_COLORS, LIGHT_MODES,
-  BOXES, BOX_NAMES, BOX_DESKS, BOX_TABLE_SEATS, SEAT_COUNT, boxAt, sameBox, voiceVolumeBetween, voiceReaches,
+  BOXES, BOX_NAMES, BOX_SEAT_MAX, SEAT_COUNT, LAYOUT_ITEMS, TABLE_SIZES, defaultLayout, layoutSeats, tableChairs, itemPoint, boxAt, sameBox, voiceVolumeBetween, voiceReaches,
 } from '../public/shared.js';
 
 test('les courbes de volume vont de 1 (près) à 0 (loin), sans jamais remonter', () => {
@@ -40,12 +40,28 @@ test('les valeurs par défaut font partie des choix possibles', () => {
   assert.ok(LIGHT_COLORS.includes(DEFAULT_LIGHTS.color));
 });
 
-test('box : chacun a un nom, 9 postes et 11 places à la table', async () => {
+test('box : chacun a un nom ; aménagement d\'origine : 9 postes, une table de 10 et une chaise en bout', async () => {
   assert.equal(BOX_NAMES.length, BOXES.length);
-  assert.equal(BOX_DESKS, 9);
-  assert.equal(BOX_TABLE_SEATS, 11);
   const { CAFETERIA_SEATS, GARDEN_SEATS } = await import('../public/shared.js');
-  assert.equal(SEAT_COUNT, BOXES.length * 20 + CAFETERIA_SEATS + GARDEN_SEATS); // + cafétéria et jardin
+  assert.equal(SEAT_COUNT, BOXES.length * BOX_SEAT_MAX + CAFETERIA_SEATS + GARDEN_SEATS); // + cafétéria et jardin
+  for (const side of [-1, 1]) {
+    const l = defaultLayout(side);
+    assert.equal(l.items.filter((it) => it.k === 'desk').length, 9);
+    assert.equal(layoutSeats(l).length, 20);
+    for (const it of l.items) assert.ok(LAYOUT_ITEMS[it.k]);
+  }
+});
+
+test('aménagement : une table a autant de places que de chaises, tournées vers elle', () => {
+  for (const c of TABLE_SIZES) {
+    const chairs = tableChairs(c);
+    assert.equal(chairs.length, c);
+    for (const ch of chairs) assert.ok(Math.hypot(ch.x + Math.sin(ch.h), ch.z + Math.cos(ch.h)) < Math.hypot(ch.x, ch.z)); // vers le centre
+  }
+  // un quart de tour : x devient -w
+  const [u, w] = itemPoint({ u: 5, w: 4, r: 2 }, 1, 0);
+  assert.ok(Math.abs(u - 5) < 1e-9 && Math.abs(w - 3) < 1e-9);
+  assert.equal(layoutSeats({ items: [{ k: 'sofa', u: 5, w: 4, r: 0 }, { k: 'plantTall', u: 1, w: 1, r: 0 }] }).length, 2);
 });
 
 test('box : on sait dans quel box on est (et le couloir n’en est pas un)', () => {

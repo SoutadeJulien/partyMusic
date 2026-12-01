@@ -1,0 +1,488 @@
+// Aménagement des box en 3D (shared.js : LAYOUT_ITEMS, layoutSeats) : postes de travail, tables de réunion et leurs
+// chaises (au style du thème du box), objets posés, revêtement intérieur des cloisons (verre dépoli, couleur, papier peint).
+//
+// Optimisé pour ne pas ramer : chaque pièce (bureau, écran, chaise, plante…) est dessinée en une seule commande pour
+// tous les box (InstancedMesh). Les instances sont réécrites en place à chaque changement, sans recréer de maillage tant
+// que la réserve suffit ; un déplacement dans l'éditeur ne coûte qu'une réécriture de matrices, une fois par image.
+// Seules les tables de réunion (une géométrie par taille et par thème) sont des objets à part, clonés.
+import * as THREE from './vendor/three/three.module.min.js';
+import { propParts, propSize } from './props.js';
+import { shadowPart } from './shadows.js';
+import { buildTable, disposeTheme, TABLE_Y } from './themes.js';
+import { createObstacles } from './obstacles.js';
+import {
+  BOX_W, BOX_D, BOX_SEAT_MAX, LAYOUT_ITEMS, DEFAULT_WALL_COLOR, itemPoint, tableChairs, tableLength, layoutSeats, toUnits,
+} from './shared.js';
+
+const GLOW = 0.3;       // clarté des objets (comme office.js et themes.js)
+const RUG_Y = 0.008;    // tapis : juste au-dessus du sol du thème
+const WALL_H = 2.6;     // hauteur des cloisons
+const SIDE_INSET = 0.04; // revêtement des cloisons vitrées : devant leur bande dépolie, derrière le tableau blanc
+const BACK_INSET = 0.012; // mur du fond : derrière les cadres du thème (posés à 3 cm)
+
+// ---------- empreintes (mètres, repère de l'objet) ----------
+
+/** Rectangle occupé par un objet (repère de l'objet) : [x0, x1, z0, z1]. Le poste compte sa chaise. */
+export function footprint(it) {
+  if (it.k === 'desk') return [-0.66, 0.66, -0.45, 1.05];
+  if (it.k === 'table') {
+    if (it.c === 4) return [-1.25, 1.25, -1.25, 1.25];
+    const h = tableLength(it.c) / 2 + 0.2;
+    return [-1.3, 1.3, -h, h];
+  }
+  if (it.k === 'chair') return [-0.28, 0.28, -0.28, 0.28];
+  const s = propSize(it.k);
+  return [-s.x / 2, s.x / 2, -s.z / 2, s.z / 2];
+}
+/** Ce qui gêne le passage (repère de l'objet), ou null : le poste sans sa chaise, la table sans les siennes. */
+function solid(it) {
+  if (LAYOUT_ITEMS[it.k].rug || it.k === 'chair' || it.k === 'highStool') return null;
+  if (it.k === 'desk') return [-0.63, 0.63, -0.42, 0.32];
+  if (it.k === 'table') return it.c === 4 ? [-0.62, 0.62, -0.62, 0.62] : [-0.6, 0.6, -tableLength(it.c) / 2, tableLength(it.c) / 2];
+  return footprint(it);
+}
+/** Étendue d'un objet tourné dans le repère du box, autour de son centre : [du0, du1, dw0, dw1]. */
+export function extent(it) {
+  const [x0, x1, z0, z1] = footprint(it);
+  const pts = [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].map(([x, z]) => itemPoint({ u: 0, w: 0, r: it.r }, x, z));
+  return [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[1]))];
+}
+/** Le point (u, w) du box est-il sur l'objet ? */
+export function itemContains(it, u, w) {
+  const a = (it.r * Math.PI) / 4, du = u - it.u, dw = w - it.w;
+  const x = du * Math.cos(a) - dw * Math.sin(a), z = du * Math.sin(a) + dw * Math.cos(a); // inverse de itemPoint
+  const [x0, x1, z0, z1] = footprint(it);
+  return x >= x0 && x <= x1 && z >= z0 && z <= z1;
+}
+
+// ---------- papiers peints (dessinés une fois, répétés) ----------
+
+const papers = new Map();
+/** Texture d'un papier peint (WALLPAPERS) ; userData.meters : largeur couverte par une image. */
+function wallpaper(key) {
+  if (papers.has(key)) return papers.get(key);
+  const S = 512, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  let rnd = 1;
+  const r = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
+  /** Dessine aussi de l'autre côté des bords : l'image se répète sans couture. */
+  const wrap = (draw) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) { g.save(); g.translate(dx, dy); draw(); g.restore(); } };
+  const fill = (color) => { g.fillStyle = color; g.fillRect(0, 0, S, S); };
+  let meters = 1;
+  switch (key) {
+    case 'stripes':
+      fill('#ece4d2');
+      for (let i = 0; i < 8; i += 2) { g.fillStyle = '#d3c19b'; g.fillRect((i * S) / 8, 0, S / 8, S); }
+      g.fillStyle = '#b89f6e';
+      for (let i = 0; i < 8; i++) g.fillRect((i * S) / 8 - 1, 0, 2, S);
+      meters = 0.8;
+      break;
+    case 'damask': {
+      fill('#2f4a5a');
+      g.fillStyle = '#47697c';
+      const motif = (x, y) => {
+        g.beginPath();
+        g.moveTo(x, y - 90);
+        g.bezierCurveTo(x + 70, y - 40, x + 50, y + 40, x, y + 90);
+        g.bezierCurveTo(x - 50, y + 40, x - 70, y - 40, x, y - 90);
+        g.fill();
+        g.beginPath(); g.arc(x, y, 22, 0, Math.PI * 2); g.fillStyle = '#5a7f93'; g.fill(); g.fillStyle = '#47697c';
+        for (const s of [-1, 1]) { g.beginPath(); g.ellipse(x + s * 48, y - 70, 14, 30, s * 0.6, 0, Math.PI * 2); g.fill(); }
+      };
+      wrap(() => { motif(S / 4, S / 4); motif((3 * S) / 4, (3 * S) / 4); });
+      meters = 0.9;
+      break;
+    }
+    case 'brick': {
+      fill('#d6cdc2');
+      const rows = 8, h = S / rows, w = S / 4;
+      for (let y = 0; y < rows; y++) for (let x = -1; x < 5; x++) {
+        const v = Math.floor(r() * 30) - 15;
+        g.fillStyle = `rgb(${165 + v},${86 + v / 2},${60 + v / 2})`;
+        g.fillRect(x * w + (y % 2) * (w / 2) + 3, y * h + 3, w - 6, h - 6);
+      }
+      meters = 1.0;
+      break;
+    }
+    case 'wood':
+      for (let i = 0; i < 6; i++) {
+        const v = Math.floor(r() * 26) - 13;
+        g.fillStyle = `rgb(${168 + v},${122 + v},${80 + v})`;
+        g.fillRect((i * S) / 6, 0, S / 6, S);
+        g.strokeStyle = 'rgba(70,40,20,0.25)';
+        for (let k = 0; k < 6; k++) { g.beginPath(); const x = (i * S) / 6 + 8 + r() * (S / 6 - 16); g.moveTo(x, 0); g.bezierCurveTo(x + 6, S / 3, x - 6, (2 * S) / 3, x, S); g.stroke(); }
+        g.fillStyle = 'rgba(50,30,15,0.6)';
+        g.fillRect((i * S) / 6, 0, 3, S);
+      }
+      meters = 1.0;
+      break;
+    case 'dots':
+      fill('#f3eee4');
+      g.fillStyle = '#d98c6a';
+      wrap(() => { for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.beginPath(); g.arc(x * (S / 4) + (y % 2) * (S / 8) + S / 8, y * (S / 4) + S / 8, 14, 0, Math.PI * 2); g.fill(); } });
+      meters = 0.6;
+      break;
+    case 'chevron': {
+      fill('#e5e9f0');
+      g.fillStyle = '#3b4252';
+      const n = 4, h = S / n;
+      for (let i = 0; i < n; i++) {
+        g.beginPath();
+        for (let x = 0; x <= S; x += S / 4) g.lineTo(x, i * h + (((x / (S / 4)) % 2) ? h * 0.25 : h * 0.75) - h * 0.25);
+        for (let x = S; x >= 0; x -= S / 4) g.lineTo(x, i * h + (((x / (S / 4)) % 2) ? h * 0.25 : h * 0.75) + h * 0.12 - h * 0.25);
+        g.fill();
+      }
+      meters = 0.8;
+      break;
+    }
+    case 'diamond':
+      fill('#e8dcc8');
+      g.fillStyle = '#c4a87a';
+      wrap(() => { for (const [x, y] of [[S / 2, S / 2], [0, 0]]) { g.beginPath(); g.moveTo(x, y - S / 2); g.lineTo(x + S / 4, y); g.lineTo(x, y + S / 2); g.lineTo(x - S / 4, y); g.fill(); } });
+      g.strokeStyle = '#8f6f45';
+      g.lineWidth = 2;
+      wrap(() => { g.beginPath(); g.moveTo(0, 0); g.lineTo(S, S); g.moveTo(S, 0); g.lineTo(0, S); g.stroke(); });
+      meters = 0.7;
+      break;
+    case 'leaves':
+      fill('#1f3d2b');
+      wrap(() => {
+        for (let i = 0; i < 26; i++) {
+          const x = r() * S, y = r() * S, a = r() * Math.PI * 2, s = 18 + r() * 26;
+          g.fillStyle = r() < 0.5 ? '#3f7a52' : '#5c9a6a';
+          g.beginPath(); g.ellipse(x, y, s, s * 0.42, a, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = 'rgba(20,50,30,0.6)';
+          g.beginPath(); g.moveTo(x - Math.cos(a) * s, y - Math.sin(a) * s); g.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s); g.stroke();
+        }
+        rnd = 1; // même tirage pour chaque copie : les feuilles coupées au bord se raccordent
+      });
+      meters = 1.2;
+      break;
+    case 'subway': {
+      fill('#bfc4c9');
+      const rows = 8, h = S / rows, w = S / 2;
+      for (let y = 0; y < rows; y++) for (let x = -1; x < 3; x++) {
+        g.fillStyle = '#f5f6f4';
+        g.fillRect(x * w + (y % 2) * (w / 2) + 2, y * h + 2, w - 4, h - 4);
+      }
+      meters = 0.6;
+      break;
+    }
+    default: // béton
+      fill('#9ea1a3');
+      for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '0,0,0'},${r() * 0.08})`; g.fillRect(r() * S, r() * S, 3, 3); }
+      g.strokeStyle = 'rgba(0,0,0,0.12)';
+      g.strokeRect(0, 0, S, S); // joints de banche
+      meters = 1.5;
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  tex.userData.meters = meters;
+  papers.set(key, tex);
+  return tex;
+}
+
+// ---------- écrans des postes ----------
+
+function codeScreen(chart) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 150;
+  const g = c.getContext('2d');
+  g.fillStyle = chart ? '#101826' : '#0d1b2a';
+  g.fillRect(0, 0, 256, 150);
+  const cols = ['#7aa5e8', '#4fc183', '#e0a64a', '#c792ea', '#9aa4b2'];
+  for (let y = 10; y < 145; y += 11) {
+    let x = 10 + (Math.floor(Math.random() * 4) * 12);
+    while (x < 230 && Math.random() > 0.15) {
+      const w = 14 + Math.random() * 40;
+      g.fillStyle = cols[Math.floor(Math.random() * cols.length)];
+      g.fillRect(x, y, w, 5);
+      x += w + 6;
+    }
+  }
+  if (chart) { // second écran : un graphique
+    g.strokeStyle = '#4fc183';
+    g.lineWidth = 3;
+    g.beginPath();
+    for (let x = 0; x <= 256; x += 16) g.lineTo(x, 110 - Math.random() * 70);
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * @param {THREE.Scene} scene
+ * @param {object} o
+ * @param {{x0:number, wallZ:number, side:number}[]} o.frames  repère de chaque box (office.js)
+ * @param {(color:string, k?:number, o?:object) => THREE.Material} o.lit  matériau du bureau (office.js)
+ */
+export function createFurniture(scene, { frames, lit }) {
+  const root = new THREE.Group();
+  scene.add(root);
+
+  // Pièces dessinées ici (écrans doubles, cloison d'îlot) ; le reste vient de props.js.
+  const PARTS = {
+    monitor: [new THREE.BoxGeometry(0.6, 0.36, 0.03), lit('#1b1d22', 0.05)],
+    screenA: [new THREE.PlaneGeometry(0.56, 0.32), new THREE.MeshBasicMaterial({ map: codeScreen(false) })],
+    screenB: [new THREE.PlaneGeometry(0.56, 0.32), new THREE.MeshBasicMaterial({ map: codeScreen(true) })],
+    stand: [new THREE.BoxGeometry(0.05, 0.2, 0.05), lit('#2a2c31', 0.1)],
+    foot: [new THREE.BoxGeometry(0.22, 0.015, 0.16), lit('#2a2c31', 0.1)],
+    mug: [new THREE.CylinderGeometry(0.04, 0.035, 0.1, 10), lit('#e9e4da', 0.35)],
+    spine: [new THREE.BoxGeometry(1.44, 0.4, 0.03), lit('#56657a', 0.3, { roughness: 0.95 })],
+  };
+
+  // ---------- réserves d'instances : une par pièce, pour tous les box ----------
+  const pools = new Map(); // clé -> { parts, meshes, cap, mats, n }
+  function pool(key) {
+    let p = pools.get(key);
+    if (p) return p;
+    let parts;
+    if (PARTS[key]) parts = [{ geometry: PARTS[key][0], material: PARTS[key][1], matrix: new THREE.Matrix4() }];
+    else {
+      const [name, shadow] = key.split('|');
+      parts = propParts(name, GLOW);
+      if (shadow) { const s = propSize(name); parts.push(shadowPart(s.x * 1.15, s.z * 1.15)); }
+    }
+    p = { parts, meshes: [], cap: 0, mats: [], n: 0 };
+    pools.set(key, p);
+    return p;
+  }
+  const add = (key, m) => { const p = pool(key); (p.mats[p.n] ??= new THREE.Matrix4()).copy(m); p.n++; };
+  const tmp = new THREE.Matrix4();
+  function commit() {
+    for (const p of pools.values()) {
+      if (p.n > p.cap) { // réserve trop petite : on refait les maillages, avec de la marge
+        for (const im of p.meshes) { im.removeFromParent(); im.dispose(); }
+        p.cap = Math.ceil(p.n * 1.5) + 8;
+        p.meshes = p.parts.map((pt) => {
+          const im = new THREE.InstancedMesh(pt.geometry, pt.material, p.cap);
+          im.renderOrder = pt.renderOrder ?? 0;
+          root.add(im);
+          return im;
+        });
+      }
+      p.meshes.forEach((im, j) => {
+        const local = p.parts[j].matrix;
+        for (let i = 0; i < p.n; i++) im.setMatrixAt(i, tmp.multiplyMatrices(p.mats[i], local));
+        im.count = p.n;
+        im.visible = p.n > 0;
+        im.instanceMatrix.needsUpdate = true;
+        if (p.n) im.computeBoundingSphere();
+      });
+    }
+  }
+
+  // ---------- état par box ----------
+  const layouts = frames.map(() => null);   // aménagement appliqué
+  const previews = frames.map(() => null);  // aménagement en cours d'édition (affiché à la place)
+  const styles = frames.map(() => ({ table: {}, chair: 'officeChair', onTable: [], onTableN: 0 }));
+  const tables = frames.map(() => ({ templates: new Map(), objs: [] })); // tables : modèles par taille, clones posés
+  const walls = frames.map(() => ({ key: '', mesh: null }));
+  const obstacleLists = frames.map(() => []);
+  const seatLists = frames.map(() => []);
+
+  const up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  const q = new THREE.Quaternion(), v = new THREE.Vector3();
+  const itemM = new THREE.Matrix4(), localM = new THREE.Matrix4(), out = new THREE.Matrix4();
+  /** Place `key` dans le repère de l'objet courant (itemM). */
+  const put = (key, x, y, z, ry = 0) => add(key, out.multiplyMatrices(itemM, localM.compose(v.set(x, y, z), q.setFromAxisAngle(up, ry), one)));
+  const prop = (name, shadow) => `${name}|${shadow ? 's' : ''}`;
+
+  function workstation(rnd) {
+    put(prop('desk', true), 0, 0, 0);
+    for (const [mx, ang, scr] of [[-0.31, 0.16, 'screenA'], [0.31, -0.16, 'screenB']]) { // deux écrans
+      put('monitor', mx, 1.12, -0.2, ang);
+      put(scr, mx + Math.sin(ang) * 0.016, 1.12, -0.2 + Math.cos(ang) * 0.016, ang);
+      put('stand', mx, 0.86, -0.23);
+      put('foot', mx, 0.765, -0.23);
+    }
+    put('spine', 0, 0.96, -0.42); // cloison au dos du bureau (deux postes dos à dos : la même)
+    put(prop('pcCase'), 0.5, 0, -0.12, Math.PI / 2);
+    put(prop('keyboard'), -0.05, 0.76, 0.1);
+    put(prop('mousePad'), 0.32, 0.76, 0.1);
+    put(prop('mouse'), 0.32, 0.765, 0.1);
+    put(prop('officeChair', true), 0, 0, 0.72, Math.PI); // dossier côté allée, assise vers le bureau
+    // un peu de vie sur le bureau
+    const r = rnd();
+    if (r < 0.35) put('mug', -0.5, 0.81, 0.05);
+    else if (r < 0.55) put(prop(rnd() < 0.5 ? 'books' : 'books2'), -0.45, 0.76, 0.0, rnd() * 0.6 - 0.3);
+    else if (r < 0.7) put(prop(rnd() < 0.5 ? 'cactus' : 'cactus2'), -0.52, 0.76, -0.1);
+    else if (r < 0.8) put(prop('notepad'), -0.45, 0.76, 0.12, rnd() * 0.5);
+    else if (r < 0.88) put(prop('deskLamp'), -0.52, 0.76, -0.18, 0.5);
+    else if (r < 0.92) put(prop('plantDesk'), -0.52, 0.76, -0.12);
+    else if (r < 0.96) put(prop('sodaCan'), -0.5, 0.76, 0.05);
+    else if (r < 0.98) put(prop('cupcakeCherry'), -0.5, 0.76, 0.08);
+    else put(prop('hotdog'), -0.45, 0.76, 0.1, 0.4);
+    if (rnd() < 0.3) put(prop('stickyNote'), -0.52, 1.17, -0.18, 0.16); // post-it sur l'écran de gauche
+  }
+
+  function meetingTable(b, it, rnd, k) {
+    const style = styles[b], t = tables[b];
+    for (const ch of tableChairs(it.c)) put(prop(style.chair, true), ch.x, 0, ch.z, ch.h);
+    const n = Math.round((style.onTableN * it.c) / 10);
+    for (let i = 0; i < n && style.onTable.length; i++) {
+      const name = style.onTable[Math.floor(rnd() * style.onTable.length)];
+      const [x, z] = it.c === 4 ? [(rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.6] : [(rnd() - 0.5) * 0.7, (rnd() - 0.5) * (tableLength(it.c) - 0.6)];
+      put(prop(name), x, TABLE_Y + 0.025, z, rnd() * 6.28);
+    }
+    if (!t.templates.has(it.c)) t.templates.set(it.c, buildTable(style.table, it.c));
+    let obj = t.objs[k];
+    if (!obj || obj.userData.c !== it.c) {
+      obj?.removeFromParent();
+      obj = t.templates.get(it.c).clone();
+      obj.userData.c = it.c;
+      t.objs[k] = obj;
+      root.add(obj);
+    }
+    obj.position.set(frames[b].x0 + it.u, 0, frames[b].wallZ + it.w);
+    obj.rotation.y = (it.r * Math.PI) / 4;
+  }
+
+  function placeBox(b) {
+    const layout = previews[b] ?? layouts[b];
+    const t = tables[b];
+    let nTables = 0;
+    if (layout) for (const it of layout.items) {
+      const f = frames[b];
+      itemM.compose(v.set(f.x0 + it.u, 0, f.wallZ + it.w), q.setFromAxisAngle(up, (it.r * Math.PI) / 4), one);
+      let seed = 1 + (it.s ?? 0) * 7919;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      if (it.k === 'desk') workstation(rnd);
+      else if (it.k === 'table') meetingTable(b, it, rnd, nTables++);
+      else if (it.k === 'chair') put(prop(styles[b].chair, true), 0, 0, 0);
+      else if (LAYOUT_ITEMS[it.k].rug) put(prop(it.k), 0, RUG_Y, 0);
+      else put(prop(it.k, true), 0, 0, 0);
+    }
+    for (const obj of t.objs.splice(nTables)) obj.removeFromParent();
+  }
+
+  let pending = 0;
+  function rebuild() {
+    pending = 0;
+    for (const p of pools.values()) p.n = 0;
+    frames.forEach((_, b) => placeBox(b));
+    commit();
+  }
+  /** Redessine à la prochaine image (plusieurs changements dans la même image : une seule fois). */
+  const schedule = () => { pending ||= requestAnimationFrame(rebuild); };
+
+  // ---------- revêtement des cloisons ----------
+  function setWalls(b, spec) {
+    const key = JSON.stringify(spec ?? { m: 'glass' });
+    const wl = walls[b];
+    if (wl.key === key) return;
+    wl.key = key;
+    if (wl.mesh) { wl.mesh.removeFromParent(); wl.mesh.geometry.dispose(); if (wl.mesh.material.userData.own) wl.mesh.material.dispose(); wl.mesh = null; }
+    if (!spec || spec.m === 'glass') return;
+    let material;
+    const common = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+    if (spec.m === 'frosted') material = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, emissive: 0x8a8d90, transparent: true, opacity: 0.72, roughness: 0.9, depthWrite: false, ...common });
+    else if (spec.m === 'color') material = Object.assign(lit(spec.c ?? DEFAULT_WALL_COLOR, 0.22), common);
+    else {
+      const tex = wallpaper(spec.p);
+      material = new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.22, ...common });
+    }
+    material.userData.own = true; // la texture du papier peint, elle, est partagée (cache)
+    const f = frames[b], meters = spec.m === 'paper' ? wallpaper(spec.p).userData.meters : 1;
+    const plane = (len, x, z, ry) => {
+      const g = new THREE.PlaneGeometry(len, WALL_H);
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * len) / meters, (uv.getY(i) * WALL_H) / meters);
+      return g.rotateY(ry).translate(x, WALL_H / 2, z);
+    };
+    const backW = f.side < 0 ? BACK_INSET : BOX_D - BACK_INSET; // le mur du fond (la façade, côté couloir, reste vitrée)
+    const geos = [
+      plane(BOX_D, f.x0 + SIDE_INSET, f.wallZ + BOX_D / 2, Math.PI / 2),
+      plane(BOX_D, f.x0 + BOX_W - SIDE_INSET, f.wallZ + BOX_D / 2, -Math.PI / 2),
+      plane(BOX_W, f.x0 + BOX_W / 2, f.wallZ + backW, f.side < 0 ? 0 : Math.PI),
+    ];
+    const merged = new THREE.BufferGeometry();
+    const pos = [], uvs = [], idx = [];
+    for (const g of geos) {
+      const base = pos.length / 3;
+      pos.push(...g.attributes.position.array);
+      uvs.push(...g.attributes.uv.array);
+      idx.push(...Array.from(g.index.array, (i) => i + base));
+      g.dispose();
+    }
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    merged.setIndex(idx);
+    merged.computeVertexNormals();
+    wl.mesh = new THREE.Mesh(merged, material);
+    root.add(wl.mesh);
+  }
+
+  // ---------- surlignage (éditeur) ----------
+  const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([0, 1, 2, 3].map(() => new THREE.Vector3())),
+    new THREE.LineBasicMaterial({ color: 0xff7a45, depthTest: false }));
+  outline.renderOrder = 10;
+  outline.visible = false;
+  scene.add(outline);
+
+  return {
+    /** Aménagement appliqué à un box (de tout le monde) : 3D, places et obstacles. */
+    setLayout(b, layout) {
+      layouts[b] = layout;
+      if (!previews[b]) setWalls(b, layout.walls);
+      const f = frames[b];
+      seatLists[b] = layoutSeats(layout).slice(0, BOX_SEAT_MAX).map((s) => ({
+        x: toUnits(f.x0 + s.u), y: toUnits(f.wallZ + s.w), heading: s.heading, box: b, ...(s.pose ? { pose: s.pose, seatY: s.seatY } : {}),
+      }));
+      const { list, rect, circle } = createObstacles();
+      for (const it of layout.items) {
+        const s = solid(it);
+        if (!s) continue;
+        const [x0, x1, z0, z1] = s;
+        if (it.r % 2 === 0) { // droit : un rectangle
+          const pts = [[x0, z0], [x1, z1]].map(([x, z]) => itemPoint(it, x, z));
+          rect(f.x0 + Math.min(pts[0][0], pts[1][0]), f.wallZ + Math.min(pts[0][1], pts[1][1]), f.x0 + Math.max(pts[0][0], pts[1][0]), f.wallZ + Math.max(pts[0][1], pts[1][1]));
+        } else { // de biais : des cercles le long du grand côté
+          const along = x1 - x0 >= z1 - z0, r = (along ? z1 - z0 : x1 - x0) / 2, len = along ? x1 - x0 : z1 - z0;
+          const n = Math.max(1, Math.ceil(len / (2 * r)));
+          for (let i = 0; i < n; i++) {
+            const t = (i + 0.5) / n;
+            const [u, w] = itemPoint(it, along ? x0 + t * len : (x0 + x1) / 2, along ? (z0 + z1) / 2 : z0 + t * len);
+            circle(f.x0 + u, f.wallZ + w, r);
+          }
+        }
+      }
+      obstacleLists[b] = list;
+      schedule();
+    },
+    /** Aménagement en cours d'édition (affiché seulement ici), ou null pour revenir à celui appliqué. */
+    preview(b, layout) {
+      previews[b] = layout;
+      setWalls(b, (layout ?? layouts[b])?.walls);
+      schedule();
+    },
+    /** Style du thème du box (table, chaises, objets sur la table). */
+    setStyle(b, style) {
+      styles[b] = style;
+      for (const tpl of tables[b].templates.values()) disposeTheme(tpl);
+      tables[b].templates.clear();
+      for (const obj of tables[b].objs) obj.removeFromParent();
+      tables[b].objs = [];
+      schedule();
+    },
+    /** Places du box, en unités salle : { x, y, heading, box, pose?, seatY? } (numéro dans le box = rang). */
+    seats: (b) => seatLists[b],
+    obstacles: () => obstacleLists.flat(),
+    /** Contour orange autour d'un objet (éditeur), ou rien. */
+    highlight(b, it) {
+      outline.visible = !!it;
+      if (!it) return;
+      const [x0, x1, z0, z1] = footprint(it), f = frames[b];
+      const pts = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => itemPoint(it, x, z));
+      const pos = outline.geometry.attributes.position;
+      pts.forEach(([u, w], i) => pos.setXYZ(i, f.x0 + u, 0.03, f.wallZ + w));
+      pos.needsUpdate = true;
+      outline.geometry.computeBoundingSphere();
+    },
+  };
+}

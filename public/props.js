@@ -76,3 +76,12 @@ export function propSize(name) {
 }
 
 export const PROP_NAMES = Object.keys(MODELS);
+
+/**
+ * Pièces d'un objet, pour le poser soi-même en instances (furniture.js) : [{ geometry, material, matrix }],
+ * `matrix` = placement de la pièce dans le repère de l'objet.
+ */
+export function propParts(name, glow = 0) {
+  const src = model(name);
+  return meshesOf(src).map((m) => ({ geometry: m.geometry, material: material(m.material, glow), matrix: m === src ? new THREE.Matrix4() : m.matrix.clone() }));
+}

@@ -47,3 +47,8 @@ export function blobShadows(w, d, matrices, opacity = 0.5) {
   im.renderOrder = -1;
   return im;
 }
+
+/** Ombre de `w` x `d` mètres comme pièce à instancier (furniture.js) : { geometry, material, matrix, renderOrder }. */
+export function shadowPart(w, d, opacity = 0.5) {
+  return { geometry, material: material(opacity), matrix: new THREE.Matrix4().compose(new THREE.Vector3(0, Y, 0), new THREE.Quaternion(), new THREE.Vector3(w, 1, d)), renderOrder: -1 };
+}

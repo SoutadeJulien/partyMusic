@@ -1,6 +1,7 @@
 // Thèmes de décoration des box (choisis dans le panneau du box, gardés en base : BOX_THEMES, shared.js).
-// Un thème habille un box : sol, table de réunion et ses 11 chaises (toujours aux mêmes places), meubles et
-// objets dans les espaces libres, lumières. Les postes de travail, la télé et les cloisons ne changent pas.
+// Un thème habille un box : sol, style de la table de réunion et modèle de ses chaises, meubles et objets dans
+// les espaces libres, lumières. Les tables, chaises et postes, eux, viennent de l'aménagement du box (furniture.js) :
+// le thème n'en donne que le style (buildTheme -> style). Sans « meubles du thème » (decor), il ne pose que le sol.
 //
 // Repère du box (mètres) : u de la cloison ouest (0) vers l'est (11), w du mur de la télé (0) vers l'autre
 // bout (8,35). La télé regarde toujours vers +Z : le même thème vaut pour les box du nord et du sud.
@@ -16,7 +17,7 @@ import { mergeGeometries } from './vendor/three/utils/BufferGeometryUtils.js';
 import { prop, propSize } from './props.js';
 
 const GLOW = 0.3;           // clarté des objets du décor (comme office.js)
-const TABLE_Y = 0.745;      // dessus de la table de réunion (hauteur d'assise des personnages)
+export const TABLE_Y = 0.745; // dessus de la table de réunion (hauteur d'assise des personnages)
 const ROT = { away: 0, tv: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 }; // direction vers laquelle regarde un objet
 
 // ---------- sols (textures dessinées une fois par thème) ----------
@@ -162,11 +163,13 @@ export function disposeTheme(group) {
  *                        (-1 nord, 1 sud), z des îlots de postes
  * @param {(x0:number,z0:number,x1:number,z1:number) => void} rectObstacle  obstacle rectangulaire (mètres)
  * @param {(x:number,z:number,r:number) => void} circleObstacle
- * @returns {THREE.Group}
+ * @param {{decor?: boolean}} [o]  decor false : seulement le sol (et le style de la table)
+ * @returns {{group: THREE.Group, style: {table: object, chair: string, onTable: string[], onTableN: number}}}
  */
-export function buildTheme(key, frame, rectObstacle, circleObstacle) {
+export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = true } = {}) {
   const build = THEMES[key] ?? THEMES.office;
   const group = new THREE.Group();
+  const style = { table: {}, chair: 'officeChair', onTable: [], onTableN: 0 };
   let seed = 1 + frame.x0 * 7 + (frame.side + 2) * 13;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const X = (u) => frame.x0 + u, Z = (w) => frame.wallZ + w;
@@ -213,43 +216,10 @@ export function buildTheme(key, frame, rectObstacle, circleObstacle) {
       m.position.set(X(5.5), 0.006, Z(4.175));
       group.add(m);
     },
-    /**
-     * Table de réunion (4 m x 1,2 m, toujours au même endroit) et ses 11 chaises `chair` (props.js).
-     * style : { top, legs, legStyle: 'panel' | 'posts' | 'trestle', thick, glass, edge (couleur d'un liseré lumineux) }
-     */
-    table(style, chair) {
-      const { top = '#d9cbb5', legs = '#3a3d44', legStyle = 'panel', thick = 0.05, glass = false, edge = null } = style;
-      const w0 = 1.4, w1 = 5.4, wc = 3.4, len = w1 - w0, MU = 2.6;
-      const topMat = glass
-        ? Object.assign(new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.45, roughness: 0.05, metalness: 0.3, depthWrite: false }), { userData: { own: true } })
-        : lit(top, 0.25, { roughness: 0.5 });
-      k.box(1.2, thick, len, topMat, MU, TABLE_Y - thick / 2 + 0.025, wc);
-      const legMat = lit(legs, 0.1, { metalness: 0.5, roughness: 0.4 });
-      const legH = TABLE_Y - thick + 0.025;
-      if (legStyle === 'panel') for (const d of [-1, 1]) k.box(0.9, legH, 0.06, legMat, MU, legH / 2, wc + d * (len / 2 - 0.35));
-      else if (legStyle === 'posts') for (const du of [-0.5, 0.5]) for (const dw of [-1, 1]) k.box(0.07, legH, 0.07, legMat, MU + du, legH / 2, wc + dw * (len / 2 - 0.12));
-      else { // tréteaux : deux pieds en X et une traverse
-        for (const d of [-1, 1]) for (const tilt of [-0.35, 0.35]) {
-          const m = k.box(0.1, legH * 1.08, 0.1, legMat, MU, legH / 2, wc + d * (len / 2 - 0.4));
-          m.rotation.z = tilt;
-        }
-        k.box(0.08, 0.08, len - 0.6, legMat, MU, 0.3, wc);
-      }
-      if (edge) k.box(1.24, 0.02, len + 0.04, glow(edge, 1.6), MU, TABLE_Y - thick + 0.02, wc);
-      for (let i = 0; i < 5; i++) {
-        const w = w0 + 0.4 + i * 0.8;
-        k.put(chair, MU - 1.0, w, 'east', 0, { shadow: true });
-        k.put(chair, MU + 1.0, w, 'west', 0, { shadow: true });
-      }
-      k.put(chair, MU, w1 + 0.55, 'tv', 0, { shadow: true });
-    },
-    /** Objets posés sur la table, au hasard parmi `names`. */
-    onTable(names, n = 6) {
-      for (let i = 0; i < n; i++) {
-        const name = names[Math.floor(rnd() * names.length)];
-        k.put(name, 2.6 + (rnd() - 0.5) * 0.7, 1.7 + rnd() * 3.4, rnd() * 6.28, TABLE_Y + 0.025, { shadow: false });
-      }
-    },
+    /** Style de la table de réunion (voir buildTable) et modèle de ses chaises (props.js) : posées par furniture.js. */
+    table(tableStyle, chair) { style.table = tableStyle; style.chair = chair; },
+    /** Objets posés sur les tables de réunion, au hasard parmi `names` (n pour une table de 10). */
+    onTable(names, n = 6) { style.onTable = names; style.onTableN = n; },
     /** Bandeaux lumineux au pied des cloisons (LED). */
     ledStrips(color) {
       const mat = glow(color, 1.5);
@@ -279,8 +249,47 @@ export function buildTheme(key, frame, rectObstacle, circleObstacle) {
     bulb(color, u, y, w, r = 0.06) { return k.mesh(new THREE.SphereGeometry(r, 10, 8), glow(color, 1.8), u, y, w); },
   };
 
+  if (!decor) { // sans les meubles du thème : seulement son sol et son style de table
+    const none = () => new THREE.Object3D();
+    for (const name of ['put', 'box', 'mesh', 'picture', 'bulb', 'rect', 'circle', 'ledStrips']) k[name] = none;
+  }
   build(k);
-  return mergeByMaterial(group);
+  return { group: mergeByMaterial(group), style };
+}
+
+/**
+ * Table de réunion de `c` chaises (TABLE_SIZES) au style d'un thème, centrée sur l'origine, en long sur z
+ * (4 chaises : table ronde). style : { top, legs, legStyle: 'panel' | 'posts' | 'trestle', thick, glass, edge }.
+ * Fusionnée par matériau ; à cloner pour chaque table (géométries partagées).
+ */
+export function buildTable(style, c) {
+  const { top = '#d9cbb5', legs = '#3a3d44', legStyle = 'panel', thick = 0.05, glass = false, edge = null } = style;
+  const g = new THREE.Group();
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+  const topMat = glass
+    ? Object.assign(new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.45, roughness: 0.05, metalness: 0.3, depthWrite: false }), { userData: { own: true } })
+    : lit(top, 0.25, { roughness: 0.5 });
+  const legMat = lit(legs, 0.1, { metalness: 0.5, roughness: 0.4 });
+  const legH = TABLE_Y - thick + 0.025, topY = TABLE_Y - thick / 2 + 0.025;
+  if (c === 4) { // ronde, sur un pied central
+    add(new THREE.CylinderGeometry(0.62, 0.62, thick, 40), topMat, 0, topY, 0);
+    add(new THREE.CylinderGeometry(0.05, 0.05, legH, 12), legMat, 0, legH / 2, 0);
+    add(new THREE.CylinderGeometry(0.3, 0.32, 0.03, 24), legMat, 0, 0.015, 0);
+    if (edge) add(new THREE.TorusGeometry(0.62, 0.012, 6, 48).rotateX(Math.PI / 2), glow(edge, 1.6), 0, TABLE_Y - thick + 0.02, 0);
+    return mergeByMaterial(g);
+  }
+  const len = (c / 2) * 0.8;
+  add(new THREE.BoxGeometry(1.2, thick, len), topMat, 0, topY, 0);
+  const box = (w, h, d, x, y, z) => add(new THREE.BoxGeometry(w, h, d), legMat, x, y, z);
+  const inset = Math.min(0.35, len / 2 - 0.15);
+  if (legStyle === 'panel') for (const d of [-1, 1]) box(0.9, legH, 0.06, 0, legH / 2, d * (len / 2 - inset));
+  else if (legStyle === 'posts') for (const du of [-0.5, 0.5]) for (const dw of [-1, 1]) box(0.07, legH, 0.07, du, legH / 2, dw * (len / 2 - 0.12));
+  else { // tréteaux : deux pieds en X et une traverse
+    for (const d of [-1, 1]) for (const tilt of [-0.35, 0.35]) box(0.1, legH * 1.08, 0.1, 0, legH / 2, d * (len / 2 - 0.4)).rotation.z = tilt;
+    box(0.08, 0.08, len - 0.6, 0, 0.3, 0);
+  }
+  if (edge) add(new THREE.BoxGeometry(1.24, 0.02, len + 0.04), glow(edge, 1.6), 0, TABLE_Y - thick + 0.02, 0);
+  return mergeByMaterial(g);
 }
 
 // ---------- les thèmes ----------

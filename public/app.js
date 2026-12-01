@@ -211,6 +211,7 @@ function enterRoom() {
     for (const [id, look] of Object.entries(w.looks || {})) room.setPeerLook(id, look);
     (w.boxNames || []).forEach((name, b) => room.setBoxName(b, name));
     (w.boxThemes || []).forEach((theme, b) => room.setBoxTheme(b, theme));
+    (w.boxLayouts || []).forEach((layout, b) => room.setBoxLayout(b, layout));
     chat.setAll(w.chat);
     nowPlaying = w.nowPlaying || '';
     setDj(w.dj);
@@ -231,6 +232,11 @@ function enterRoom() {
     const { box, theme, by, byId } = JSON.parse(e.data);
     room.setBoxTheme(box, theme);
     boxPanel.themed(box, theme, by, byId);
+  });
+  es.addEventListener('boxlayout', (e) => {
+    const { box, layout, by, byId } = JSON.parse(e.data);
+    room.setBoxLayout(box, layout);
+    boxPanel.layouted(box, by, byId);
   });
   es.addEventListener('boxname', (e) => {
     const { box, name, by, byId } = JSON.parse(e.data);

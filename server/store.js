@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { BOXES, BOX_THEMES, CHAT_KEEP, CHAT_DEFAULT_CHANNEL } from '../public/shared.js';
-import { validLook } from './validate.js';
+import { validLook, validLayout } from './validate.js';
 
 const sqlite = await import('node:sqlite').catch(() => null);
 
@@ -45,6 +45,12 @@ const MIGRATIONS = [
    );
    CREATE INDEX chat_messages_channel ON chat_messages (channel, id);
    INSERT INTO chat_channels (id, name, by, at) VALUES (${CHAT_DEFAULT_CHANNEL}, 'général', 'partyMusic', 0)`,
+  `CREATE TABLE box_layouts (
+     box INTEGER PRIMARY KEY,     -- numéro du box
+     layout TEXT NOT NULL,        -- JSON, voir validLayout
+     by TEXT NOT NULL,
+     at INTEGER NOT NULL
+   )`,
 ];
 
 const THEME_KEYS = new Set(BOX_THEMES.map(([k]) => k));
@@ -53,6 +59,8 @@ const THEME_KEYS = new Set(BOX_THEMES.map(([k]) => k));
 const nameKey = (name) => String(name).trim().toLocaleLowerCase('fr');
 /** Allure relue en base, revalidée (les choix possibles ont pu changer depuis) ; null si absente ou devenue invalide. */
 const parseLook = (json) => { try { return validLook(JSON.parse(json)) ?? null; } catch { return null; } };
+/** Aménagement relu en base, revalidé (objets retirés depuis, etc.) ; null s'il est devenu invalide. */
+const parseLayout = (json) => { try { return validLayout(JSON.parse(json)); } catch { return null; } };
 
 function migrate(db) {
   const done = db.prepare('PRAGMA user_version').get().user_version;
@@ -71,7 +79,7 @@ function migrate(db) {
 
 /** Stockage en mémoire : même interface, rien n'est gardé (Node sans node:sqlite). */
 function memoryStore() {
-  const names = new Map(), looks = new Map(), themes = new Map();
+  const names = new Map(), looks = new Map(), themes = new Map(), layouts = new Map();
   const channels = new Map([[CHAT_DEFAULT_CHANNEL, { id: CHAT_DEFAULT_CHANNEL, name: 'général' }]]);
   const messages = []; // { id, channel, author, text, at }
   let nextChannel = CHAT_DEFAULT_CHANNEL + 1, nextMessage = 1;
@@ -97,6 +105,8 @@ function memoryStore() {
     setBoxName(box, name, by) { if (name === null) names.delete(box); else names.set(box, { name, by }); },
     boxThemes: () => themes,
     setBoxTheme(box, theme, by) { if (theme === null) themes.delete(box); else themes.set(box, { theme, by }); },
+    boxLayouts: () => layouts,
+    setBoxLayout(box, layout, by) { if (layout === null) layouts.delete(box); else layouts.set(box, { layout, by }); },
     lookOf: (name) => looks.get(nameKey(name)) ?? null,
     setLook(name, look) { if (look === null) looks.delete(nameKey(name)); else looks.set(nameKey(name), look); },
     close() {},
@@ -130,6 +140,9 @@ export function createStore(dir) {
     themes: db.prepare('SELECT box, theme, by FROM box_themes'),
     setTheme: db.prepare('INSERT INTO box_themes (box, theme, by, at) VALUES (?, ?, ?, ?) ON CONFLICT (box) DO UPDATE SET theme = excluded.theme, by = excluded.by, at = excluded.at'),
     resetTheme: db.prepare('DELETE FROM box_themes WHERE box = ?'),
+    layouts: db.prepare('SELECT box, layout, by FROM box_layouts'),
+    setLayout: db.prepare('INSERT INTO box_layouts (box, layout, by, at) VALUES (?, ?, ?, ?) ON CONFLICT (box) DO UPDATE SET layout = excluded.layout, by = excluded.by, at = excluded.at'),
+    resetLayout: db.prepare('DELETE FROM box_layouts WHERE box = ?'),
     channels: db.prepare('SELECT id, name FROM chat_channels ORDER BY id'),
     addChannel: db.prepare('INSERT INTO chat_channels (name, by, at) VALUES (?, ?, ?) RETURNING id, name'),
     renameChannel: db.prepare('UPDATE chat_channels SET name = ?, by = ?, at = ? WHERE id = ?'),
@@ -162,6 +175,20 @@ export function createStore(dir) {
     setBoxTheme(box, theme, by) {
       if (theme === null) q.resetTheme.run(box);
       else q.setTheme.run(box, theme, by, Date.now());
+    },
+    /** Aménagements : Map numéro -> { layout, by } (box disparus et aménagements devenus invalides ignorés). */
+    boxLayouts() {
+      const out = new Map();
+      for (const r of q.layouts.all()) {
+        const layout = r.box >= 0 && r.box < BOXES.length ? parseLayout(r.layout) : null;
+        if (layout) out.set(r.box, { layout, by: r.by });
+      }
+      return out;
+    },
+    /** layout null : le box reprend son aménagement d'origine. */
+    setBoxLayout(box, layout, by) {
+      if (layout === null) q.resetLayout.run(box);
+      else q.setLayout.run(box, JSON.stringify(layout), by, Date.now());
     },
     /** Allure choisie pour ce prénom, ou null (personnage tiré du prénom). */
     lookOf(name) {
