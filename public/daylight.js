@@ -40,13 +40,19 @@ const SKY_FRAGMENT = `
 uniform sampler2D tNight, tMorning, tDay;
 uniform vec3 weights;
 uniform float intensity;
+uniform vec3 horizon; // couleur du brouillard : le sol lointain s'y fond, le ciel aussi
 varying vec3 vDir;
 #include <common>
 void main() {
   vec3 d = normalize( vDir );
-  vec2 uv = vec2( atan( d.z, d.x ) * RECIPROCAL_PI2 + 0.5, asin( clamp( d.y, - 1.0, 1.0 ) ) * RECIPROCAL_PI + 0.5 );
+  // Le bas des images de ciel (sous l'horizon) n'est jamais montré : une bande grise entre le ciel et le sol.
+  // On lit le ciel juste au-dessus de l'horizon, et on le fond dans la couleur du brouillard en descendant :
+  // sous l'horizon, le ciel prolonge le sol brumeux jusqu'en bas, sans séparation.
+  float up = max( d.y, 0.03 );
+  vec2 uv = vec2( atan( d.z, d.x ) * RECIPROCAL_PI2 + 0.5, asin( up ) * RECIPROCAL_PI + 0.5 );
   vec3 c = texture2D( tNight, uv ).rgb * weights.x + texture2D( tMorning, uv ).rgb * weights.y + texture2D( tDay, uv ).rgb * weights.z;
-  gl_FragColor = vec4( c * intensity, 1.0 );
+  c = mix( horizon, c * intensity, smoothstep( 0.0, 0.22, d.y ) );
+  gl_FragColor = vec4( c, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -67,7 +73,7 @@ export function createDaylight({ scene, camera }) {
     return t;
   };
   const skyMat = new THREE.ShaderMaterial({
-    uniforms: { tNight: { value: sky('night') }, tMorning: { value: sky('morning') }, tDay: { value: sky('day') }, weights: { value: new THREE.Vector3(1, 0, 0) }, intensity: { value: 0.85 } },
+    uniforms: { tNight: { value: sky('night') }, tMorning: { value: sky('morning') }, tDay: { value: sky('day') }, weights: { value: new THREE.Vector3(1, 0, 0) }, intensity: { value: 0.85 }, horizon: { value: new THREE.Color(0x29355f) } },
     vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: THREE.BackSide, depthWrite: false, fog: false,
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 24), skyMat);
@@ -107,6 +113,7 @@ export function createDaylight({ scene, camera }) {
     skyMat.uniforms.intensity.value = 0.85 - 0.1 * day; // ciel de jour : sous le seuil du halo
     if (scene.fog) {
       scene.fog.color.copy(FOG_NIGHT).lerp(FOG_DAY, day).lerp(FOG_GOLD, golden * 0.6);
+      skyMat.uniforms.horizon.value.copy(scene.fog.color);
       scene.fog.density = 0.02 - 0.008 * day; // plus clair le jour : l'horizon seulement
     }
     sun.intensity = SUN_INTENSITY * smooth(0, 0.15, elevation);
