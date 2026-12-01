@@ -244,6 +244,23 @@ if (!THREE.ShaderChunk.lights_fragment_begin.includes(SPOT_INFO)) console.warn('
 const SPOTS_DIMMED = THREE.ShaderChunk.lights_fragment_begin.replace(SPOT_INFO, `${SPOT_INFO}
 		directLight.color *= ambD;`);
 
+// Une lampe tout contre un mur (torche, applique, ampoule dans un abat-jour) l'éclaire en 1/distance : un point minuscule
+// et extrêmement lumineux, qui saute d'un pixel à l'autre quand on bouge et que le halo (bloom) change en éclair.
+// On plafonne l'éclairage à moins de 50 cm de la source : plus de points brûlés, plus de scintillement.
+const FALLOFF = 'float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.01 );';
+if (!THREE.ShaderChunk.lights_pars_begin.includes(FALLOFF)) console.warn('lighting.js : three.js a changé, éclairage de près non plafonné');
+const LIGHTS_PARS = THREE.ShaderChunk.lights_pars_begin.replace(FALLOFF,
+  'float distanceFalloff = 1.0 / pow( max( lightDistance, 0.5 ), decayExponent );');
+
+// Reflets des vraies lumières sur les surfaces lisses (cloisons vitrées, cadres métalliques, miroir du bar) : très lisse,
+// le reflet d'une lampe est un point minuscule et intense, qui glisse d'un pixel à l'autre quand on bouge et que le
+// halo fait clignoter. Pour la lumière directe seulement, la surface est traitée comme un peu rugueuse (reflet doux) ;
+// le reflet de l'environnement, calculé après, garde la rugosité d'origine.
+const SPOTS_DIMMED_SOFT = `float ambRoughness = material.roughness;
+material.roughness = max( material.roughness, 0.45 );
+${SPOTS_DIMMED}
+material.roughness = ambRoughness;`;
+
 const patched = new WeakSet();
 /** Ajoute les zones d'ambiance au shader d'un matériau éclairé (Lambert, Phong, Standard), une seule fois. */
 function patchMaterial(m) {
@@ -257,8 +274,9 @@ function patchMaterial(m) {
     Object.assign(shader.uniforms, zoneUniforms);
     shader.vertexShader = VERTEX_HEAD + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>${VERTEX_BODY}`);
     shader.fragmentShader = FRAGMENT_HEAD + shader.fragmentShader
+      .replace('#include <lights_pars_begin>', LIGHTS_PARS)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\tfloat ambD = ambDim();\n\ttotalEmissiveRadiance *= ambD * ambGlobal;')
-      .replace('#include <lights_fragment_begin>', SPOTS_DIMMED)
+      .replace('#include <lights_fragment_begin>', m.isMeshStandardMaterial ? SPOTS_DIMMED_SOFT : SPOTS_DIMMED)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse *= ambD * ambGlobal;\n\treflectedLight.indirectSpecular *= ambD * ambGlobal;');
   };
   m.customProgramCacheKey = () => `${prevKey}|amb`;

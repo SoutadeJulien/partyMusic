@@ -153,7 +153,9 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     renderer.toneMappingExposure = 1.1;
     renderer.info.autoReset = false; // compte une image entière (scène + bloom), voir stats()
     env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    composer = new EffectComposer(renderer);
+    // anticrénelage dans le rendu avec halo aussi (le tampon par défaut n'en a pas) : sinon tout ce qui est petit et
+    // lumineux (ampoules, guirlandes, reflets) scintille quand la caméra bouge
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     composer.addPass(new RenderPass(scene, camera));
     // seuil haut : seuls les néons et les lumières du club ont un halo, pas les murs blancs ni les textes du bureau
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.88));
@@ -571,6 +573,10 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     setLights: applyLights,
     stats: () => renderer?.info.render, // diagnostic (nombre d'appels de dessin)
     lightStats: () => lightPool.stats(), // diagnostic (lumières réattribuées)
+    /** Diagnostic : nombre de vraies lumières et ombres, sans toucher au réglage enregistré. */
+    setLightPool(n, withShadows) { poolKey = `${n}|${withShadows}`; lightPool.configure(n, withShadows); },
+    /** Diagnostic : halo des lumières (bloom) forcé. */
+    setBloom(on) { graphics = { ...graphics, bloom: on }; },
     /** Images dessinées depuis le début (diagnostic : images par seconde réelles, plafond compris). */
     rendered: () => rendered,
     setGraphics,
