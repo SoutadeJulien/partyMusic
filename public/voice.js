@@ -12,6 +12,12 @@ import { createEncoder, createPlayer } from './opus.js';
 import { NOISE_MODES, savedNoiseMode, saveNoiseMode, usesWorklet, createNoiseFilter } from './noise.js';
 
 const SPEAKING_RMS = 0.02; // au-dessus de ce niveau, quelqu'un parle (anneau vert)
+// Seuil du micro (comme la sensibilité d'entrée de Discord) : sous ce niveau, rien n'est envoyé.
+const GATE_KEY = 'pm_mic_gate';
+const GATE_MIN = -70, GATE_MAX = -10, GATE_DEFAULT = -50; // en dB
+const GATE_HOLD = 400;   // ms : le micro reste ouvert un peu après la fin d'un mot (pas de syllabe coupée)
+const GATE_PREROLL = 3;  // paquets de 20 ms gardés et envoyés à l'ouverture : le début du mot passe
+const toDb = (x) => 20 * Math.log10(Math.max(x, 1e-6));
 
 /**
  * @param {object} o
@@ -40,8 +46,9 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   const limiter = new DynamicsCompressorNode(ctx, { threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.1 });
   master.connect(comp).connect(makeup).connect(limiter).connect(output);
   const micAnalyser = ctx.createAnalyser();
-  micAnalyser.fftSize = 256;
-  const buf = new Float32Array(256);
+  micAnalyser.fftSize = 1024; // ~20 ms : la durée d'un paquet
+  let gateDb = Math.min(GATE_MAX, Math.max(GATE_MIN, +(localStorage.getItem(GATE_KEY) ?? GATE_DEFAULT) || GATE_DEFAULT));
+  let openUntil = 0, preroll = [];
 
   // ---------- interface ----------
   const VOL_KEY = 'pm_voice_volume';
@@ -59,8 +66,27 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     noise.blur();
     if (encoder) { setMic(false); await setMic(true); } // appliqué tout de suite
   };
+  const gate = el('input', { type: 'range', min: String(GATE_MIN), max: String(GATE_MAX), step: '1', value: String(gateDb) });
+  gate.setAttribute('aria-label', 'Seuil de détection de mon micro');
+  const levelBar = el('div');
+  const gateMark = el('i');
+  const showGate = () => {
+    const pct = (db) => `${Math.min(100, Math.max(0, ((db - GATE_MIN) / (GATE_MAX - GATE_MIN)) * 100))}%`;
+    gateMark.style.left = pct(gateDb);
+    gate.title = `Seuil : ${gateDb} dB — sous ce niveau, ton micro n'envoie rien`;
+    return pct;
+  };
+  const pct = showGate();
+  gate.oninput = () => {
+    gateDb = +gate.value;
+    localStorage.setItem(GATE_KEY, gate.value);
+    showGate();
+  };
+  gate.onchange = () => gate.blur();
   volumeSlot.append(
     el('label', { className: 'slider' }, 'Voix', vol),
+    el('label', { className: 'slider', title: 'Monte-le si ton micro capte le bruit de fond ; la barre montre ton niveau' }, 'Seuil',
+      el('span', { className: 'mic-gate' }, gate, el('span', { className: 'mic-level' }, levelBar, gateMark))),
     el('label', { className: 'slider', title: 'Filtre les bruits de fond de ton micro (clavier, ventilateur…)' }, 'Anti-bruit', noise),
   );
   const render = () => {
@@ -111,7 +137,9 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
       micSource = ctx.createMediaStreamSource(micStream);
       const out = filter ? micSource.connect(filter.node) : micSource;
       out.connect(micAnalyser);
-      encoder = await createEncoder(ctx, out, { channels: 1, bitrate: 32000, onPacket: (b) => stream.send(AUDIO.VOICE, b) });
+      openUntil = 0;
+      preroll = [];
+      encoder = await createEncoder(ctx, out, { channels: 1, bitrate: 32000, onPacket: sendGated });
       micStream.getAudioTracks()[0].onended = () => setMic(false);
     } else if (!on && encoder) {
       encoder.stop();
@@ -123,6 +151,20 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     }
     render();
     if (was !== !!encoder) onMicChange(!!encoder);
+  }
+
+  // Paquet du micro : envoyé si le niveau dépasse le seuil (ou vient de le dépasser), gardé en réserve sinon.
+  function sendGated(bytes) {
+    const now = performance.now();
+    if (toDb(rms(micAnalyser)) >= gateDb) openUntil = now + GATE_HOLD;
+    if (now < openUntil) {
+      for (const p of preroll) stream.send(AUDIO.VOICE, p);
+      preroll = [];
+      stream.send(AUDIO.VOICE, bytes);
+    } else {
+      preroll.push(bytes);
+      if (preroll.length > GATE_PREROLL) preroll.shift();
+    }
   }
 
   // ---------- voix reçues ----------
@@ -150,7 +192,10 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   }
 
   // ---------- volume selon la distance + qui parle ----------
+  const bufs = new Map(); // taille -> tampon
   const rms = (an) => {
+    if (!bufs.has(an.fftSize)) bufs.set(an.fftSize, new Float32Array(an.fftSize));
+    const buf = bufs.get(an.fftSize);
     an.getFloatTimeDomainData(buf);
     let s = 0;
     for (const x of buf) s += x * x;
@@ -169,7 +214,10 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
       v.pan.pan.setTargetAtTime(pan, ctx.currentTime, 0.08);
       if (rms(v.analyser) > SPEAKING_RMS) speaking.add(id);
     }
-    if (encoder && rms(micAnalyser) > SPEAKING_RMS) speaking.add(myId());
+    const open = !!encoder && now < openUntil; // ce qui part vraiment
+    if (open) speaking.add(myId());
+    levelBar.style.width = encoder ? pct(toDb(rms(micAnalyser))) : '0%';
+    levelBar.classList.toggle('open', open);
     onSpeaking(speaking);
   }, 80);
 
