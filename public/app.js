@@ -203,7 +203,7 @@ function enterRoom() {
     Object.assign(room.me, { id: w.id, x: w.x, y: w.y });
     room.setLights(w.lights);
     room.setDance(w.dance);
-    room.setBoard(w.board);
+    room.setBoards(w.boards);
     room.setSeat(w.seat);
     room.setPeerLook(w.id, w.look ?? null);
     for (const [id, look] of Object.entries(w.looks || {})) room.setPeerLook(id, look);

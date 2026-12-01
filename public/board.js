@@ -1,9 +1,10 @@
-// Tableau blanc partagé : rendu des éléments (traits, textes) et éditeur plein écran.
+// Tableaux blancs partagés (celui du hall, un par box) : rendu des éléments (traits, textes)
+// et éditeur plein écran, ouvert sur un tableau à la fois.
 // Les coordonnées sont normalisées (0..1) pour être indépendantes de la résolution.
 import { setModalOpen } from './common.js';
 import { api } from './api.js';
 import {
-  BOARD_W, BOARD_H, BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_TEXT_SIZES, BOARD_ERASER_W, BOARD_TEXT_MAX, BOARD_LINE_MAX,
+  BOARD_W, BOARD_H, BOARD_COUNT, BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_TEXT_SIZES, BOARD_ERASER_W, BOARD_TEXT_MAX, BOARD_LINE_MAX,
 } from './shared.js';
 
 export function drawBoard(g, items) {
@@ -43,11 +44,12 @@ function drawItem(g, it) {
 const r4 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000;
 
 /**
- * Tableau partagé : garde la liste des éléments, la synchronise avec le serveur
- * et gère l'éditeur. onChange(items) est appelé à chaque modification (texture 3D).
+ * Tableaux partagés : garde la liste des éléments de chacun, la synchronise avec le serveur
+ * et gère l'éditeur. onChange(b, items) est appelé à chaque modification du tableau b (texture 3D).
  */
 export function createBoard({ onChange }) {
-  let items = [];
+  let lists = Array.from({ length: BOARD_COUNT }, () => []);
+  let active = 0; // tableau ouvert dans l'éditeur
   let color = BOARD_COLORS[0], size = 6, tool = 'pen';
 
   // ---------- éditeur ----------
@@ -87,8 +89,8 @@ export function createBoard({ onChange }) {
   const toolBtns = [['pen', 'Feutre'], ['text', 'Texte'], ['eraser', 'Gomme']].map(([t, label]) => [t, btn(label, () => { tool = t; refresh(); })]);
   btn('Tout effacer', () => {
     if (!confirm('Effacer le tableau pour tout le monde ?')) return;
-    apply({ op: 'clear' });
-    api.board({ op: 'clear' });
+    apply({ op: 'clear', b: active });
+    api.board({ op: 'clear', b: active });
   });
   btn('Fermer', close, 'primary');
 
@@ -106,8 +108,8 @@ export function createBoard({ onChange }) {
   };
 
   function send(item) {
-    apply({ op: 'add', item });
-    api.board({ op: 'add', item });
+    apply({ op: 'add', b: active, item });
+    api.board({ op: 'add', b: active, item });
   }
 
   let current = null;
@@ -164,10 +166,12 @@ export function createBoard({ onChange }) {
   });
 
   function isOpen() { return !overlay.classList.contains('hidden'); }
-  function open() {
+  function open(b = 0) {
+    active = b;
+    current = null;
     overlay.classList.remove('hidden');
     setModalOpen(true);
-    drawBoard(g, items);
+    drawBoard(g, lists[active]);
   }
   function close() {
     overlay.classList.add('hidden');
@@ -177,21 +181,24 @@ export function createBoard({ onChange }) {
 
   // ---------- synchronisation ----------
   function apply(msg) {
-    if (msg.op === 'clear') items = [];
-    else if (msg.op === 'add' && msg.item) items.push(msg.item);
-    if (isOpen()) {
+    const b = msg.b ?? 0;
+    if (!lists[b]) return;
+    if (msg.op === 'clear') lists[b] = [];
+    else if (msg.op === 'add' && msg.item) lists[b].push(msg.item);
+    if (isOpen() && b === active) {
       if (msg.op === 'add' && msg.item) drawItem(g, msg.item);
-      else drawBoard(g, items);
+      else drawBoard(g, lists[b]);
     }
-    onChange(items);
+    onChange(b, lists[b]);
   }
 
   return {
     open, close, isOpen,
-    setAll(list) {
-      items = Array.isArray(list) ? list.slice() : [];
-      if (isOpen()) drawBoard(g, items);
-      onChange(items);
+    /** Contenu de tous les tableaux (arrivée dans la salle). */
+    setAll(all) {
+      lists = Array.from({ length: BOARD_COUNT }, (_, b) => (Array.isArray(all?.[b]) ? all[b].slice() : []));
+      if (isOpen()) drawBoard(g, lists[active]);
+      lists.forEach((items, b) => onChange(b, items));
     },
     /** Message venant du serveur (autre personne). */
     remote(msg) { apply(msg); },

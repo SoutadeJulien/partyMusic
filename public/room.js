@@ -197,14 +197,22 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   marker.visible = false;
   scene.add(marker);
 
-  const boardCtx = office.boardCanvas.getContext('2d');
+  const boardCtxs = office.boards.map((b) => b.canvas.getContext('2d'));
   const board = createBoard({
-    onChange(items) {
-      drawBoard(boardCtx, items);
-      office.boardTexture.needsUpdate = true;
+    onChange(b, items) {
+      drawBoard(boardCtxs[b], items);
+      office.boards[b].texture.needsUpdate = true;
     },
   });
   board.setAll([]);
+  /** Tableau à ouvrir avec E : le plus proche, sauf si une place libre est plus près (les chaises longent le tableau des box). */
+  function boardForKey() {
+    const near = office.boardNear(me.x, me.y);
+    if (!near) return null;
+    const st = nearSeat();
+    if (st && !seatTaken(st.id) && Math.hypot(st.x - me.x, st.y - me.y) * METERS_PER_UNIT < near.d) return null;
+    return near.i;
+  }
 
   const meAvatar = createAvatar(scene, 'Vous', AVATAR_COLORS.me);
 
@@ -286,7 +294,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     if (e.code === 'KeyV' && !e.repeat) { setPov(!pov); return; }
     if (e.code === 'KeyE' && !e.repeat) {
       if (me.seat !== null) { standUp(); return; }
-      if (office.nearBoard(me.x, me.y)) { keys.clear(); releasePointer(); board.open(); return; }
+      const bi = boardForKey();
+      if (bi !== null) { keys.clear(); releasePointer(); board.open(bi); return; }
       const st = nearSeat();
       if (st) { if (seatTaken(st.id)) flash('Poste occupé'); else sitDown(st); }
       return;
@@ -352,8 +361,10 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     if (pov) pointer.set(0, 0); // souris capturée : on vise le centre de l'écran
     else pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    if (office.nearBoard(me.x, me.y) && raycaster.intersectObject(office.boardMesh).length) { releasePointer(); board.open(); return; }
     const box = boxAt(me.x, me.y);
+    // tableau : celui du box où l'on est (même assis à la table), ou celui du hall si l'on est devant
+    const bi = box >= 0 ? box + 1 : office.boardNear(me.x, me.y)?.i;
+    if (bi !== undefined && raycaster.intersectObject(office.boards[bi].mesh).length) { releasePointer(); board.open(bi); return; }
     if (box >= 0 && raycaster.intersectObject(office.tvs[box].mesh).length) { releasePointer(); onTvClick(box); return; }
     // clic au sol : on y va, sauf en POV (la souris sert à regarder) et assis (on ne se relève qu'avec E)
     if (!pov && me.seat === null && raycaster.ray.intersectPlane(floorPlane, hitPoint)) goTo(toUnits(hitPoint.x), toUnits(hitPoint.z));
@@ -427,7 +438,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     let text = '', seated = false;
     if (performance.now() < flashUntil) text = flashText;
     else if (me.seat !== null) { text = `E : se lever (${placeOf(seats[me.seat])})`; seated = true; }
-    else if (office.nearBoard(me.x, me.y)) text = 'E : écrire au tableau';
+    else if (boardForKey() !== null) text = 'E : écrire au tableau';
     else {
       const st = nearSeat();
       if (st) text = seatTaken(st.id) ? 'Place occupée' : `E : s’asseoir (${placeOf(st)})`;
@@ -543,7 +554,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       me.seat = st ? id : null;
       if (st) { me.x = st.x; me.y = st.y; }
     },
-    setBoard: (items) => board.setAll(items),
+    setBoards: (all) => board.setAll(all),
     /** Box où l'on est (-1 : aucun). */
     myBox: () => boxAt(me.x, me.y),
     /** Nom du box à cette position (unités salle), '' hors des box. */

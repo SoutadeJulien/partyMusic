@@ -3,10 +3,11 @@
 // Un hall d'accueil (tableau blanc, banque d'accueil) puis 6 box vitrés de part et d'autre d'un couloir
 // central (BOXES, shared.js). Chaque box a 9 postes à deux écrans et une table de réunion de 11 places
 // face à une télé murale, qui affiche les partages d'écran du box ; on peut s'installer à chaque place.
+// Chaque box a aussi son tableau blanc, sur la cloison ouest, le long de la table.
 // Les pièces répétées sont instanciées : une seule commande de dessin par type de pièce.
 import * as THREE from './vendor/three/three.module.min.js';
 import {
-  BOARD_W, BOARD_H, SEAT_COUNT, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, DEFAULT_BOX_THEMES, GARDEN, CAFETERIA, toUnits, toMeters,
+  BOARD_W, BOARD_H, SEAT_COUNT, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, DEFAULT_BOX_THEMES, GARDEN, CAFETERIA, toUnits, toMeters, boxAt,
 } from './shared.js';
 import { createObstacles } from './obstacles.js';
 import { prop, instanced, propSize } from './props.js';
@@ -16,7 +17,9 @@ import { buildGarden } from './garden.js';
 
 const OFFICE = { x0: 10.15, x1: BOX_X[BOX_X.length - 1], z0: -10, z1: 10 };
 export const DOOR = { z0: -1.4, z1: 1.4 };
-const BOARD = { x: 15.6, y: 1.65, z: -9.95, w: 4, h: (4 * BOARD_H) / BOARD_W };
+const BOARD = { x: 15.6, y: 1.65, z: -9.95, w: 4, h: (4 * BOARD_H) / BOARD_W }; // tableau du hall
+// tableau d'un box, sur la cloison ouest (u = 0), centré sur la table (w : distance au mur de la télé)
+const BOX_BOARD = { w: 3.4, y: 1.45, width: 4, h: (4 * BOARD_H) / BOARD_W };
 const BRAND = 'GEAR PRODUCTIONS';
 
 export function buildOffice(scene, env) {
@@ -289,7 +292,35 @@ export function buildOffice(scene, env) {
     return { g: c.getContext('2d'), tex };
   };
 
-  const TV = { w: 2.6, h: 1.4625, y: 1.6 }; // 16:9
+  // ---------- tableaux blancs (celui du hall, puis un par box : même ordre que BOARD_COUNT) ----------
+  const markerGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.14, 8);
+  const markerMats = ['#111111', '#e63946', '#1d4ed8', '#15803d'].map((c) => new THREE.MeshBasicMaterial({ color: c }));
+  /** Tableau de w x h mètres centré en (x, y, z), tourné de ry autour de la verticale (0 : face à +Z). */
+  function whiteboard({ x, y, z, w, h, ry = 0, px = BOARD_W }) {
+    const canvas = document.createElement('canvas');
+    canvas.width = px;
+    canvas.height = Math.round((px * BOARD_H) / BOARD_W);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    const g = new THREE.Group();
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture }));
+    mesh.material.color.setScalar(0.68); // sous le seuil du halo : le tableau reste lisible
+    g.add(mesh);
+    const part = (geo, material, px_, py, pz) => { const m = new THREE.Mesh(geo, material); m.position.set(px_, py, pz); g.add(m); return m; };
+    part(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.04), frame, 0, 0, -0.025);
+    part(new THREE.BoxGeometry(w * 0.6, 0.04, 0.1), frame, 0, -h / 2 - 0.08, 0.05); // rebord à feutres
+    markerMats.forEach((mat, i) => { part(markerGeo, mat, -0.6 + i * 0.2, -h / 2 - 0.05, 0.06).rotation.z = Math.PI / 2; });
+    g.position.set(x, y, z);
+    g.rotation.y = ry;
+    scene.add(g);
+    return { mesh, canvas, texture };
+  }
+  const boards = [whiteboard(BOARD)];
+  rect(BOARD.x - 2.2, -10, BOARD.x + 2.2, -9.75);
+
+  // 16:9 ; un peu à l'ouest de la table : côté sud, la télé est sur la façade et doit laisser la place à la porte
+  const TV = { w: 3.2, h: 1.8, y: 1.5, u: 2.45 };
   const tvBody = lit('#111216', 0.02, { roughness: 0.3, metalness: 0.4 });
   const boxes = []; // par box : plaques, télé, points pour l'habillage
 
@@ -320,14 +351,20 @@ export function buildOffice(scene, env) {
     // Télé murale, toujours tournée vers +Z (face à la caméra par défaut) : au mur du fond pour les box
     // du nord, contre la façade vitrée pour ceux du sud. La table part de la télé vers +Z.
     const wallZ = side < 0 ? -BOX_BACK : CORRIDOR;
-    box(TV.w + 0.1, TV.h + 0.1, 0.06, tvBody, MX, TV.y, wallZ + 0.05);
+    const TX = x0 + TV.u;
+    box(TV.w + 0.1, TV.h + 0.1, 0.06, tvBody, TX, TV.y, wallZ + 0.05);
     const standby = canvasTexture(1024, 576);
     drawStandby(standby.g, BOX_NAMES[b]);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(TV.w, TV.h), new THREE.MeshBasicMaterial({ map: standby.tex }));
     screen.material.color.setScalar(0.85); // lumineux, mais sous le seuil du halo : l'image reste lisible
-    screen.position.set(MX, TV.y, wallZ + 0.085);
+    screen.position.set(TX, TV.y, wallZ + 0.085);
     scene.add(screen);
-    rect(MX - TV.w / 2 - 0.05, wallZ - 0.06, MX + TV.w / 2 + 0.05, wallZ + 0.15);
+    rect(TX - TV.w / 2 - 0.05, wallZ - 0.06, TX + TV.w / 2 + 0.05, wallZ + 0.15);
+
+    // tableau blanc, sur la cloison ouest, tourné vers l'est (vers la table)
+    const bz = wallZ + BOX_BOARD.w;
+    boards.push(whiteboard({ x: x0 + 0.07, y: BOX_BOARD.y, z: bz, w: BOX_BOARD.width, h: BOX_BOARD.h, ry: Math.PI / 2, px: BOARD_W / 2 }));
+    rect(x0, bz - BOX_BOARD.width / 2 - 0.1, x0 + 0.2, bz + BOX_BOARD.width / 2 + 0.1);
 
     // table de réunion : 5 places de chaque côté, 1 en bout face à la télé (table et chaises : thème du box)
     const tz0 = wallZ + 1.4, tz1 = wallZ + 5.4;
@@ -352,7 +389,7 @@ export function buildOffice(scene, env) {
     workstation(x1 - 0.5, sz, -Math.PI / 2, b);
     rect(x1 - 0.95, sz - 0.78, x1, sz + 0.78);
 
-    boxes.push({ x0, side, wallZ, islands, plate, standby, screen });
+    boxes.push({ x0, side, wallZ, islands, plate, standby, screen, boardZ: bz });
   });
 
   for (const [k, [geo, material]] of Object.entries(parts)) {
@@ -436,26 +473,6 @@ export function buildOffice(scene, env) {
   }
   rect(10.8, -8.1, 12.7, -7.3);
 
-  // ---------- tableau blanc ----------
-  const boardCanvas = document.createElement('canvas');
-  boardCanvas.width = BOARD_W;
-  boardCanvas.height = BOARD_H;
-  const boardTex = new THREE.CanvasTexture(boardCanvas);
-  boardTex.colorSpace = THREE.SRGBColorSpace;
-  boardTex.anisotropy = 4;
-  const boardMesh = new THREE.Mesh(new THREE.PlaneGeometry(BOARD.w, BOARD.h), new THREE.MeshBasicMaterial({ map: boardTex }));
-  boardMesh.material.color.setScalar(0.68); // sous le seuil du halo : le tableau reste lisible
-  boardMesh.position.set(BOARD.x, BOARD.y, BOARD.z);
-  scene.add(boardMesh);
-  box(BOARD.w + 0.12, BOARD.h + 0.12, 0.04, frame, BOARD.x, BOARD.y, BOARD.z - 0.025);
-  box(BOARD.w * 0.6, 0.04, 0.1, frame, BOARD.x, BOARD.y - BOARD.h / 2 - 0.08, BOARD.z + 0.05);
-  ['#111111', '#e63946', '#1d4ed8', '#15803d'].forEach((c, i) => {
-    const mk = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.14, 8), new THREE.MeshBasicMaterial({ color: c }));
-    mk.rotation.z = Math.PI / 2;
-    mk.position.set(BOARD.x - 0.6 + i * 0.2, BOARD.y - BOARD.h / 2 - 0.05, BOARD.z + 0.06);
-    scene.add(mk);
-  });
-  rect(BOARD.x - 2.2, -10, BOARD.x + 2.2, -9.75);
   if (seats.length !== SEAT_COUNT) console.warn(`office.js : ${seats.length} postes, SEAT_COUNT (shared.js) en attend ${SEAT_COUNT}`);
 
   return {
@@ -464,9 +481,8 @@ export function buildOffice(scene, env) {
     /** Change le décor d'un box (thème de BOX_THEMES). */
     setBoxTheme,
     seats,
-    boardMesh,
-    boardCanvas,
-    boardTexture: boardTex,
+    /** Tableaux blancs : 0 = hall, 1 + b = box b ; { mesh, canvas, texture }. */
+    boards,
     /** Écrans des télés, par box (clic : voir les partages en grand ; texture remplacée pendant un partage). */
     tvs: boxes.map(({ screen, standby }) => ({ mesh: screen, standby: standby.tex })),
     /** Renomme un box : plaques de la porte et télé éteinte. */
@@ -478,9 +494,14 @@ export function buildOffice(scene, env) {
       drawStandby(o.standby.g, name);
       o.standby.tex.needsUpdate = true;
     },
-    /** Le joueur (en unités salle) est-il assez près du tableau pour écrire ? */
-    nearBoard(x, y) {
-      return Math.abs(toMeters(x) - BOARD.x) < 3 && toMeters(y) < -6.6;
+    /** Tableau assez proche du joueur (en unités salle) pour y écrire : { i, d } (d : distance en mètres), ou null. */
+    boardNear(x, y) {
+      const mx = toMeters(x), mz = toMeters(y);
+      if (Math.abs(mx - BOARD.x) < 3 && mz < -6.6) return { i: 0, d: mz - BOARD.z };
+      const b = boxAt(x, y);
+      if (b < 0) return null;
+      const u = mx - boxes[b].x0;
+      return u < 1.4 && Math.abs(mz - boxes[b].boardZ) < BOX_BOARD.width / 2 + 0.4 ? { i: 1 + b, d: u } : null;
     },
   };
 }

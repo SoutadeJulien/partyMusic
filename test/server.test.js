@@ -124,7 +124,10 @@ test('état partagé : positions, lumières, tableau et postes arrivent aux autr
 
   const item = { t: 'line', c: '#e63946', w: 6, p: [0.1, 0.1, 0.2, 0.2] };
   assert.equal((await a.post('/api/board', { op: 'add', item })).status, 204);
-  assert.deepEqual(await b.next('board'), { op: 'add', item });
+  assert.deepEqual(await b.next('board'), { op: 'add', b: 0, item });
+  assert.equal((await a.post('/api/board', { op: 'add', b: 3, item })).status, 204); // tableau d'un box
+  assert.deepEqual(await b.next('board'), { op: 'add', b: 3, item });
+  assert.equal((await a.post('/api/board', { op: 'clear', b: 99 })).status, 400);
 
   assert.equal((await a.post('/api/seat', { seat: 3 })).status, 204);
   assert.equal((await b.post('/api/seat', { seat: 3 })).status, 409);

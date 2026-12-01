@@ -187,6 +187,8 @@ export const DEFAULT_LIGHTS = { mode: 'glow', color: LIGHT_COLORS[0], by: '' };
 // ---------- tableau blanc ----------
 // Coordonnées normalisées (0..1) ; épaisseurs et tailles de texte en millièmes de la largeur.
 
+// Tableaux blancs : 0 = celui du hall, 1 + b = celui du box b (office.js).
+export const BOARD_COUNT = 1 + BOXES.length;
 export const BOARD_W = 2048;
 export const BOARD_H = 922;
 export const BOARD_BG = '#fbfbf8';

@@ -528,7 +528,8 @@ const THEMES = {
     k.put('crate', 10.5, 0.6, 0.2, propSize('crate').y, { shadow: false });
     k.rect(10.1, 0.25, 10.9, 2.45);
     k.rect(10.05, 5.65, 10.9, 7.1);
-    for (const w of [1.9, 3.4, 4.9]) k.picture(banner(w === 3.4 ? '#1d4ed8' : '#9d0208'), 0.6, 1.2, 0.09, 1.75, w, 'east', { bright: 0.85 });
+    // bannières sur le mur est (la cloison ouest porte le tableau blanc), de part et d'autre de la torche
+    for (const w of [3.1, 5.3]) k.picture(banner(w === 3.1 ? '#1d4ed8' : '#9d0208'), 0.6, 1.2, 10.83, 1.75, w, 'west', { bright: 0.85 });
     torch(k, 0.12, 6.4);
     torch(k, 10.88, 4.2);
     if (k.north) { k.picture(banner('#9d0208'), 0.7, 1.4, 6.4, 1.7, 0.03); k.picture(banner('#1d4ed8'), 0.7, 1.4, 8.0, 1.7, 0.03); torch(k, 7.2, 0.1); }

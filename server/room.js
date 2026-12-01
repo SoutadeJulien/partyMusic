@@ -6,7 +6,7 @@ import { emit, ssePing } from './http.js';
 import { createRateLimiter } from './rate-limit.js';
 import { OFFLINE_GRACE, SESSION_MAX_AGE } from './config.js';
 import {
-  AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
+  AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS, BOARD_COUNT,
   BOX_NAMES, DEFAULT_BOX_THEMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, DEFAULT_SCREEN_QUALITY, screenBytes, boxAt, voiceReaches,
   CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL,
 } from '../public/shared.js';
@@ -45,8 +45,7 @@ export function createRoom({ store }) {
   let dj = null; // id du participant qui diffuse
   let nowPlaying = '';
   let lights = { ...DEFAULT_LIGHTS };
-  let board = [];
-  let boardCoords = 0;
+  const boards = Array.from({ length: BOARD_COUNT }, () => ({ items: [], coords: 0 })); // 0 : hall, 1 + b : box b
   const saved = store.boxNames(); // noms gardés en base (store.js)
   const boxNames = BOX_NAMES.map((name, b) => saved.get(b)?.name ?? name);
   const savedThemes = store.boxThemes();
@@ -158,7 +157,7 @@ export function createRoom({ store }) {
       l.offlineSince = 0;
       emit(res, 'welcome', {
         id: l.id, name: l.name, x: l.x, y: l.y, dance: l.dance, seat: l.seat,
-        nowPlaying, lights, board, dj: djInfo(), boxNames, boxThemes, look: l.look,
+        nowPlaying, lights, boards: boards.map((b) => b.items), dj: djInfo(), boxNames, boxThemes, look: l.look,
         chat: chatState(),
         // allures des autres : envoyées à part, pas dans « peers » qui part 10 fois par seconde
         looks: Object.fromEntries(online().filter((o) => o.look && o.id !== l.id).map((o) => [o.id, o.look])),
@@ -294,17 +293,19 @@ export function createRoom({ store }) {
       broadcast('lights', lights);
     },
 
-    /** Opération sur le tableau, diffusée à tous sauf à son auteur. false si trop rapide. */
+    /** Opération sur un tableau (op.b), diffusée à tous sauf à son auteur. false si trop rapide. */
     boardOp(l, op) {
       if (!l.limits.board()) return false;
+      const board = boards[op.b];
       if (op.op === 'clear') {
-        board = [];
-        boardCoords = 0;
+        board.items = [];
+        board.coords = 0;
       } else {
-        board.push(op.item);
-        boardCoords += coordsOf(op.item);
+        board.items.push(op.item);
+        board.coords += coordsOf(op.item);
         // trop d'éléments ou de coordonnées : les plus anciens disparaissent d'abord
-        while (board.length > 1 && (board.length > BOARD_MAX_ITEMS || boardCoords > BOARD_MAX_COORDS)) boardCoords -= coordsOf(board.shift());
+        const { items } = board;
+        while (items.length > 1 && (items.length > BOARD_MAX_ITEMS || board.coords > BOARD_MAX_COORDS)) board.coords -= coordsOf(items.shift());
       }
       broadcast('board', op, l.id);
       return true;

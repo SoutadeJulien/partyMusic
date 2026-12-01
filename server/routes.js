@@ -10,7 +10,7 @@
 //   POST /api/dance       { style, power }
 //   POST /api/lights      { mode, color }      pour tout le monde
 //   POST /api/seat        { seat | null }      -> 409 si le poste est pris
-//   POST /api/board       { op: 'add', item } | { op: 'clear' }  -> 429 si trop rapide
+//   POST /api/board       { op: 'add', b, item } | { op: 'clear', b } (b : tableau, 0 = hall)  -> 429 si trop rapide
 //   POST /api/dj          { on: boolean }      prendre la main / la rendre -> 429 si trop rapide
 //   POST /api/nowplaying  { title }            -> 409 si l'on n'est pas le DJ (ou trop rapide)
 //   POST /api/boxname     { box, name }        renommer le box où l'on est (nom vide : nom d'origine) -> 403 sinon
@@ -28,7 +28,7 @@
 import { send, readJson, sameOrigin, clientIp, openSse, HttpError } from './http.js';
 import { codeMatches, sessionToken, sessionCookie, clearedSessionCookie, createLoginGuard } from './auth.js';
 import { acceptUpgrade, serveWebSocket } from './websocket.js';
-import { SCREEN_PACKET_MAX, SCREEN_QUALITIES, DEFAULT_SCREEN_QUALITY } from '../public/shared.js';
+import { SCREEN_PACKET_MAX, SCREEN_QUALITIES, DEFAULT_SCREEN_QUALITY, BOARD_COUNT } from '../public/shared.js';
 import * as v from './validate.js';
 import { ALLOWLIST } from './config.js';
 
@@ -53,9 +53,11 @@ const ACTIONS = {
   '/api/board': {
     limit: 64 * 1024,
     run(room, me, body) {
+      const b = body?.b ?? 0;
+      if (!Number.isInteger(b) || b < 0 || b >= BOARD_COUNT) return 400;
       let op = null;
-      if (body?.op === 'clear') op = { op: 'clear' };
-      else if (body?.op === 'add') { const item = v.validBoardItem(body.item); if (item) op = { op: 'add', item }; }
+      if (body?.op === 'clear') op = { op: 'clear', b };
+      else if (body?.op === 'add') { const item = v.validBoardItem(body.item); if (item) op = { op: 'add', b, item }; }
       if (!op) return 400;
       if (!room.boardOp(me, op)) return 429;
     },
