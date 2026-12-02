@@ -2,7 +2,7 @@
 // (box internet sans IP fixe, IPv6 qui tourne). Le cookie pm_device porte un jeton aléatoire ; la base n'en garde
 // que l'empreinte. Un appareil est rattaché :
 //   - de lui-même, à la connexion (code bon) depuis une adresse de la liste blanche ;
-//   - par un lien d'invitation (/rattacher?t=…) : usage unique, valable 24 h. Seul l'administrateur en crée (adresse de
+//   - par un lien d'invitation (/rattacher?t=…) : usage unique, valable 15 min. Seul l'administrateur en crée (adresse de
 //     la liste, ou appareil rattaché par elle : voir routes.js) ; un appareil invité n'invite pas à son tour.
 // Le code d'accès reste demandé ensuite : le rattachement ne remplace que la liste d'IP.
 import crypto from 'node:crypto';
@@ -10,7 +10,7 @@ import { parseCookies } from './http.js';
 
 export const DEVICE_COOKIE = 'pm_device';
 export const DEVICE_MAX_AGE = 400 * 24 * 3600; // secondes : le plus long qu'accepte Chrome, renouvelé à chaque connexion
-export const INVITE_TTL = 24 * 3600_000;       // ms
+export const INVITE_TTL = 15 * 60_000;          // ms : un lien qui traîne ne sert plus longtemps
 export const INVITE_MAX = 20;                  // invitations en attente au plus
 export const INVITE_PATH = '/rattacher';
 
