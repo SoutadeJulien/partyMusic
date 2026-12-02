@@ -216,7 +216,11 @@ export function createRoutes({ room, statics, devices, allowlist = ALLOWLIST }) 
   /** Lien d'invitation : GET montre un bouton, POST (même origine) rattache le navigateur et ouvre le site. */
   function invite(req, res, token) {
     if (!allowlist) return send(res, 302, '', { Location: '/' });
-    if (req.method === 'GET') return send(res, 200, invitePage(token), { 'Content-Type': 'text/html; charset=utf-8' });
+    // Referrer-Policy same-origin, pas no-referrer : avec no-referrer, le navigateur envoie « Origin: null »
+    // au POST du formulaire, et sameOrigin() le refuserait.
+    if (req.method === 'GET') {
+      return send(res, 200, invitePage(token), { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'same-origin' });
+    }
     if (req.method !== 'POST' || !sameOrigin(req)) return send(res, 403, 'Requête refusée.');
     const cookie = devices.redeem(token);
     if (!cookie) return send(res, 410, 'Lien d’invitation inconnu, déjà utilisé ou expiré : demandes-en un nouveau.');
