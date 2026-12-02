@@ -7,6 +7,7 @@ import { createStatic } from './static.js';
 import { createRoom } from './room.js';
 import { createRoutes } from './routes.js';
 import { createStore } from './store.js';
+import { createDevices } from './devices.js';
 
 const PEERS_EVERY = 100;   // ms : liste des participants (positions) au plus 10 fois par seconde
 const SWEEP_EVERY = 20_000; // ms : ménage et pings (certains proxys coupent après 60 s de silence)
@@ -21,7 +22,7 @@ export function createApp({ tls = null, dataDir = DATA_DIR, allowlist } = {}) {
   const store = createStore(dataDir);
   const room = createRoom({ store });
   const statics = createStatic(PUBLIC_DIR);
-  const routes = createRoutes({ room, statics, ...(allowlist !== undefined && { allowlist }) });
+  const routes = createRoutes({ room, statics, devices: createDevices(store), ...(allowlist !== undefined && { allowlist }) });
 
   const server = tls
     ? https.createServer({ key: tls.key, cert: tls.cert, minVersion: 'TLSv1.2' }, routes.onRequest)

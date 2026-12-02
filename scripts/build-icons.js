@@ -10,7 +10,7 @@ const ICONS = [
   'skip-back', 'play', 'skip-forward', 'square',
   'presentation', 'screen-share', 'screen-share-off', 'maximize', 'pencil', 'shirt', 'shuffle', 'rotate-ccw', 'headphones', 'headphone-off',
   'minimize', 'picture-in-picture-2', 'message-square', 'plus', 'trash-2', 'send', 'hash', 'volume-2', 'gamepad-2', 'monitor', 'keyboard', 'check',
-  'layout-grid', 'rotate-cw', 'copy', 'minus', 'circle-minus',
+  'layout-grid', 'rotate-cw', 'copy', 'minus', 'circle-minus', 'key-round',
 ];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

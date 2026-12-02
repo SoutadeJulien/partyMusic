@@ -106,6 +106,7 @@
             <button type="button" role="tab" data-tab="sound"><span data-icon="volume-2"></span>Son</button>
             <button type="button" role="tab" data-tab="display"><span data-icon="monitor"></span>Affichage</button>
             <button type="button" role="tab" data-tab="controls"><span data-icon="gamepad-2"></span>Contrôles</button>
+            <button type="button" role="tab" data-tab="access"><span data-icon="key-round"></span>Accès</button>
             <button type="button" role="tab" data-tab="help"><span data-icon="keyboard"></span>Aide</button>
           </div>
           <div class="settings-panel" role="tabpanel" data-tab="sound">
@@ -121,6 +122,15 @@
           <div class="settings-panel" role="tabpanel" data-tab="controls">
             <label class="slider" title="Vitesse à laquelle la souris fait tourner le regard en vue à la première personne (V)">Souris (POV)
               <input type="range" id="povSens" min="0.2" max="3" step="0.05" aria-label="Sensibilité de la souris en vue à la première personne"><output id="povSensVal"></output></label>
+          </div>
+          <div class="settings-panel access" role="tabpanel" data-tab="access">
+            <p class="note muted" id="accessNote"></p>
+            <ul class="device-list" id="deviceList"></ul>
+            <button type="button" id="inviteBtn" hidden><span data-icon="plus"></span>Créer un lien d'invitation</button>
+            <div class="row invite-link" id="inviteLink" hidden>
+              <input type="text" id="inviteUrl" readonly aria-label="Lien d'invitation">
+              <button type="button" class="icon-btn" id="inviteCopy" title="Copier le lien"><span data-icon="copy"></span></button>
+            </div>
           </div>
           <div class="settings-panel help" role="tabpanel" data-tab="help">
             <ul>

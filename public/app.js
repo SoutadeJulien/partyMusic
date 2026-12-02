@@ -6,6 +6,7 @@ import { AUDIO, SAMPLE_RATE, WORLD } from './shared.js';
 import { createRoom, GRAPHICS, savedGraphics, savedPovSensitivity } from './room.js';
 import { SKY_MODES, savedSkyMode } from './daylight.js';
 import { initSettings } from './settings.js';
+import { initAccess } from './access.js';
 import { createChat } from './chat.js';
 import { createVoice } from './voice.js';
 import { createDj } from './dj.js';
@@ -65,6 +66,7 @@ povSens.value = String(savedPovSensitivity());
 showPovSens();
 povSens.oninput = () => { room.setPovSensitivity(povSens.value); showPovSens(); };
 initSettings();
+initAccess({ notify: (t) => toast(t) });
 const chat = createChat({
   pod: $('#podChat'), badge: $('#chatBadge'), myId: () => room.me.id, notify: (t) => toast(t),
   // quelqu'un nous mentionne (@prénom ou @tous) : message bref et petit « ding », sauf son coupé

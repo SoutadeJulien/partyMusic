@@ -263,6 +263,11 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 .settings-panel[hidden] { display: none; }
 .settings-panel output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
 .settings-foot { border-top: 1px solid var(--line); padding-top: 8px; justify-content: space-between; }
+.device-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; width: min(340px, calc(100vw - 48px)); }
+.device-list li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.device-list li span { flex: 1; }
+.device-list small { color: var(--muted); }
+.invite-link input { flex: 1; min-width: 0; font-size: 12px; }
 .help h2 { margin: 4px 0 0; }
 .help ul { margin: 0; padding-left: 18px; width: min(340px, calc(100vw - 48px)); }
 .help li { margin: 3px 0; }

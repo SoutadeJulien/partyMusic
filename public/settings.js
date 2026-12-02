@@ -1,4 +1,4 @@
-// Panneau Réglages : onglets Son, Affichage, Contrôles, Aide (l'onglet ouvert est mémorisé ;
+// Panneau Réglages : onglets Son, Affichage, Contrôles, Accès, Aide (l'onglet ouvert est mémorisé ;
 // à la toute première visite, l'aide).
 const KEY = 'pm_settings_tab';
 
