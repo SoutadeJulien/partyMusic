@@ -231,6 +231,7 @@ function enterRoom() {
     room.setOthers(list);
     people.update(list, room.me.id);
     chat.setPeople(list);
+    voice?.setPeople(list);
     boxPanel.update(list);
   });
   es.addEventListener('look', (e) => { const { id, look } = JSON.parse(e.data); room.setPeerLook(id, look); });
