@@ -1,15 +1,16 @@
 // Données gardées d'un redémarrage à l'autre : base SQLite (node:sqlite, intégré à Node 22.13+ : aucun
 // paquet à compiler) dans DATA_DIR, dossier exclu du dépôt et du rsync de déploiement.
 // Aujourd'hui : les noms et les thèmes de décoration des box, l'allure choisie par chacun (liée au prénom),
-// les sessions ouvertes (un redémarrage du serveur ne déconnecte personne), les appareils rattachés et les invitations.
+// les sessions ouvertes (un redémarrage du serveur ne déconnecte personne), les appareils rattachés, les invitations
+// et ce qui est dessiné ou écrit sur les tableaux blancs.
 // Les fichiers et liens déposés iront ici aussi (fichiers dans DATA_DIR/files).
 //
 // Sans node:sqlite (Node trop ancien), le serveur démarre quand même : les données restent en mémoire.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BOXES, BOX_THEMES, CHAT_KEEP, CHAT_DEFAULT_CHANNEL } from '../public/shared.js';
-import { validLook, validLayout } from './validate.js';
+import { BOXES, BOX_THEMES, CHAT_KEEP, CHAT_DEFAULT_CHANNEL, BOARD_COUNT } from '../public/shared.js';
+import { validLook, validLayout, validBoardItem } from './validate.js';
 
 const sqlite = await import('node:sqlite').catch(() => null);
 
@@ -73,6 +74,12 @@ const MIGRATIONS = [
      by TEXT NOT NULL,            -- qui a créé le lien
      until INTEGER NOT NULL       -- expiration (ms depuis 1970)
    )`,
+  `CREATE TABLE board_items (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, -- ordre de tracé
+     board INTEGER NOT NULL,      -- 0 : hall, 1 + b : box b (BOARD_COUNT, shared.js)
+     item TEXT NOT NULL           -- JSON, voir validBoardItem
+   );
+   CREATE INDEX board_items_board ON board_items (board, id)`,
 ];
 
 const THEME_KEYS = new Set(BOX_THEMES.map(([k]) => k));
@@ -83,6 +90,8 @@ const nameKey = (name) => String(name).trim().toLocaleLowerCase('fr');
 const parseLook = (json) => { try { return validLook(JSON.parse(json)) ?? null; } catch { return null; } };
 /** Aménagement relu en base, revalidé (objets retirés depuis, etc.) ; null s'il est devenu invalide. */
 const parseLayout = (json) => { try { return validLayout(JSON.parse(json)); } catch { return null; } };
+/** Élément de tableau relu en base, revalidé (couleurs, tailles ont pu changer) ; null s'il est devenu invalide. */
+const parseBoardItem = (json) => { try { return validBoardItem(JSON.parse(json)); } catch { return null; } };
 /** Empreinte d'un jeton de session : une copie de la base ne permet pas de se faire passer pour quelqu'un. */
 const tokenKey = (token) => crypto.createHash('sha256').update(String(token)).digest('base64url');
 
@@ -108,7 +117,12 @@ function memoryStore() {
   const channels = new Map([[CHAT_DEFAULT_CHANNEL, { id: CHAT_DEFAULT_CHANNEL, name: 'général' }]]);
   const messages = []; // { id, channel, author, text, at }
   let nextChannel = CHAT_DEFAULT_CHANNEL + 1, nextMessage = 1;
+  const boards = Array.from({ length: BOARD_COUNT }, () => []);
   return {
+    boardItems: () => boards.map((items) => [...items]),
+    addBoardItem(b, item) { boards[b].push(item); },
+    dropBoardItems(b, n) { boards[b].splice(0, n); },
+    clearBoard(b) { boards[b] = []; },
     chatChannels: () => [...channels.values()].map((c) => ({ ...c })),
     addChannel(name) { const c = { id: nextChannel++, name }; channels.set(c.id, c); return { ...c }; },
     renameChannel(id, name) { const c = channels.get(id); if (c) c.name = name; return !!c; },
@@ -209,6 +223,11 @@ export function createStore(dir) {
     countInvites: db.prepare('SELECT COUNT(*) AS n FROM device_invites WHERE until > ?'),
     deleteInvitesBefore: db.prepare('DELETE FROM device_invites WHERE until < ?'),
     history: db.prepare('SELECT id, channel, author, text, at FROM (SELECT * FROM chat_messages WHERE channel = ? ORDER BY id DESC LIMIT ?) ORDER BY id'),
+    boardItems: db.prepare('SELECT id, board, item FROM board_items ORDER BY id'),
+    deleteBoardItem: db.prepare('DELETE FROM board_items WHERE id = ?'),
+    addBoardItem: db.prepare('INSERT INTO board_items (board, item) VALUES (?, ?)'),
+    dropBoardItems: db.prepare('DELETE FROM board_items WHERE id IN (SELECT id FROM board_items WHERE board = ? ORDER BY id LIMIT ?)'),
+    clearBoard: db.prepare('DELETE FROM board_items WHERE board = ?'),
   };
   const row = (r) => (r ? { ...r } : r); // objets sans prototype de node:sqlite -> objets ordinaires (JSON, tests)
 
@@ -299,6 +318,24 @@ export function createStore(dir) {
     /** Invitations encore valables. */
     countInvites: (now) => q.countInvites.get(now).n,
     deleteInvitesBefore: (until) => { q.deleteInvitesBefore.run(until); },
+    /**
+     * Contenu des tableaux, dans l'ordre de tracé : un tableau d'éléments par tableau blanc (BOARD_COUNT). Les lignes
+     * devenues invalides (tableau disparu, couleur retirée…) sont effacées : la base garde exactement ce que voit la salle
+     * (dropBoardItems retire les n plus anciennes lignes, celles que la salle retire de son côté).
+     */
+    boardItems() {
+      const out = Array.from({ length: BOARD_COUNT }, () => []);
+      for (const r of q.boardItems.all()) {
+        const item = r.board >= 0 && r.board < BOARD_COUNT ? parseBoardItem(r.item) : null;
+        if (item) out[r.board].push(item);
+        else q.deleteBoardItem.run(r.id);
+      }
+      return out;
+    },
+    addBoardItem: (b, item) => { q.addBoardItem.run(b, JSON.stringify(item)); },
+    /** Efface les n plus anciens éléments du tableau b (tableau trop plein). */
+    dropBoardItems: (b, n) => { q.dropBoardItems.run(b, n); },
+    clearBoard: (b) => { q.clearBoard.run(b); },
     close: () => db.close(),
   };
 }

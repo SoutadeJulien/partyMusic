@@ -8,7 +8,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import {
   BOARD_W, BOARD_H, SEAT_COUNT, BOX_SEAT_MAX, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, DEFAULT_BOX_THEMES, GARDEN, CAFETERIA, toUnits, toMeters, boxAt,
-  BOX_W, BOX_D, defaultLayout,
+  BOX_W, BOX_D, defaultLayout, themeSeats,
 } from './shared.js';
 import { createObstacles } from './obstacles.js';
 import { prop, propSize } from './props.js';
@@ -162,7 +162,7 @@ export function buildOffice(scene, env) {
   // Places où l'on peut s'installer (unités salle), par numéro : BOX_SEAT_MAX par box (null : pas de place à ce
   // numéro dans l'aménagement actuel, voir setBoxLayout), puis la cafétéria et le jardin.
   const seats = Array(BOXES.length * BOX_SEAT_MAX).fill(null);
-  /** Place hors des box (cafétéria, jardin) : `info` = { place (nom affiché), pose ('sit'), seatY }. */
+  /** Place hors des box (cafétéria, jardin) : `info` = { place (nom affiché), pose ('rest' ou 'table', humans.js), seatY }. */
   function addSeat(x, z, heading, info) {
     seats.push({ id: seats.length, x: toUnits(x), y: toUnits(z), heading, box: -1, ...info });
   }
@@ -385,6 +385,18 @@ export function buildOffice(scene, env) {
     scene.add(t.group);
     furniture.setStyle(b, built.style);
     setBoxMood(b);
+    refreshSeats(b);
+  }
+  /**
+   * Places du box b (numéros b * BOX_SEAT_MAX + i) : celles de son aménagement, puis les fauteuils et canapés du décor
+   * de son thème s'il le garde (themeSeats, marquées decor : un autre thème ne les a pas).
+   */
+  function refreshSeats(b) {
+    const f = boxes[b], t = themes[b];
+    // l'aménagement appliqué décide (comme pour le serveur), pas celui d'un aperçu dans l'éditeur
+    const decorSeats = layouts[b].decor ? themeSeats(t.key).map((s) => ({ x: toUnits(f.x0 + s.u), y: toUnits(f.wallZ + s.w), heading: s.heading, box: b, pose: s.pose, seatY: s.seatY, front: true, decor: true })) : [];
+    const list = [...(furniture.seats(b) ?? []), ...decorSeats];
+    for (let i = 0; i < BOX_SEAT_MAX; i++) seats[b * BOX_SEAT_MAX + i] = list[i] ? { id: b * BOX_SEAT_MAX + i, ...list[i] } : null;
   }
   /**
    * Pénombre du box (lighting.js) : celle de son thème s'il garde ses meubles (ce sont ses lampes qui éclairent),
@@ -404,8 +416,7 @@ export function buildOffice(scene, env) {
     if (themes[b].decor !== layout.decor) buildBoxTheme(b, themes[b].key, layout.decor);
     furniture.setLayout(b, layout);
     setBoxMood(b);
-    const list = furniture.seats(b);
-    for (let i = 0; i < BOX_SEAT_MAX; i++) seats[b * BOX_SEAT_MAX + i] = list[i] ? { id: b * BOX_SEAT_MAX + i, ...list[i] } : null;
+    refreshSeats(b);
   }
   BOXES.forEach((_, b) => { buildBoxTheme(b, DEFAULT_BOX_THEMES[b], true); setBoxLayout(b, layouts[b]); });
 

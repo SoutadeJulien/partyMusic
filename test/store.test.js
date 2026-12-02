@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createStore } from '../server/store.js';
 import { createRoom } from '../server/room.js';
-import { BOXES, BOX_NAMES } from '../public/shared.js';
+import { BOXES, BOX_NAMES, BOARD_COUNT, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_TEXT_SIZES } from '../public/shared.js';
 import { SESSION_MAX_AGE } from '../server/config.js';
 
 test('les noms des box survivent à un redémarrage (base sur disque)', () => {
@@ -161,4 +161,59 @@ test('session gardée : expirée ou prénom repris entre-temps, il faut se recon
   assert.equal(room.byToken(alice.token), undefined);
   assert.equal(store.session(alice.token), undefined);
   store.close();
+});
+
+test('les tableaux blancs survivent à un redémarrage (rognés comme en mémoire, effacés pour de bon)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
+  const line = (x) => ({ t: 'line', c: BOARD_COLORS[0], w: BOARD_PEN_SIZES[0][1], p: [x, 0.5, x, 0.6] });
+  const text = { t: 'text', c: BOARD_COLORS[1], s: Object.values(BOARD_TEXT_SIZES)[0], x: 0.1, y: 0.2, text: 'Ordre du jour' };
+  try {
+    let store = createStore(dir);
+    let room = createRoom({ store });
+    const l = room.join('Alice');
+    room.boardOp(l, { op: 'add', b: 0, item: text });
+    room.boardOp(l, { op: 'add', b: 2, item: line(0.1) });
+    room.boardOp(l, { op: 'add', b: 2, item: line(0.2) });
+    room.boardOp(l, { op: 'clear', b: 2 });
+    room.boardOp(l, { op: 'add', b: 2, item: line(0.3) });
+    store.close();
+
+    store = createStore(dir); // « redémarrage »
+    const boards = store.boardItems();
+    assert.equal(boards.length, BOARD_COUNT);
+    assert.deepEqual(boards[0], [text]);
+    assert.deepEqual(boards[2], [line(0.3)]);
+    store.dropBoardItems(0, 1); // le plus ancien disparaît (tableau trop plein)
+    assert.deepEqual(store.boardItems()[0], []);
+    room = createRoom({ store });
+    const events = [];
+    const res = { write: (c) => events.push(String(c)), end() {}, writableEnded: false };
+    room.connectEvents(room.join('Bob'), res);
+    assert.deepEqual(JSON.parse(/data: (.*)/.exec(events[0])[1]).boards[2], [line(0.3)]);
+    store.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('tableaux : une ligne devenue invalide est effacée au chargement (le rognage reste aligné sur la salle)', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
+  const line = (x) => ({ t: 'line', c: BOARD_COLORS[0], w: BOARD_PEN_SIZES[0][1], p: [x, 0.5, x, 0.6] });
+  try {
+    let store = createStore(dir);
+    store.addBoardItem(1, line(0.1));
+    store.addBoardItem(1, line(0.2));
+    store.close();
+    const db = new DatabaseSync(path.join(dir, 'partymusic.db'));
+    db.prepare("UPDATE board_items SET item = '{\"t\":\"line\",\"c\":\"#bada55\"}' WHERE id = 1").run(); // couleur retirée depuis
+    db.close();
+    store = createStore(dir);
+    assert.deepEqual(store.boardItems()[1], [line(0.2)]);
+    store.dropBoardItems(1, 1); // la salle retire son plus ancien élément : c'est bien line(0.2)
+    assert.deepEqual(store.boardItems()[1], []);
+    store.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

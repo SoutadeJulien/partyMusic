@@ -129,7 +129,7 @@ export function buildCafeteria(scene, { lit, rect, circle, addSeat, glassWall, w
     circle(x, z, 0.68);
     for (const [dx, dz, heading] of [[0, -0.95, 0], [0, 0.95, Math.PI], [-0.95, 0, Math.PI / 2], [0.95, 0, -Math.PI / 2]]) {
       place('chairRounded', x + dx, z + dz, heading);
-      addSeat(x + dx + Math.sin(heading) * 0.12, z + dz + Math.cos(heading) * 0.12, heading, { place: 'Cafétéria', pose: 'sit', seatY: 0.5 });
+      addSeat(x + dx + Math.sin(heading) * 0.12, z + dz + Math.cos(heading) * 0.12, heading, { place: 'Cafétéria', pose: 'table', seatY: 0.5 });
     }
     for (let j = 0; j < 2; j++) place(snacks[(i * 2 + j) % snacks.length], x + (j ? 0.18 : -0.2), z + (j ? -0.1 : 0.15), i + j, tableTop);
   });

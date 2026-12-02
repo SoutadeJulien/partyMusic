@@ -160,7 +160,7 @@ export function buildGarden(scene, { lit, rect, circle, addSeat }) {
     box(1.6, 0.35, 0.05, wood, bx - fx * 0.22, 0.75, bz - fz * 0.22, heading);
     for (const d of [-0.65, 0.65]) box(0.06, 0.45, 0.4, iron, bx + sx * d, 0.22, bz + sz * d, heading);
     for (const d of [-0.4, 0.4]) {
-      addSeat(bx + sx * d + fx * 0.08, bz + sz * d + fz * 0.08, heading, { place: 'Jardin', pose: 'sit', seatY: 0.47 });
+      addSeat(bx + sx * d + fx * 0.08, bz + sz * d + fz * 0.08, heading, { place: 'Jardin', pose: 'rest', seatY: 0.47 });
       circle(bx + sx * d - fx * 0.05, bz + sz * d - fz * 0.05, 0.36);
     }
   }
@@ -181,7 +181,7 @@ export function buildGarden(scene, { lit, rect, circle, addSeat }) {
       box(2.0, 0.05, 0.32, wood, x, 0.45, z + side * 0.72);
       for (const dx of [-0.8, 0.8]) box(0.06, 0.43, 0.06, iron, x + dx, 0.22, z + side * 0.72);
       const heading = side < 0 ? 0 : Math.PI; // vers la table
-      for (const dx of [-0.65, 0, 0.65]) addSeat(x + dx, z + side * 0.62, heading, { place: 'Jardin', pose: 'sit', seatY: 0.47 });
+      for (const dx of [-0.65, 0, 0.65]) addSeat(x + dx, z + side * 0.62, heading, { place: 'Jardin', pose: 'table', seatY: 0.47 });
     }
     rect(x - 1.05, z - 0.42, x + 1.05, z + 0.42);
     place('apple', x - 0.3, z, 0, 0.78);
@@ -197,7 +197,7 @@ export function buildGarden(scene, { lit, rect, circle, addSeat }) {
     circle(x, z, 0.68);
     for (const [dx, dz, heading] of [[0, -0.95, 0], [0, 0.95, Math.PI], [-0.95, 0, Math.PI / 2], [0.95, 0, -Math.PI / 2]]) {
       place('chairWoodA', x + dx, z + dz, heading);
-      addSeat(x + dx + Math.sin(heading) * 0.12, z + dz + Math.cos(heading) * 0.12, heading, { place: 'Terrasse', pose: 'sit', seatY: 0.5 });
+      addSeat(x + dx + Math.sin(heading) * 0.12, z + dz + Math.cos(heading) * 0.12, heading, { place: 'Terrasse', pose: 'table', seatY: 0.5 });
     }
     place('sodaCan', x + 0.1, z, 0, propSize('tableRound').y);
   }

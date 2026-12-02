@@ -14,8 +14,9 @@
 // Tout ce qui est construit ici est fusionné par matériau : quelques commandes de dessin par box.
 import * as THREE from './vendor/three/three.module.min.js';
 import { mergeGeometries } from './vendor/three/utils/BufferGeometryUtils.js';
-import { prop, propSize } from './props.js';
+import { prop, propSize, RUG_Y, rugScaleY } from './props.js';
 import { emitters, LAMP_PROPS } from './lighting.js';
+import { THEME_SEATING, FACE, LAYOUT_ITEMS } from './shared.js';
 
 /**
  * Pénombre de chaque thème (lighting.js : zones d'ambiance) : 1 = éclairé comme un bureau, moins = tamisé, et ce sont
@@ -25,7 +26,7 @@ export const THEME_MOODS = { office: 1, cafe: 0.6, zen: 0.65, library: 0.4, loun
 
 const GLOW = 0.3;           // clarté des objets du décor (comme office.js)
 export const TABLE_Y = 0.745; // dessus de la table de réunion (hauteur d'assise des personnages)
-const ROT = { away: 0, tv: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 }; // direction vers laquelle regarde un objet
+const ROT = FACE; // direction vers laquelle regarde un objet (shared.js)
 
 // ---------- sols (textures dessinées une fois par thème) ----------
 
@@ -186,16 +187,20 @@ export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = t
     rnd,
     north: frame.side < 0, // le mur de la télé est le mur du fond (on peut y accrocher des cadres)
     islands: frame.islands.map((z) => z - frame.wallZ), // îlots de postes (w)
-    /** Objet de props.js en (u, w), tourné vers `face` (ROT) ou d'un angle, posé à la hauteur y. */
+    /** Objet de props.js en (u, w), tourné vers `face` (ROT) ou d'un angle, posé à la hauteur y (tapis : RUG_Y, aplatis). */
     put(name, u, w, face = 'away', y = 0, { shadow = y === 0, glow: g = GLOW } = {}) {
-      const o = prop(name, { glow: g, shadow });
-      o.position.set(X(u), y, Z(w));
+      const rug = !!LAYOUT_ITEMS[name]?.rug; // tapis : aplati, juste au-dessus du sol (props.js)
+      const o = prop(name, { glow: g, shadow, rug: rug && 'decor' });
+      o.position.set(X(u), rug ? RUG_Y : y, Z(w));
+      if (rug) o.scale.y = rugScaleY(name);
       const lamp = LAMP_PROPS[name];
       if (lamp) emitters.add({ x: X(u), y: y + propSize(name).y * lamp[0], z: Z(w), color: lamp[1], intensity: lamp[2], range: lamp[3] }, tag);
       o.rotation.y = typeof face === 'number' ? face : ROT[face];
       group.add(o);
       return o;
     },
+    /** Fauteuils et canapés du thème (THEME_SEATING, shared.js : on peut s'y asseoir). */
+    seating() { for (const [name, u, w, face] of THEME_SEATING[key] ?? []) k.put(name, u, w, face); },
     box(w, h, d, material, u, y, wz, ry = 0) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
       m.position.set(X(u), y, Z(wz));
@@ -414,8 +419,7 @@ const THEMES = {
     k.table({ top: '#e8d6b4', legs: '#b08a5a', legStyle: 'posts' }, 'chairCushion');
     k.onTable(['plantPot1', 'plantPot3', 'cactus'], 3);
     k.put('rugOval', 2.1, 7.4, 'away', 0, { shadow: false });
-    k.put('armchairPillows', 1.2, 7.6, 'tv');
-    k.put('armchairPillows', 3.0, 7.6, 'tv');
+    k.seating();
     k.put('tableLow', 2.1, 6.95, 'away');
     k.put('plantPot1', 2.1, 6.95, 0, 0.21, { shadow: false });
     k.rect(0.6, 6.55, 3.6, 8.2);
@@ -433,16 +437,13 @@ const THEMES = {
     k.floor('burgundy', 0.25);
     k.table({ top: '#2e2420', legs: '#151515', legStyle: 'posts' }, 'chairModern');
     k.put('rugRect', 2.1, 7.35, 'away', 0, { shadow: false });
-    k.put('sofaDesign', 2.1, 7.85, 'tv');
+    k.seating(); // canapé, chauffeuses et canapé à coussins
     k.put('tableCoffeeGlass', 2.1, 7.0, 'away');
     k.rect(1.0, 6.6, 3.2, 8.25);
     k.put('lampSquare', 0.5, 7.9);
     k.bulb('#ffd59a', 0.5, 1.5, 7.9, 0.08);
-    k.put('loungeChair', 10.4, 1.0, 'west');
-    k.put('loungeChair', 10.4, 2.35, 'west');
     k.put('sideTable', 10.55, 1.68, 'west');
     k.rect(9.9, 0.5, 10.9, 2.85);
-    k.put('couchPillows', 10.35, 6.8, 'west');
     k.rect(9.75, 5.75, 10.9, 7.85);
     k.put('lampRound', 0.5, 0.5);
     k.bulb('#ffd59a', 0.5, 1.55, 0.5, 0.07);
@@ -488,7 +489,7 @@ const THEMES = {
     k.rect(10.3, 5.45, 10.9, 8.15);
     k.put('bookcaseWide', 1.4, 8.02, 'tv');
     k.rect(0.4, 7.7, 2.4, 8.3);
-    k.put('armchair', 3.1, 7.55, -2.6);
+    k.seating(); // fauteuil de lecture
     k.put('lampStanding', 3.75, 8.0);
     k.rect(2.6, 7.0, 3.95, 8.3);
     k.put('rugPattern', 2.6, 7.3, 'away', 0, { shadow: false });
@@ -502,7 +503,7 @@ const THEMES = {
     k.floor('neon', 0.5);
     k.table({ top: '#111114', legs: '#0a0a0c', legStyle: 'panel', edge: '#2ad4ff' }, 'chairGaming');
     k.ledStrips('#d63cff');
-    k.put('sofaDesign', 2.1, 7.85, 'tv');
+    k.seating(); // canapé et chauffeuse
     k.put('tableCoffeeGlass', 2.1, 7.0, 'away');
     k.put('sodaCan', 1.9, 7.0, 0, 0.38, { shadow: false });
     k.put('hotdog', 2.3, 6.95, 0.5, 0.38, { shadow: false });
@@ -511,7 +512,6 @@ const THEMES = {
     k.box(0.5, 0.5, 1.3, lit('#1a1a22', 0.1), 10.6, 0.25, 1.9);
     k.put('tvModern', 10.6, 1.9, 'west', 0.5, { shadow: false });
     k.rect(10.3, 1.2, 10.9, 2.6);
-    k.put('loungeChair', 10.3, 6.4, 'west');
     k.rect(9.8, 5.9, 10.9, 6.9);
     if (k.north) {
       k.picture(neonSign('GAME ON', '#d63cff'), 2.4, 0.8, 6.4, 1.8, 0.03, 'away', { bright: 1.0, light: '#d63cff' });
@@ -568,7 +568,7 @@ const THEMES = {
     k.table({ top: '#9a6a3e', legs: '#5a3a20', legStyle: 'posts', thick: 0.07 }, 'chairCushion');
     k.onTable(['croissant', 'apple', 'tableLamp'], 4);
     k.put('rugRound', 2.1, 7.3, 'away', 0, { shadow: false });
-    k.put('couchLarge', 2.1, 7.85, 'tv');
+    k.seating(); // canapé et fauteuils
     k.put('tableCoffeeWood', 2.1, 7.0, 'away');
     k.rect(0.9, 6.6, 3.3, 8.25);
     k.put('lampFloor2', 0.5, 7.9);
@@ -576,8 +576,6 @@ const THEMES = {
     k.put('fireplace', 10.6, 6.8, 'west');
     k.bulb('#ff7a1a', 10.5, 0.35, 6.8, 0.12);
     k.rect(10.25, 5.95, 10.9, 7.65);
-    k.put('armchairPillows', 10.3, 1.2, 'west');
-    k.put('armchairPillows', 10.3, 2.4, 'west');
     k.rect(9.8, 0.7, 10.9, 2.9);
     k.put('coatRack', 0.5, 0.5);
     k.circle(0.5, 0.5, 0.25);

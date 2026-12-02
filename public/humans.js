@@ -317,7 +317,8 @@ const smoothstep = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); retu
 /**
  * Anime un personnage pour l'image courante.
  * @param {object} h      personnage (makeHuman)
- * @param {string} mode   'dance' | 'walk' | 'sit' | 'work' | 'pole' | 'dj' | 'bartender' | 'idle'
+ * @param {string} mode   'dance' | 'walk' | 'sit' (verre à la main) | 'rest' (adossé) | 'table' (accoudé) | 'work' (clavier)
+ *                        | 'pole' | 'dj' | 'bartender' | 'idle'
  * @param {object} o      { t, beat, lvl, style, power, seatY, speed } — beat : position en temps de la musique,
  *                        speed : vitesse de déplacement en m/s (cadence des pas, part de course)
  */
@@ -383,7 +384,39 @@ function pose(h, mode, { t, beat, lvl, style, power, seatY }) {
     return;
   }
 
-  if (mode === 'sit') {
+  if (mode === 'rest') { // canapé, fauteuil, chaise, banc : adossé, mains sur les cuisses, on regarde autour de soi
+    fig.position.y = seatY - h.hipY * h.scale + Math.sin(t * 1.7 + h.phase) * 0.003; // respiration
+    legL.rotation.x = legR.rotation.x = -1.45;
+    kneeL.rotation.x = kneeR.rotation.x = 1.35;
+    legL.rotation.z = -0.1; legR.rotation.z = 0.1;
+    fig.rotation.x = -0.08;
+    armL.rotation.x = armR.rotation.x = -0.3;
+    armL.rotation.z = -0.16; armR.rotation.z = 0.16; // une main sur chaque cuisse
+    foreL.rotation.x = foreR.rotation.x = -0.8;
+    head.rotation.y = Math.sin(t * 0.21 + h.phase) * 0.3;
+    head.rotation.x = -0.04 + Math.max(0, s) * 0.06 * Math.min(1, lvl * 3); // la tête suit un peu la musique
+    return;
+  }
+
+  if (mode === 'table') { // table de réunion ou de café : avant-bras sur la table, une gorgée de temps en temps
+    fig.position.y = seatY - h.hipY * h.scale + Math.sin(t * 1.7 + h.phase) * 0.003;
+    legL.rotation.x = legR.rotation.x = -1.5;
+    kneeL.rotation.x = kneeR.rotation.x = 1.45;
+    legL.rotation.z = -0.06; legR.rotation.z = 0.06;
+    fig.rotation.x = 0.06;
+    armL.rotation.x = -0.5;
+    armL.rotation.z = 0.14;
+    foreL.rotation.x = -1.05;
+    const sip = Math.sin(t * 0.35 + h.phase) > 0.93;
+    armR.rotation.x = sip ? -1.2 : -0.5;
+    armR.rotation.z = sip ? 0 : -0.14;
+    foreR.rotation.x = sip ? -1.7 : -1.05;
+    head.rotation.y = sip ? 0 : Math.sin(t * 0.27 + h.phase) * 0.35;
+    head.rotation.x = sip ? -0.15 : 0.05;
+    return;
+  }
+
+  if (mode === 'sit') { // client du club : un verre à la main
     fig.position.y = seatY - h.hipY * h.scale;
     legL.rotation.x = legR.rotation.x = -1.45;
     kneeL.rotation.x = kneeR.rotation.x = 1.4;

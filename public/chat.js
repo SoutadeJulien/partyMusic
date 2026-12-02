@@ -2,6 +2,8 @@
 // un salon (« général » reste). Les messages sont gardés par le serveur ; à l'arrivée, on reçoit les derniers
 // de chaque salon. Tout est affiché en texte (textContent) : aucun HTML venu d'un message n'est interprété.
 // Mentions : « @ » propose les présents (et @tous) ; une mention de soi est surlignée, sonne et se compte à part.
+// Les autres messages, s'ils ne sont pas déjà sous les yeux, font un petit son plus discret (onMessage).
+// Chat replié : chaque nouveau message d'un autre s'affiche quelques secondes en bulle au-dessus de la pastille.
 import { el, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
 import { CHAT_TEXT_MAX, CHAT_CHANNEL_MAX, CHAT_DEFAULT_CHANNEL } from './shared.js';
@@ -21,8 +23,9 @@ const ERRORS = {
  * @param {() => string} o.myId
  * @param {(msg: string) => void} o.notify
  * @param {(m: object, channelName: string) => void} [o.onMention]  quelqu'un nous a mentionné (son, message bref)
+ * @param {(m: object) => void} [o.onMessage]  message d'un autre, sans mention de soi, pas sous les yeux (son discret)
  */
-export function createChat({ pod, badge, myId, notify, onMention = () => {} }) {
+export function createChat({ pod, badge, myId, notify, onMention = () => {}, onMessage = () => {} }) {
   const body = pod.querySelector('.pod-body');
   let channels = [];              // [{ id, name }]
   const messages = new Map();     // salon -> [message]
@@ -56,6 +59,29 @@ export function createChat({ pod, badge, myId, notify, onMention = () => {} }) {
   suggest.setAttribute('aria-label', 'Mentionner');
   const composer = el('form', { className: 'row chat-composer' }, input, sendBtn);
   body.append(el('div', { className: 'row chat-head' }, tabs, addBtn, renameBtn, deleteBtn), form, list, suggest, composer);
+
+  // ---------- bulle d'aperçu (chat replié) ----------
+  const PEEK_MS = 4000;
+  const peek = el('button', { type: 'button', className: 'chat-peek', tabIndex: -1 });
+  pod.before(peek);
+  let peekChannel = null, peekTimer = 0;
+  function showPeek(m) {
+    peekChannel = m.channel;
+    peek.classList.toggle('mentioned', mentionsMe(m.text));
+    peek.title = `Ouvrir # ${nameOf(m.channel)}`;
+    peek.replaceChildren(el('div', { className: 'chat-meta' }, el('b', { textContent: m.author }), el('span', { textContent: `# ${nameOf(m.channel)}` })), richText(m.text));
+    peek.classList.add('on');
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(hidePeek, PEEK_MS);
+  }
+  function hidePeek() { clearTimeout(peekTimer); peek.classList.remove('on'); }
+  peek.onclick = () => {
+    const id = peekChannel;
+    hidePeek();
+    if (!isOpen()) pod.querySelector('.pod-head').click(); // ouvre comme un clic sur la pastille (état mémorisé, panels.js)
+    if (id !== null && channels.some((c) => c.id === id)) select(id);
+    input.focus();
+  };
 
   // ---------- mentions ----------
   const EVERYONE = 'tous';
@@ -228,7 +254,7 @@ export function createChat({ pod, badge, myId, notify, onMention = () => {} }) {
     setTimeout(() => input.focus()); // après l'ouverture du panneau (panels.js)
   });
   // panneau ouvert : le salon affiché est lu
-  new MutationObserver(() => { if (isOpen()) { unread.delete(current); mentions.delete(current); renderTabs(); list.scrollTop = list.scrollHeight; } })
+  new MutationObserver(() => { if (isOpen()) { hidePeek(); unread.delete(current); mentions.delete(current); renderTabs(); list.scrollTop = list.scrollHeight; } })
     .observe(pod, { attributes: true, attributeFilter: ['class'] });
 
   return {
@@ -256,7 +282,8 @@ export function createChat({ pod, badge, myId, notify, onMention = () => {} }) {
       if (m.authorId !== myId() && mentionsMe(m.text)) {
         if (!(isOpen() && m.channel === current)) mentions.set(m.channel, (mentions.get(m.channel) || 0) + 1);
         if (!seen) onMention(m, nameOf(m.channel));
-      }
+      } else if (m.authorId !== myId() && !seen) onMessage(m);
+      if (m.authorId !== myId() && !isOpen()) showPeek(m);
       renderTabs();
       if (m.channel === current) renderList(); // on suit le fil (défile jusqu'au dernier message)
     },
