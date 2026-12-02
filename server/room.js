@@ -55,6 +55,9 @@ export function createRoom({ store }) {
   const seatCounts = boxLayouts.map((l, b) => layoutSeats(l ?? defaultLayout(BOXES[b].side)).length);
   const boxDnd = BOXES.map(() => false); // « ne pas déranger » : lampe rouge à la porte ; s'éteint quand le box se vide
   let peersDirty = false;
+  // Sessions gardées en base après un départ (onglet fermé depuis plus de OFFLINE_GRACE) : jeton -> ouverture.
+  // À leur retour, l'arrivée est de nouveau annoncée (au contraire d'une session relue après un redémarrage).
+  const away = new Map();
 
   const online = () => [...listeners.values()].filter((l) => l.sse);
   /** Salons et derniers messages de chacun (arrivée dans la salle). */
@@ -82,14 +85,16 @@ export function createRoom({ store }) {
 
   /**
    * Retire un participant. silent : il revient aussitôt sous une nouvelle session (nouvel onglet, reconnexion) :
-   * pas d'annonce de départ.
+   * pas d'annonce de départ. keepSession : la session reste en base (parti en fermant l'onglet, pas en quittant
+   * la salle) : il revient sans ressaisir le code tant qu'elle n'a pas expiré.
    */
-  function remove(l, { silent = false } = {}) {
+  function remove(l, { silent = false, keepSession = false } = {}) {
     if (!listeners.has(l.id)) return;
     if (l.announced && !silent) broadcast('presence', { op: 'leave', id: l.id, name: l.name }, l.id);
     listeners.delete(l.id);
     byToken.delete(l.token);
-    store.deleteSession(l.token);
+    if (keepSession) away.set(l.token, l.since);
+    else store.deleteSession(l.token);
     l.sse?.end();
     l.ws?.close();
     l.screenWs?.close();
@@ -121,8 +126,9 @@ export function createRoom({ store }) {
       const s = store.session(token);
       if (!s) return undefined;
       // expirée, salle pleine, ou prénom repris entre-temps par quelqu'un d'autre : il faut se reconnecter
-      if (!fresh(s.since) || self.isFull() || self.onlineByName(s.name)) { store.deleteSession(token); return undefined; }
-      return self.join(s.name, s.ip, { quiet: true, restore: { ...s, token } });
+      if (!fresh(s.since) || self.isFull() || self.onlineByName(s.name)) { store.deleteSession(token); away.delete(token); return undefined; }
+      const quiet = !away.delete(token); // de retour après être parti : son arrivée est annoncée
+      return self.join(s.name, s.ip, { quiet, restore: { ...s, token } });
     },
     /** Participant connecté (flux ouvert) qui porte ce prénom, casse et espaces ignorés. */
     onlineByName: (name) => {
@@ -447,8 +453,9 @@ export function createRoom({ store }) {
     /** Ménage périodique : sessions hors ligne trop longtemps, et pings pour garder les connexions à travers les proxys. */
     sweep(now = Date.now()) {
       store.deleteSessionsBefore(now - SESSION_MAX_AGE * 1000); // sessions gardées en base jamais revenues
+      for (const [token, since] of away) if (now - since > SESSION_MAX_AGE * 1000) away.delete(token);
       for (const l of listeners.values()) {
-        if (!l.sse && now - l.offlineSince > OFFLINE_GRACE) { remove(l); continue; }
+        if (!l.sse && now - l.offlineSince > OFFLINE_GRACE) { remove(l, { keepSession: true }); continue; }
         if (now - l.since > SESSION_MAX_AGE * 1000) { remove(l); continue; } // session expirée : il faut ressaisir le code
         ssePing(l.sse);
         l.ws?.ping();
