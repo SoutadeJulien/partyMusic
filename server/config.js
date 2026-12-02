@@ -36,6 +36,6 @@ export const ALLOWLIST = parseAllowlist(process.env.PARTY_ALLOWED_IPS, { allowLo
 
 export const SESSION_COOKIE = 'pm_session';
 export const SESSION_MAX_AGE = 12 * 3600; // secondes
-export const OFFLINE_GRACE = 2 * 60_000;  // ms : une session déconnectée plus longtemps est supprimée
+export const OFFLINE_GRACE = 2 * 60_000;  // ms : déconnecté plus longtemps, on quitte la salle (la session reste valable jusqu'à SESSION_MAX_AGE)
 export const LOGIN_MAX_FAILS = 5;
 export const LOGIN_LOCKOUT = 5 * 60_000;

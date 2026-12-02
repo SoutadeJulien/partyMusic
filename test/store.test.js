@@ -100,6 +100,28 @@ test('l’aménagement d’un box survit à un redémarrage ; un aménagement de
   }
 });
 
+test('onglet fermé depuis longtemps : on quitte la salle, mais on revient sans le code (arrivée annoncée)', () => {
+  const store = createStore(':memory:');
+  const room = createRoom({ store });
+  const sse = () => { const ev = []; return { ev, write: (c) => ev.push(String(c)), end() {}, writableEnded: false }; };
+  const alice = room.join('Alice', '1.2.3.4'), bob = room.join('Bob', '5.6.7.8');
+  const bobSse = sse();
+  room.connectEvents(alice, sse());
+  room.connectEvents(bob, bobSse);
+  room.disconnectEvents(alice, alice.sse); // onglet fermé
+  room.sweep(Date.now() + 3 * 60_000);    // au-delà du délai de grâce
+  assert.ok(bobSse.ev.some((e) => e.includes('presence') && e.includes('"leave"')), 'départ annoncé');
+  bobSse.ev.length = 0;
+  const back = room.byToken(alice.token); // 10 min plus tard : même cookie
+  assert.ok(back, 'session retrouvée, pas de code à ressaisir');
+  assert.equal(back.id, alice.id);
+  room.connectEvents(back, sse());
+  assert.ok(bobSse.ev.some((e) => e.includes('presence') && e.includes('"join"')), 'retour annoncé');
+  room.remove(back); // « Quitter la salle » : la session est oubliée
+  assert.equal(room.byToken(alice.token), undefined);
+  store.close();
+});
+
 test('un redémarrage du serveur ne déconnecte personne : la session est relue en base', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
   try {
