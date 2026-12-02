@@ -49,11 +49,11 @@ export function initAccess({ notify }) {
 
   inviteBtn.onclick = async () => {
     const r = await api.device({ op: 'invite' }).catch(() => null);
-    if (!r?.ok) return notify(r?.status === 429 ? 'Trop de liens en attente : réessaie demain.' : 'Lien impossible à créer.');
+    if (!r?.ok) return notify(r?.status === 429 ? 'Trop de liens en attente : réessaie dans un quart d’heure.' : 'Lien impossible à créer.');
     const { token } = await r.json();
     url.value = `${location.origin}/rattacher?t=${token}`;
     box.hidden = false;
-    notify('Lien créé : valable 24 h, pour un seul appareil. Le code d’accès restera demandé.');
+    notify('Lien créé : valable 15 min, pour un seul appareil. Le code d’accès restera demandé.');
   };
   $('#inviteCopy').onclick = async () => {
     await navigator.clipboard.writeText(url.value).then(() => notify('Lien copié.'), () => url.select());
