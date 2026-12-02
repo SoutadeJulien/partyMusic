@@ -374,7 +374,16 @@ function patchMaterial(m) {
   m.customProgramCacheKey = () => `${prevKey}|amb`;
   m.needsUpdate = true;
 }
-/** Passe sur la scène : tout nouveau matériau éclairé reçoit les zones d'ambiance (appelé avant chaque image : peu coûteux). */
+/**
+ * Zones d'ambiance pour tous les matériaux éclairés de cette scène : chaque matériau est modifié juste avant d'être
+ * dessiné la première fois (three.js appelle onBeforeRender avant de choisir son shader). Rien n'est parcouru à chaque
+ * image, et un matériau remplacé en cours de route (personnage repeint, cloison changée) est pris aussi.
+ * Les autres scènes (éditeur d'apparence) ne sont pas touchées.
+ */
 export function patchAmbient(scene) {
-  scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) patchMaterial(m); });
+  const own = THREE.Object3D.prototype.onBeforeRender;
+  THREE.Object3D.prototype.onBeforeRender = function (renderer, s, camera, geometry, material) {
+    if (s === scene && material) patchMaterial(material);
+    own.apply(this, arguments);
+  };
 }
