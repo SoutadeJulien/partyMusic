@@ -148,7 +148,10 @@ export function tableChairs(c) {
 /** Longueur d'une table rectangulaire de `c` places (m). */
 export const tableLength = (c) => (c / 2) * 0.8;
 
-/** Places assises d'un aménagement, dans le repère du box : { u, w, heading, pose?, seatY? } (numéro = rang). */
+/**
+ * Places assises d'un aménagement, dans le repère du box : { u, w, heading, pose?, seatY?, front? } (numéro = rang).
+ * front : canapé ou fauteuil, souvent dos au mur : on se relève en avançant (sinon en reculant, côté allée).
+ */
 export function layoutSeats(layout) {
   const out = [];
   const seat = (it, x, z, h, extra = {}) => {
@@ -157,9 +160,9 @@ export function layoutSeats(layout) {
   };
   for (const it of layout.items) {
     if (it.k === 'desk') seat(it, 0, 0.62, Math.PI); // sur la chaise, tourné vers le bureau
-    else if (it.k === 'table') for (const ch of tableChairs(it.c)) seat(it, ch.x + Math.sin(ch.h) * 0.1, ch.z + Math.cos(ch.h) * 0.1, ch.h);
-    else if (it.k === 'chair') seat(it, 0, 0.1, 0, { pose: 'sit', seatY: 0.48 });
-    else for (const [x, z] of LAYOUT_ITEMS[it.k]?.seats ?? []) seat(it, x, z, 0, { pose: 'sit', seatY: LAYOUT_ITEMS[it.k].seatY });
+    else if (it.k === 'table') for (const ch of tableChairs(it.c)) seat(it, ch.x + Math.sin(ch.h) * 0.1, ch.z + Math.cos(ch.h) * 0.1, ch.h, { pose: 'table' });
+    else if (it.k === 'chair') seat(it, 0, 0.1, 0, { pose: 'rest', seatY: 0.48 });
+    else for (const [x, z] of LAYOUT_ITEMS[it.k]?.seats ?? []) seat(it, x, z, 0, { pose: 'rest', seatY: LAYOUT_ITEMS[it.k].seatY, front: true });
   }
   return out;
 }
@@ -174,6 +177,48 @@ export function defaultLayout(side) {
   return { items, decor: true, walls: { m: 'glass' } };
 }
 
+// Fauteuils et canapés posés par le décor d'un thème (themes.js), dans le repère du box : [objet, u, w, orientation].
+// Orientation : 'away' (0), 'tv' (vers le mur de la télé), 'west', 'east', ou un angle. On peut s'y asseoir (themeSeats).
+export const THEME_SEATING = {
+  zen: [['armchairPillows', 1.2, 7.6, 'tv'], ['armchairPillows', 3.0, 7.6, 'tv']],
+  lounge: [['sofaDesign', 2.1, 7.85, 'tv'], ['loungeChair', 10.4, 1.0, 'west'], ['loungeChair', 10.4, 2.35, 'west'], ['couchPillows', 10.35, 6.8, 'west']],
+  library: [['armchair', 3.1, 7.55, -2.6]],
+  neon: [['sofaDesign', 2.1, 7.85, 'tv'], ['loungeChair', 10.3, 6.4, 'west']],
+  chalet: [['couchLarge', 2.1, 7.85, 'tv'], ['armchairPillows', 10.3, 1.2, 'west'], ['armchairPillows', 10.3, 2.4, 'west']],
+};
+export const FACE = { away: 0, tv: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 };
+const DECOR_ONLY_SEATS = { couchLarge: sofa3 }; // objets du décor absents de l'éditeur d'aménagement
+/**
+ * Places assises du décor d'un thème, dans le repère du box : { u, w, heading, pose, seatY, front }. Elles suivent celles de
+ * l'aménagement (layoutSeats) dans la numérotation du box, et n'existent que si l'aménagement garde le décor.
+ */
+export function themeSeats(theme) {
+  const out = [];
+  for (const [k, u, w, face] of THEME_SEATING[theme] ?? []) {
+    const a = typeof face === 'number' ? face : FACE[face];
+    const def = LAYOUT_ITEMS[k]?.seats ? LAYOUT_ITEMS[k] : DECOR_ONLY_SEATS[k];
+    for (const [x, z] of def.seats) {
+      out.push({ u: u + x * Math.cos(a) + z * Math.sin(a), w: w - x * Math.sin(a) + z * Math.cos(a), heading: a, pose: 'rest', seatY: def.seatY, front: true });
+    }
+  }
+  return out;
+}
+/** Places d'un box, dans l'ordre de leurs numéros : celles de son aménagement, puis celles du décor de son thème s'il le garde. */
+export const boxSeats = (layout, theme) => [...layoutSeats(layout), ...(layout.decor ? themeSeats(theme) : [])].slice(0, BOX_SEAT_MAX);
+export const boxSeatCount = (layout, theme) => boxSeats(layout, theme).length;
+export const SAME_SEAT = 0.05; // m : une place qui n'a pas bougé (arrondis compris)
+/**
+ * Après un changement d'aménagement ou de thème : numéro (dans le box) de la place qui est au même endroit que l'ancienne
+ * place n° i, ou -1 si elle a disparu ou bougé (on se lève). Ceux qui restent assis gardent ainsi leur fauteuil.
+ * Places { u, w, heading } (mètres ; tolerance dans la même unité) ; after peut avoir des trous (null).
+ */
+export function sameSeat(before, after, i, tolerance = SAME_SEAT) {
+  const s = before[i];
+  if (!s) return -1;
+  return after.findIndex((t) => t && Math.abs(t.u - s.u) < tolerance && Math.abs(t.w - s.w) < tolerance
+    && Math.abs(Math.atan2(Math.sin(t.heading - s.heading), Math.cos(t.heading - s.heading))) < 0.1);
+}
+
 // Places où l'on peut s'asseoir hors des box : tables de la cafétéria (cafeteria.js), bancs, tables de pique-nique
 // et terrasse du jardin (garden.js).
 export const CAFETERIA_SEATS = 32; // 8 tables rondes de 4
@@ -182,7 +227,7 @@ export const GARDEN_SEATS = 40;    // 8 bancs de 2, 2 tables de pique-nique de 6
 export const CAFETERIA = { x0: 10.15, x1: 30.15, z0: 10.15, z1: 24.15, hallDoor: [11.0, 13.0], gardenDoor: [16.0, 18.0] };
 /** Jardin (mètres), en L : à l'est de l'open space (porte au bout du couloir), et au sud jusqu'à z1. */
 export const GARDEN = { x0: 51.9, x1: 80, z1: 30, door: 1.6 };
-// Numéros des places : BOX_SEAT_MAX réservés par box (b * BOX_SEAT_MAX + i, i < places de son aménagement),
+// Numéros des places : BOX_SEAT_MAX réservés par box (b * BOX_SEAT_MAX + i, i < boxSeatCount : son aménagement puis son décor),
 // puis la cafétéria et le jardin (office.js).
 export const SEAT_COUNT = BOXES.length * BOX_SEAT_MAX + CAFETERIA_SEATS + GARDEN_SEATS;
 

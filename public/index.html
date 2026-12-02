@@ -94,11 +94,16 @@
       </section>
     </div>
 
-    <div class="corner bottom-right">
+    <!-- Chat au milieu en bas : replié, une pastille ; un nouveau message s'affiche un instant en bulle au-dessus (chat.js). -->
+    <div class="corner bottom-center">
+      <div id="hintSlot"></div><!-- assis : « E : se lever (…) » se range ici, au-dessus du chat (room.js) -->
       <section class="pod" id="podChat" data-key="KeyT">
         <button type="button" class="pod-head" title="Chat (T)"><span data-icon="message-square"></span><span id="chatBadge" class="badge hidden"></span><span class="key">T</span></button>
         <div class="pod-body chat"></div>
       </section>
+    </div>
+
+    <div class="corner bottom-right">
       <section class="pod" id="podSettings" data-open-first-visit>
         <button type="button" class="pod-head" title="Réglages et aide"><span data-icon="settings"></span></button>
         <div class="pod-body settings">
@@ -112,6 +117,7 @@
           <div class="settings-panel" role="tabpanel" data-tab="sound">
             <div id="voiceSlot"></div>
             <label class="check"><input type="checkbox" id="presenceSound"> Son quand quelqu'un arrive ou part</label>
+            <label class="check" title="Les messages qui te mentionnent sonnent toujours, d'un son différent"><input type="checkbox" id="chatSound"> Son à chaque message du chat</label>
             <p class="note muted">Volume de la musique : panneau Musique (en haut à gauche, dans le club). Volumes des écrans et de la musique dans un box : panneau du box.</p>
           </div>
           <div class="settings-panel" role="tabpanel" data-tab="display">

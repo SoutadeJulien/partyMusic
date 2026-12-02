@@ -4,6 +4,7 @@ import {
   musicVolumeAt, voiceVolumeAt, toUnits, toMeters, MUSIC_FULL, MUSIC_SILENT, VOICE_FULL, VOICE_SILENT, VOICE_RELAY_RANGE,
   BOARD_PEN_SIZES, BOARD_TEXT_SIZES, DANCES, DEFAULT_DANCE, DEFAULT_LIGHTS, LIGHT_COLORS, LIGHT_MODES,
   BOXES, BOX_NAMES, BOX_SEAT_MAX, SEAT_COUNT, LAYOUT_ITEMS, TABLE_SIZES, defaultLayout, layoutSeats, tableChairs, itemPoint, boxAt, sameBox, voiceVolumeBetween, voiceReaches,
+  BOX_THEMES, THEME_SEATING, themeSeats, boxSeatCount, sameSeat,
 } from '../public/shared.js';
 
 test('les courbes de volume vont de 1 (près) à 0 (loin), sans jamais remonter', () => {
@@ -105,4 +106,35 @@ test('on arrive dans le hall de l’open space : ni dans le club, ni dans un box
     assert.ok(toMeters(x) < BOX_X[0] - 1, 'avant les box');
     assert.equal(boxAt(x, SPAWN.y), -1);
   }
+});
+
+test('fauteuils et canapés du décor des thèmes : des places, après celles de l’aménagement', () => {
+  const keys = new Set(BOX_THEMES.map(([k]) => k));
+  for (const t of Object.keys(THEME_SEATING)) assert.ok(keys.has(t), t);
+  assert.equal(themeSeats('office').length, 0); // pas de fauteuil dans le décor du bureau
+  assert.equal(themeSeats('zen').length, 2);    // deux fauteuils à coussins
+  assert.equal(themeSeats('lounge').length, 6); // canapé (2), deux chauffeuses, canapé à coussins (2)
+  assert.equal(themeSeats('chalet').length, 5); // grand canapé (3), deux fauteuils
+  for (const t of keys) for (const s of themeSeats(t)) {
+    assert.ok(s.u > 0 && s.u < 11 && s.w > 0 && s.w < 8.3, `${t} : place dans le box`);
+    assert.equal(s.pose, 'rest');
+    assert.equal(s.front, true);
+  }
+  // fauteuil tourné vers l'ouest : on s'assied un peu devant son centre, côté ouest
+  const [lc] = themeSeats('lounge').slice(2);
+  assert.ok(Math.abs(lc.u - (10.4 - 0.08)) < 1e-9 && Math.abs(lc.w - 1.0) < 1e-9 && lc.heading === -Math.PI / 2);
+
+  const layout = defaultLayout(-1), n = layoutSeats(layout).length;
+  assert.equal(boxSeatCount(layout, 'lounge'), n + 6);
+  assert.equal(boxSeatCount({ ...layout, decor: false }, 'lounge'), n); // sans les meubles du thème : pas ses fauteuils
+  assert.equal(boxSeatCount(layout, 'office'), n);
+});
+
+test('sameSeat : la place au même endroit et dans le même sens, sinon -1', () => {
+  const before = [{ u: 1, w: 2, heading: 0 }, { u: 3, w: 4, heading: Math.PI }];
+  assert.equal(sameSeat(before, [null, { u: 3.01, w: 4, heading: -Math.PI }, { u: 1, w: 2, heading: 0 }], 0), 2);
+  assert.equal(sameSeat(before, [null, { u: 3.01, w: 4, heading: -Math.PI }], 1), 1); // π et -π : même sens
+  assert.equal(sameSeat(before, [{ u: 1.3, w: 2, heading: 0 }], 0), -1);              // déplacée
+  assert.equal(sameSeat(before, [{ u: 1, w: 2, heading: Math.PI / 2 }], 0), -1);      // tournée
+  assert.equal(sameSeat(before, [], 5), -1);
 });

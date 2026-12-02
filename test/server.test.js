@@ -340,7 +340,7 @@ test('box : on n’en change le décor que de l’intérieur, et tout le monde l
   a.close(); b.close(); c.close();
 });
 
-test('box : l’aménagement se change de l’intérieur, est validé, et fait lever ceux qui étaient assis', async () => {
+test('box : l’aménagement se change de l’intérieur, est validé, et fait lever ceux dont la place a disparu', async () => {
   const { BOX_SEAT_MAX } = await import('../public/shared.js');
   const a = await client('Archi'), b = await client('Assis');
   const w = await a.openEvents();

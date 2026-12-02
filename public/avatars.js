@@ -120,7 +120,7 @@ export function paintSpeaking(av, on) {
  * Place et anime un avatar pour l'image courante.
  * @param {object} av
  * @param {object} o  { x, y (unités salle), moving, dance, seat (place occupée ou null : pose 'work' au clavier par défaut,
- *                    'sit' pour une chaise ou un banc, seatY hauteur d'assise), lvl, t, dt, beat }
+ *                    'rest' canapé, fauteuil, chaise ou banc, 'table' accoudé à une table, seatY hauteur d'assise), lvl, t, dt, beat }
  */
 export function updateAvatar(av, { x, y, moving, dance, seat, lvl, t, dt, beat }) {
   if (seat) {

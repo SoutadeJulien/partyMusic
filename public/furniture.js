@@ -6,7 +6,7 @@
 // que la réserve suffit ; un déplacement dans l'éditeur ne coûte qu'une réécriture de matrices, une fois par image.
 // Seules les tables de réunion (une géométrie par taille et par thème) sont des objets à part, clonés.
 import * as THREE from './vendor/three/three.module.min.js';
-import { propParts, propSize } from './props.js';
+import { propParts, propSize, RUG_Y, rugScaleY } from './props.js';
 import { shadowPart } from './shadows.js';
 import { buildTable, disposeTheme, TABLE_Y } from './themes.js';
 import { createObstacles } from './obstacles.js';
@@ -16,7 +16,6 @@ import {
 } from './shared.js';
 
 const GLOW = 0.3;       // clarté des objets (comme office.js et themes.js)
-const RUG_Y = 0.008;    // tapis : juste au-dessus du sol du thème
 const WALL_H = 2.6;     // hauteur des cloisons
 const SIDE_INSET = 0.04; // revêtement des cloisons vitrées : devant leur bande dépolie, derrière le tableau blanc
 const BACK_INSET = 0.012; // mur du fond : derrière les cadres du thème (posés à 3 cm)
@@ -246,7 +245,7 @@ export function createFurniture(scene, { frames, lit }) {
     if (PARTS[key]) parts = [{ geometry: PARTS[key][0], material: PARTS[key][1], matrix: new THREE.Matrix4() }];
     else {
       const [name, shadow] = key.split('|');
-      parts = propParts(name, GLOW);
+      parts = propParts(name, GLOW, { rug: LAYOUT_ITEMS[name]?.rug ? 'layout' : false });
       if (shadow) { const s = propSize(name); parts.push(shadowPart(s.x * 1.15, s.z * 1.15)); }
     }
     p = { parts, meshes: [], cap: 0, mats: [], n: 0 };
@@ -287,11 +286,12 @@ export function createFurniture(scene, { frames, lit }) {
   const obstacleLists = frames.map(() => []);
   const seatLists = frames.map(() => []);
 
-  const up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  const up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), scale = new THREE.Vector3();
   const q = new THREE.Quaternion(), v = new THREE.Vector3();
   const itemM = new THREE.Matrix4(), localM = new THREE.Matrix4(), out = new THREE.Matrix4();
-  /** Place `key` dans le repère de l'objet courant (itemM). */
-  const put = (key, x, y, z, ry = 0) => add(key, out.multiplyMatrices(itemM, localM.compose(v.set(x, y, z), q.setFromAxisAngle(up, ry), one)));
+  /** Place `key` dans le repère de l'objet courant (itemM) ; sy : échelle verticale (tapis aplatis). */
+  const put = (key, x, y, z, ry = 0, sy = 1) =>
+    add(key, out.multiplyMatrices(itemM, localM.compose(v.set(x, y, z), q.setFromAxisAngle(up, ry), sy === 1 ? one : scale.set(1, sy, 1))));
   const prop = (name, shadow) => `${name}|${shadow ? 's' : ''}`;
 
   function workstation(rnd) {
@@ -362,7 +362,7 @@ export function createFurniture(scene, { frames, lit }) {
       if (it.k === 'desk') workstation(rnd);
       else if (it.k === 'table') meetingTable(b, it, rnd, nTables++);
       else if (it.k === 'chair') put(prop(styles[b].chair, true), 0, 0, 0);
-      else if (LAYOUT_ITEMS[it.k].rug) put(prop(it.k), 0, RUG_Y, 0);
+      else if (LAYOUT_ITEMS[it.k].rug) put(prop(it.k), 0, RUG_Y, 0, 0, rugScaleY(it.k));
       else put(prop(it.k, true), 0, 0, 0);
     }
     for (const obj of t.objs.splice(nTables)) obj.removeFromParent();
@@ -439,7 +439,7 @@ export function createFurniture(scene, { frames, lit }) {
       if (!previews[b]) setWalls(b, layout.walls);
       const f = frames[b];
       seatLists[b] = layoutSeats(layout).slice(0, BOX_SEAT_MAX).map((s) => ({
-        x: toUnits(f.x0 + s.u), y: toUnits(f.wallZ + s.w), heading: s.heading, box: b, ...(s.pose ? { pose: s.pose, seatY: s.seatY } : {}),
+        x: toUnits(f.x0 + s.u), y: toUnits(f.wallZ + s.w), heading: s.heading, box: b, ...(s.pose ? { pose: s.pose, ...(s.seatY ? { seatY: s.seatY } : {}) } : {}), ...(s.front ? { front: true } : {}),
       }));
       const { list, rect, circle } = createObstacles();
       for (const it of layout.items) {

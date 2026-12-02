@@ -50,7 +50,7 @@ const room = createRoom({
     const shown = `${Math.round(vol * 100)} %`;
     if (shown !== lastAudio.shown) $('#hudVol').textContent = lastAudio.shown = shown;
   },
-  ui: { lights: $('#lightsSlot'), dance: $('#danceSlot'), danceLabel: $('#danceLabel') },
+  ui: { hintSlot: $('#hintSlot'), lights: $('#lightsSlot'), dance: $('#danceSlot'), danceLabel: $('#danceLabel') },
   onTvClick: () => boxPanel?.openScreens(),
 });
 const lastAudio = { vol: -1, pan: 0, shown: '' }; // derniers volume, placement et texte appliqués (voir onFrame)
@@ -69,12 +69,21 @@ initSettings();
 initAccess({ notify: (t) => toast(t) });
 const chat = createChat({
   pod: $('#podChat'), badge: $('#chatBadge'), myId: () => room.me.id, notify: (t) => toast(t),
-  // quelqu'un nous mentionne (@prénom ou @tous) : message bref et petit « ding », sauf son coupé
+  // quelqu'un nous mentionne (@prénom ou @tous) : petit « ding », sauf son coupé ; message bref si le chat est ouvert
+  // (replié, la bulle d'aperçu au-dessus de la pastille montre déjà le message)
   onMention(m, channel) {
-    toast(`${m.author} t’a mentionné dans # ${channel} : ${m.text.length > 80 ? `${m.text.slice(0, 80)}…` : m.text}`);
+    if ($('#podChat').classList.contains('open')) toast(`${m.author} t’a mentionné dans # ${channel} : ${m.text.length > 80 ? `${m.text.slice(0, 80)}…` : m.text}`);
     ding();
   },
+  // autre message (Réglages → Son), au plus un son par seconde et demie quand ça discute vite
+  onMessage() {
+    const now = performance.now();
+    if (!chatSoundBox.checked || now - lastPop < 1500) return;
+    lastPop = now;
+    pop();
+  },
 });
+let lastPop = -Infinity;
 /** Notes brèves et douces ([fréquence, décalage en s]), dans le volume général ; rien si le son est coupé. */
 function chime(notes, volume = 0.18) {
   if (!ctx || !speakers || deaf) return;
@@ -90,7 +99,8 @@ function chime(notes, volume = 0.18) {
     o.stop(t + dt + 0.3);
   }
 }
-const ding = () => chime([[880, 0], [1320, 0.09]]);               // mention dans le chat
+const ding = () => chime([[880, 0], [1320, 0.09]]);               // mention dans le chat : deux notes, montant
+const pop = () => chime([[740, 0]], 0.09);                        // autre message : une note, plus douce
 const joinSound = () => chime([[523, 0], [659, 0.08], [784, 0.16]], 0.12);  // arrivée : do mi sol, montant
 const leaveSound = () => chime([[784, 0], [659, 0.08], [523, 0.16]], 0.12); // départ : sol mi do, descendant
 
@@ -99,6 +109,11 @@ const PRESENCE_KEY = 'pm_presence_sound';
 const presenceBox = $('#presenceSound');
 presenceBox.checked = localStorage.getItem(PRESENCE_KEY) !== '0';
 presenceBox.onchange = () => localStorage.setItem(PRESENCE_KEY, presenceBox.checked ? '1' : '0');
+// Son à chaque message du chat (Réglages → Son), activé par défaut ; les mentions sonnent toujours
+const CHAT_SOUND_KEY = 'pm_chat_sound';
+const chatSoundBox = $('#chatSound');
+chatSoundBox.checked = localStorage.getItem(CHAT_SOUND_KEY) !== '0';
+chatSoundBox.onchange = () => localStorage.setItem(CHAT_SOUND_KEY, chatSoundBox.checked ? '1' : '0');
 initPanels();
 createLookEditor({ button: $('#lookBtn'), room, notify: (t) => toast(t) });
 const people = createPeople({ list: $('#peopleList'), count: $('#peopleCount'), boxNameAt: (x, y) => room.boxNameAt(x, y) });
@@ -247,7 +262,7 @@ function enterRoom() {
   });
   es.addEventListener('boxlayout', (e) => {
     const { box, layout, by, byId } = JSON.parse(e.data);
-    room.setBoxLayout(box, layout, { standUp: true });
+    room.setBoxLayout(box, layout);
     boxPanel.layouted(box, by, byId);
   });
   es.addEventListener('boxname', (e) => {

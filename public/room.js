@@ -11,7 +11,7 @@ import { api } from './api.js';
 import { shortcutsBlocked } from './common.js';
 import {
   WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS, DANCES, BOX_NAMES, DEFAULT_BOX_THEMES,
-  BOXES, BOX_SEAT_MAX, musicVolumeAt, toMeters, toUnits, boxAt, defaultLayout,
+  BOXES, BOX_SEAT_MAX, sameSeat, SAME_SEAT, musicVolumeAt, toMeters, toUnits, boxAt, defaultLayout,
 } from './shared.js';
 import { buildClub } from './club.js';
 import { buildOffice } from './office.js';
@@ -28,6 +28,8 @@ import { AVATAR_COLORS, createAvatar, disposeAvatar, paintDj, paintSpeaking, set
 const SPEED = 260;      // unités salle par seconde
 const ME_RADIUS = 16;   // encombrement du joueur pour les collisions
 const SEAT_REACH = 55;  // distance max pour s'installer à un poste
+const SAME_SEAT_UNITS = SAME_SEAT / METERS_PER_UNIT; // places comparées en unités salle
+const SOFA_REACH = 75;  // canapé ou fauteuil (place front) : souvent derrière une table basse, hors de portée sinon
 const SEND_EVERY = 100; // ms entre deux envois de position
 /** JSON aux clés triées : deux aménagements égaux donnent le même texte, quel que soit l'ordre de leurs clés. */
 const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
@@ -75,7 +77,8 @@ const MOVE = {
  * @param {() => number} o.getLevel  niveau de la musique 0..1
  * @param {() => AnalyserNode|null} o.getAnalyser  analyse du son, pour suivre le tempo
  * @param {(vol: number, pan: number) => void} o.onFrame  volume et panoramique de la musique à appliquer
- * @param {{lights: HTMLElement, dance: HTMLElement, danceLabel: HTMLElement}} o.ui  emplacements des panneaux
+ * @param {{lights: HTMLElement, dance: HTMLElement, danceLabel: HTMLElement, hintSlot?: HTMLElement}} o.ui  emplacements des panneaux
+ *        (hintSlot : où se range l'indication tant qu'on est assis, au-dessus du chat)
  * @param {(box: number) => void} [o.onTvClick]  clic sur la télé du box où l'on est
  */
 export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => null, onFrame, ui, onTvClick = () => {} }) {
@@ -267,13 +270,31 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   const seats = office.seats;
   const seatTaken = (id) => [...others.values()].some((o) => o.seat === id);
   function nearSeat() {
-    let best = null, bestD = SEAT_REACH;
+    let best = null, bestD = Infinity;
     for (const st of seats) {
       if (!st) continue; // numéro sans place dans l'aménagement de son box
       const d = Math.hypot(st.x - me.x, st.y - me.y);
-      if (d < bestD) { best = st; bestD = d; }
+      if (d < bestD && d < (st.front ? SOFA_REACH : SEAT_REACH)) { best = st; bestD = d; }
     }
     return best;
+  }
+  /**
+   * Les places du box b changent (change : nouvel aménagement ou thème). Ceux qui y sont assis restent sur la place qui
+   * est au même endroit (son numéro peut changer) ; les autres se lèvent. Même règle que le serveur (sameSeat, shared.js).
+   */
+  function keepSeated(b, change) {
+    const first = b * BOX_SEAT_MAX;
+    const inBox = (id) => id !== null && id >= first && id < first + BOX_SEAT_MAX;
+    const before = new Map([me, ...others.values()].filter((p) => inBox(p.seat) && seats[p.seat]).map((p) => [p, seats[p.seat]]));
+    change();
+    const place = (st) => st && { u: st.x, w: st.y, heading: st.heading };
+    const after = seats.slice(first, first + BOX_SEAT_MAX).map(place);
+    for (const [p, st] of before) {
+      const j = sameSeat([place(st)], after, 0, SAME_SEAT_UNITS);
+      if (j >= 0) p.seat = first + j;
+      else if (p === me) standUp(false, st); // le serveur l'a fait aussi
+      else p.seat = null;
+    }
   }
   function stopMoving() { target = null; path = []; }
   function sitDown(st) {
@@ -286,13 +307,14 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       if (r.status === 409 && me.seat === st.id) { standUp(false); flash('Poste déjà pris'); }
     }).catch(() => {});
   }
-  function standUp(notify = true) {
+  /** st : la place quittée (par défaut, la nôtre ; ou celle d'avant un changement d'aménagement, disparue depuis). */
+  function standUp(notify = true, st = seats[me.seat]) {
     if (me.seat === null) return;
-    const st = seats[me.seat];
     me.seat = null;
-    // on se relève en reculant d'un pas, côté allée
-    me.x = st.x - Math.sin(st.heading) * 18;
-    me.y = st.y - Math.cos(st.heading) * 18;
+    // on se relève en reculant d'un pas, côté allée ; d'un canapé ou d'un fauteuil (souvent dos au mur), en avançant
+    const step = st.front ? -18 : 18;
+    me.x = st.x - Math.sin(st.heading) * step;
+    me.y = st.y - Math.cos(st.heading) * step;
     if (notify) api.seat(null).catch(() => {});
   }
 
@@ -473,7 +495,9 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     }
     if (hint.textContent !== text) hint.textContent = text; // appelé à chaque image : on n'écrit que si ça change
     hint.classList.toggle('hidden', !text || board.isOpen() || !!edit);
-    hint.classList.toggle('seated', seated); // reste affichée tant qu'on est assis : en bas, discrète
+    hint.classList.toggle('seated', seated); // reste affichée tant qu'on est assis : en bas, discrète, au-dessus du chat
+    const home = seated && ui.hintSlot ? ui.hintSlot : stage;
+    if (hint.parentNode !== home) home.append(hint);
   }
 
   // ---------- rendu ----------
@@ -613,29 +637,25 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       boxDnd[b] = !!on;
       office.setBoxDnd(b, !!on);
     },
-    /** Thème de décoration d'un box (BOX_THEMES). */
+    /** Thème de décoration d'un box (BOX_THEMES) ; ses fauteuils et canapés sont des places (themeSeats). */
     boxTheme: (b) => boxThemes[b] ?? '',
     setBoxTheme(b, key) {
       if (b < 0 || b >= boxThemes.length || boxThemes[b] === key) return;
       boxThemes[b] = key;
-      office.setBoxTheme(b, key);
+      keepSeated(b, () => office.setBoxTheme(b, key)); // les fauteuils du décor changent ; les postes et la table restent
       rebuildNav();
       target = null; path = []; // le chemin en cours peut traverser un nouveau meuble
     },
     /**
-     * Aménagement d'un box (shared.js) ; null : celui d'origine. standUp : on était assis dans ce box, on se lève
-     * (le serveur l'a fait aussi : événement boxlayout). Sinon (arrivée), seule une place disparue fait lever.
+     * Aménagement d'un box (shared.js) ; null : celui d'origine. Ceux qui y sont assis gardent leur place si elle
+     * n'a pas bougé (keepSeated, comme le serveur) ; à l'arrivée, setSeat et l'événement peers corrigent ensuite.
      */
     boxLayout: (b) => office.boxLayout(b),
-    setBoxLayout(b, layout, { standUp: up = false } = {}) {
+    setBoxLayout(b, layout) {
       if (b < 0 || b >= BOXES.length) return;
       const next = layout ?? defaultLayout(BOXES[b].side);
-      const mine = me.seat !== null && Math.floor(me.seat / BOX_SEAT_MAX) === b;
-      if (mine && up) standUp(false);
       if (canon(next) === canon(office.boxLayout(b))) return; // déjà appliqué (le nôtre, revenu du serveur)
-      office.setBoxLayout(b, next);
-      if (me.seat !== null && !seats[me.seat]) me.seat = null; // notre place n'existe plus
-      for (const o of others.values()) if (o.seat !== null && !seats[o.seat]) o.seat = null;
+      keepSeated(b, () => office.setBoxLayout(b, next));
       rebuildNav();
       target = null; path = [];
     },

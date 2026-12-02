@@ -6,9 +6,9 @@ import { emit, ssePing } from './http.js';
 import { createRateLimiter } from './rate-limit.js';
 import { OFFLINE_GRACE, SESSION_MAX_AGE } from './config.js';
 import {
-  AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS, BOARD_COUNT,
+  AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
   BOX_NAMES, DEFAULT_BOX_THEMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, DEFAULT_SCREEN_QUALITY, screenBytes, boxAt, voiceReaches,
-  CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL, BOXES, BOX_SEAT_MAX, defaultLayout, layoutSeats,
+  CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL, BOXES, BOX_SEAT_MAX, defaultLayout, boxSeats, sameSeat,
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
@@ -45,14 +45,31 @@ export function createRoom({ store }) {
   let dj = null; // id du participant qui diffuse
   let nowPlaying = '';
   let lights = { ...DEFAULT_LIGHTS };
-  const boards = Array.from({ length: BOARD_COUNT }, () => ({ items: [], coords: 0 })); // 0 : hall, 1 + b : box b
+  // 0 : hall, 1 + b : box b ; relus en base (store.js) : un redémarrage n'efface pas les tableaux
+  const boards = store.boardItems().map((items) => ({ items, coords: items.reduce((n, it) => n + coordsOf(it), 0) }));
   const saved = store.boxNames(); // noms gardés en base (store.js)
   const boxNames = BOX_NAMES.map((name, b) => saved.get(b)?.name ?? name);
   const savedThemes = store.boxThemes();
   const boxThemes = DEFAULT_BOX_THEMES.map((theme, b) => savedThemes.get(b)?.theme ?? theme);
   const savedLayouts = store.boxLayouts();
   const boxLayouts = BOXES.map((_, b) => savedLayouts.get(b)?.layout ?? null); // null : aménagement d'origine
-  const seatCounts = boxLayouts.map((l, b) => layoutSeats(l ?? defaultLayout(BOXES[b].side)).length);
+  const layoutOf = (b) => boxLayouts[b] ?? defaultLayout(BOXES[b].side);
+  // places de chaque box : son aménagement, puis les fauteuils et canapés du décor de son thème (shared.js)
+  const seatCounts = BOXES.map((_, b) => boxSeats(layoutOf(b), boxThemes[b]).length);
+  /**
+   * L'aménagement ou le thème du box b vient de changer (before : ses anciennes places) : ceux qui y sont assis gardent
+   * la place qui est au même endroit (son numéro peut changer), les autres se lèvent. Même calcul chez eux (room.js).
+   */
+  function reseat(b, before) {
+    const after = boxSeats(layoutOf(b), boxThemes[b]);
+    seatCounts[b] = after.length;
+    for (const o of listeners.values()) {
+      if (o.seat === null || Math.floor(o.seat / BOX_SEAT_MAX) !== b) continue;
+      const j = sameSeat(before, after, o.seat % BOX_SEAT_MAX);
+      o.seat = j < 0 ? null : b * BOX_SEAT_MAX + j;
+      peersDirty = true;
+    }
+  }
   const boxDnd = BOXES.map(() => false); // « ne pas déranger » : lampe rouge à la porte ; s'éteint quand le box se vide
   let peersDirty = false;
   // Sessions gardées en base après un départ (onglet fermé depuis plus de OFFLINE_GRACE) : jeton -> ouverture.
@@ -287,10 +304,15 @@ export function createRoom({ store }) {
       return true;
     },
 
-    /** Change la décoration d'un box (seulement depuis l'intérieur), gardée en base. false si refusé. */
+    /**
+     * Change la décoration d'un box (seulement depuis l'intérieur), gardée en base. false si refusé.
+     * Ceux qui étaient assis sur un fauteuil du décor se lèvent, sauf s'il y en a un au même endroit (reseat).
+     */
     setBoxTheme(l, { box, theme }) {
       if (boxAt(l.x, l.y) !== box || !l.limits.boxTheme()) return false;
+      const before = boxSeats(layoutOf(box), boxThemes[box]);
       boxThemes[box] = theme;
+      reseat(box, before); // les fauteuils du décor changent ; les postes et la table restent
       store.setBoxTheme(box, theme === DEFAULT_BOX_THEMES[box] ? null : theme, l.name);
       broadcast('boxtheme', { box, theme, by: l.name, byId: l.id });
       return true;
@@ -298,14 +320,14 @@ export function createRoom({ store }) {
 
     /**
      * Change l'aménagement d'un box (seulement depuis l'intérieur), gardé en base ; null : celui d'origine.
-     * Les places du box changent : tous ceux qui y étaient assis se lèvent (chez eux aussi : room.js du navigateur).
+     * Les places du box changent : ceux qui y étaient assis restent sur leur place si elle n'a pas bougé (reseat).
      */
     setBoxLayout(l, { box, layout }) {
       if (boxAt(l.x, l.y) !== box || !l.limits.boxLayout()) return false;
+      const before = boxSeats(layoutOf(box), boxThemes[box]);
       boxLayouts[box] = layout;
-      seatCounts[box] = layoutSeats(layout ?? defaultLayout(BOXES[box].side)).length;
       store.setBoxLayout(box, layout, l.name);
-      for (const o of listeners.values()) if (o.seat !== null && Math.floor(o.seat / BOX_SEAT_MAX) === box) o.seat = null;
+      reseat(box, before);
       peersDirty = true;
       broadcast('boxlayout', { box, layout, by: l.name, byId: l.id });
       return true;
@@ -363,12 +385,16 @@ export function createRoom({ store }) {
       if (op.op === 'clear') {
         board.items = [];
         board.coords = 0;
+        store.clearBoard(op.b);
       } else {
         board.items.push(op.item);
         board.coords += coordsOf(op.item);
+        store.addBoardItem(op.b, op.item);
         // trop d'éléments ou de coordonnées : les plus anciens disparaissent d'abord
         const { items } = board;
-        while (items.length > 1 && (items.length > BOARD_MAX_ITEMS || board.coords > BOARD_MAX_COORDS)) board.coords -= coordsOf(items.shift());
+        let dropped = 0;
+        while (items.length > 1 && (items.length > BOARD_MAX_ITEMS || board.coords > BOARD_MAX_COORDS)) { board.coords -= coordsOf(items.shift()); dropped++; }
+        if (dropped) store.dropBoardItems(op.b, dropped);
       }
       broadcast('board', op, l.id);
       return true;
