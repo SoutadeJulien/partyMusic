@@ -132,6 +132,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   }
 
   const scene = new THREE.Scene();
+  patchAmbient(scene); // zones d'ambiance de chaque matériau éclairé, avant son premier rendu
   scene.background = new THREE.Color(0x0b0f22);
   // Brouillard de la couleur de l'horizon du ciel : au loin, le sol se fond dans le ciel, sans bande noire entre
   // les deux. Le ciel (nuit, matin, jour selon l'heure) et le soleil : daylight.js.
@@ -470,7 +471,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       const st = nearSeat();
       if (st) text = seatTaken(st.id) ? 'Place occupée' : `E : s’asseoir (${placeOf(st)})`;
     }
-    hint.textContent = text;
+    if (hint.textContent !== text) hint.textContent = text; // appelé à chaque image : on n'écrit que si ça change
     hint.classList.toggle('hidden', !text || board.isOpen() || !!edit);
     hint.classList.toggle('seated', seated); // reste affichée tant qu'on est assis : en bas, discrète
   }
@@ -538,7 +539,6 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     const focus = edit ? office.boxCenter(edit.b) : { x: toMeters(me.x), z: toMeters(me.y) };
     lightPool.update(dt, focus.x, focus.z, edit ? edit.b : boxAt(me.x, me.y));
     daylight.update(dt, focus.x, focus.z);
-    patchAmbient(scene); // nouveaux matériaux (meubles, personnages) : zones d'ambiance avant leur premier rendu
     renderer.info.reset();
     if (graphics.bloom) composer.render(dt);
     else renderer.render(scene, camera); // sans halo : une seule passe, tons et couleurs appliqués par le moteur
