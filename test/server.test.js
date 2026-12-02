@@ -584,6 +584,9 @@ test('appareils rattachés : depuis une adresse autorisée ou par invitation, il
     const inv = await as('10.1.2.3', '/api/devices', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: both }, body: '{"op":"invite"}' });
     const { token } = await inv.json();
     const page = await as('172.16.0.5', `/rattacher?t=${token}`);
+    // no-referrer ferait envoyer « Origin: null » au POST du formulaire, refusé : la page doit laisser passer l'origine
+    assert.equal(page.headers.get('referrer-policy'), 'same-origin');
+    assert.equal((await as('172.16.0.5', `/rattacher?t=${token}`, { method: 'POST', headers: { Origin: 'null' } })).status, 403);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<form method="post"/);
     assert.equal((await as('172.16.0.5', `/rattacher?t=${token}`, { method: 'POST', headers: { Origin: 'https://ailleurs.example' } })).status, 403);
