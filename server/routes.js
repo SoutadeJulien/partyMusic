@@ -21,6 +21,11 @@
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
 //   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
 //   POST /api/chat        { channel, text }    message dans un salon -> 429 trop rapide ou salon inconnu (événement chat)
+//   GET  /api/devices                          -> 200 { enabled, admin, devices: [{ id, label, via, since, seen, mine }] } (liste : admin seulement)
+//   POST /api/devices     { op: 'invite' }     -> 200 { token } (lien /rattacher?t=token) | 429 trop d'invitations en attente
+//                         { op: 'remove', id } -> 204 | 409 inconnu ; 409 { error: 'disabled' } sans liste blanche
+//                         admin seulement (403 sinon) : depuis une adresse de la liste, ou appareil rattaché par elle
+//   GET  /rattacher?t=…   page qui propose de rattacher ce navigateur ; POST /rattacher?t=… : rattache (même origine)
 //   POST /api/channel     { op: 'create', name } | { op: 'rename', id, name } | { op: 'delete', id }
 //                         -> 409 { error: 'unknown' | 'default' | 'full' }, 429 { error: 'slow' } (événement channels)
 //   WS   /api/audio       paquets Opus binaires (voir room.relayAudio)
@@ -33,6 +38,7 @@ import { acceptUpgrade, serveWebSocket } from './websocket.js';
 import { SCREEN_PACKET_MAX, SCREEN_QUALITIES, DEFAULT_SCREEN_QUALITY, BOARD_COUNT } from '../public/shared.js';
 import * as v from './validate.js';
 import { ALLOWLIST, DEV } from './config.js';
+import { INVITE_PATH } from './devices.js';
 
 const SMALL = 256; // octets : la plupart des messages tiennent largement
 
@@ -141,13 +147,20 @@ const ACTIONS = {
   },
 };
 
-export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
-  // Liste blanche d'IP : une adresse inconnue ne voit rien du site (pas même la page de connexion).
+/** Page d'un lien d'invitation : un bouton, pour que l'aperçu automatique d'un lien (chat, mail) ne le consomme pas. */
+const invitePage = (token) => `<!doctype html><html lang="fr"><meta charset="utf-8"><title>partyMusic : rattacher cet appareil</title>
+<h1>Rattacher cet appareil</h1>
+<p>Ce lien autorise ce navigateur à ouvrir partyMusic, quelle que soit ton adresse IP. Il ne sert qu'une fois.</p>
+<form method="post" action="${INVITE_PATH}?t=${encodeURIComponent(token)}"><button>Rattacher ce navigateur</button></form>`;
+
+export function createRoutes({ room, statics, devices, allowlist = ALLOWLIST }) {
+  // Liste blanche d'IP : une adresse inconnue ne voit rien du site (pas même la page de connexion),
+  // sauf depuis un appareil rattaché (cookie pm_device, voir devices.js).
   const refused = new Map(); // ip -> dernier refus journalisé (une ligne par minute et par adresse)
   const allowed = (req) => {
     if (!allowlist) return true;
     const ip = clientIp(req);
-    if (allowlist.allows(ip)) return true;
+    if (allowlist.allows(ip) || devices.of(req)) return true;
     const now = Date.now();
     if (now - (refused.get(ip) ?? 0) > 60_000) {
       refused.set(ip, now);
@@ -178,7 +191,36 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
     else if (twin) return send(res, 409, { error: `« ${name} » est déjà dans la salle : choisis un autre prénom (ou ajoute une initiale).` });
     if (room.isFull()) return send(res, 503, { error: 'La salle est pleine.' });
     const l = room.join(name, ip, { quiet: (!!old && same(old)) || (!!twin && twin.ip === ip) });
-    return send(res, 200, { id: l.id, name: l.name }, { 'Set-Cookie': sessionCookie(l.token) });
+    const device = allowlist && devices.onJoin(req, l.name, { ipAllowed: allowlist.allows(ip) });
+    return send(res, 200, { id: l.id, name: l.name }, { 'Set-Cookie': [sessionCookie(l.token), ...(device ? [device] : [])] });
+  }
+
+  // Gérer l'accès (inviter, retirer) : depuis une adresse de la liste, ou depuis un appareil rattaché par elle
+  // (l'adresse peut avoir changé depuis). Un appareil invité ne peut pas inviter à son tour.
+  const isAdmin = (req) => !!allowlist && (allowlist.allows(clientIp(req)) || devices.of(req)?.via === 'IP');
+
+  async function devicesRoute(req, res, me) {
+    const admin = isAdmin(req);
+    if (req.method === 'GET') return send(res, 200, { enabled: !!allowlist, admin, devices: admin ? devices.list(req) : [] });
+    const body = await readJson(req, SMALL);
+    if (!allowlist) return send(res, 409, { error: 'disabled' });
+    if (!admin) return send(res, 403, { error: 'admin' });
+    if (body?.op === 'invite') {
+      const token = devices.invite(me.name);
+      return token ? send(res, 200, { token }) : send(res, 429, { error: 'invites' });
+    }
+    if (body?.op === 'remove') return devices.remove(body.id) ? send(res, 204) : send(res, 409, { error: 'unknown' });
+    return send(res, 400, { error: 'bad request' });
+  }
+
+  /** Lien d'invitation : GET montre un bouton, POST (même origine) rattache le navigateur et ouvre le site. */
+  function invite(req, res, token) {
+    if (!allowlist) return send(res, 302, '', { Location: '/' });
+    if (req.method === 'GET') return send(res, 200, invitePage(token), { 'Content-Type': 'text/html; charset=utf-8' });
+    if (req.method !== 'POST' || !sameOrigin(req)) return send(res, 403, 'Requête refusée.');
+    const cookie = devices.redeem(token);
+    if (!cookie) return send(res, 410, 'Lien d’invitation inconnu, déjà utilisé ou expiré : demandes-en un nouveau.');
+    return send(res, 303, '', { Location: '/', 'Set-Cookie': cookie });
   }
 
   function events(req, res, me) {
@@ -200,6 +242,7 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
 
     if (req.method === 'GET' && url === '/api/me') return send(res, 200, { id: me.id, name: me.name, x: me.x, y: me.y });
     if (req.method === 'GET' && url === '/api/events') return events(req, res, me);
+    if ((req.method === 'GET' || post) && url === '/api/devices') return devicesRoute(req, res, me);
     if (post && url === '/api/leave') {
       room.remove(me);
       return send(res, 200, { ok: true }, { 'Set-Cookie': clearedSessionCookie() });
@@ -212,7 +255,13 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
   }
 
   function onRequest(req, res) {
-    if (!allowed(req)) return send(res, 403, `Accès réservé : ton adresse IP (${clientIp(req)}) n'est pas autorisée.`);
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === INVITE_PATH) return invite(req, res, u.searchParams.get('t') || '');
+    if (!allowed(req)) {
+      return send(res, 403, `Accès réservé : ton adresse IP (${clientIp(req)}) n'est pas autorisée.
+` +
+        'Demande un lien d’invitation à l’administrateur de partyMusic pour rattacher ce navigateur.');
+    }
     handle(req, res).catch((err) => {
       if (res.headersSent) return;
       send(res, err instanceof HttpError ? err.status : 400, { error: 'bad request' });
@@ -247,6 +296,7 @@ export function createRoutes({ room, statics, allowlist = ALLOWLIST }) {
 
   return { onRequest, onUpgrade, sweep(now) {
     guard.sweep(now);
+    devices.sweep(now);
     for (const [ip, t] of refused) if (now - t > 60_000) refused.delete(ip);
   } };
 }

@@ -46,6 +46,10 @@ export const api = {
   look: (look) => post('/api/look', { look }),
   /** Message de chat. Résout avec la réponse : 429 si trop rapide. */
   chat: (channel, text) => post('/api/chat', { channel, text }),
+  /** Appareils rattachés : { enabled, devices }. */
+  devices: () => fetch('/api/devices', { credentials: 'same-origin' }),
+  /** { op: 'invite' } -> { token } | { op: 'remove', id }. Résout avec la réponse. */
+  device: (op) => post('/api/devices', op),
   /** Salons : { op: 'create', name } | { op: 'rename', id, name } | { op: 'delete', id }. Résout avec la réponse. */
   channel: (op) => post('/api/channel', op),
 };

@@ -1,7 +1,7 @@
 // Données gardées d'un redémarrage à l'autre : base SQLite (node:sqlite, intégré à Node 22.13+ : aucun
 // paquet à compiler) dans DATA_DIR, dossier exclu du dépôt et du rsync de déploiement.
 // Aujourd'hui : les noms et les thèmes de décoration des box, l'allure choisie par chacun (liée au prénom),
-// et les sessions ouvertes (un redémarrage du serveur ne déconnecte personne).
+// les sessions ouvertes (un redémarrage du serveur ne déconnecte personne), les appareils rattachés et les invitations.
 // Les fichiers et liens déposés iront ici aussi (fichiers dans DATA_DIR/files).
 //
 // Sans node:sqlite (Node trop ancien), le serveur démarre quand même : les données restent en mémoire.
@@ -60,6 +60,19 @@ const MIGRATIONS = [
      ip TEXT NOT NULL,            -- adresse à la connexion
      since INTEGER NOT NULL       -- ouverture (ms depuis 1970) : expire après SESSION_MAX_AGE
    )`,
+  `CREATE TABLE devices (
+     token TEXT PRIMARY KEY,      -- empreinte SHA-256 du jeton d'appareil (le jeton n'est que dans le cookie)
+     id TEXT NOT NULL UNIQUE,     -- identifiant public (pour le retirer)
+     label TEXT NOT NULL,         -- dernier prénom utilisé depuis cet appareil
+     via TEXT NOT NULL,           -- comment il a été rattaché : « IP » ou le prénom de qui l'a invité
+     since INTEGER NOT NULL,      -- rattachement (ms depuis 1970)
+     seen INTEGER NOT NULL        -- dernière connexion : oublié après DEVICE_MAX_AGE sans visite
+   );
+   CREATE TABLE device_invites (
+     token TEXT PRIMARY KEY,      -- empreinte SHA-256 du jeton du lien
+     by TEXT NOT NULL,            -- qui a créé le lien
+     until INTEGER NOT NULL       -- expiration (ms depuis 1970)
+   )`,
 ];
 
 const THEME_KEYS = new Set(BOX_THEMES.map(([k]) => k));
@@ -91,6 +104,7 @@ function migrate(db) {
 /** Stockage en mémoire : même interface, rien n'est gardé (Node sans node:sqlite). */
 function memoryStore() {
   const names = new Map(), looks = new Map(), themes = new Map(), layouts = new Map(), sessions = new Map();
+  const devices = new Map(), invites = new Map(); // empreinte -> ligne
   const channels = new Map([[CHAT_DEFAULT_CHANNEL, { id: CHAT_DEFAULT_CHANNEL, name: 'général' }]]);
   const messages = []; // { id, channel, author, text, at }
   let nextChannel = CHAT_DEFAULT_CHANNEL + 1, nextMessage = 1;
@@ -124,6 +138,20 @@ function memoryStore() {
     saveSession(token, s) { sessions.set(tokenKey(token), { id: s.id, name: s.name, ip: s.ip, since: s.since }); },
     deleteSession(token) { sessions.delete(tokenKey(token)); },
     deleteSessionsBefore(since) { for (const [k, s] of sessions) if (s.since < since) sessions.delete(k); },
+    device: (token) => { const d = devices.get(tokenKey(token)); return d ? { ...d } : undefined; },
+    addDevice(token, d) { devices.set(tokenKey(token), { ...d }); },
+    touchDevice(token, label, seen) { const d = devices.get(tokenKey(token)); if (d) Object.assign(d, { label, seen }); },
+    devices: () => [...devices.values()].sort((a, b) => a.since - b.since).map((d) => ({ ...d })),
+    deleteDevice(id) { for (const [k, d] of devices) if (d.id === id) return devices.delete(k); return false; },
+    deleteDevicesSeenBefore(seen) { for (const [k, d] of devices) if (d.seen < seen) devices.delete(k); },
+    addInvite(token, by, until) { invites.set(tokenKey(token), { by, until }); },
+    takeInvite(token, now) {
+      const k = tokenKey(token), i = invites.get(k);
+      invites.delete(k);
+      return i && i.until > now ? { ...i } : undefined;
+    },
+    countInvites: (now) => [...invites.values()].filter((i) => i.until > now).length,
+    deleteInvitesBefore(until) { for (const [k, i] of invites) if (i.until < until) invites.delete(k); },
     close() {},
   };
 }
@@ -170,6 +198,16 @@ export function createStore(dir) {
     saveSession: db.prepare('INSERT OR REPLACE INTO sessions (token, id, name, ip, since) VALUES (?, ?, ?, ?, ?)'),
     deleteSession: db.prepare('DELETE FROM sessions WHERE token = ?'),
     deleteSessionsBefore: db.prepare('DELETE FROM sessions WHERE since < ?'),
+    device: db.prepare('SELECT id, label, via, since, seen FROM devices WHERE token = ?'),
+    addDevice: db.prepare('INSERT INTO devices (token, id, label, via, since, seen) VALUES (?, ?, ?, ?, ?, ?)'),
+    touchDevice: db.prepare('UPDATE devices SET label = ?, seen = ? WHERE token = ?'),
+    devices: db.prepare('SELECT id, label, via, since, seen FROM devices ORDER BY since'),
+    deleteDevice: db.prepare('DELETE FROM devices WHERE id = ?'),
+    deleteDevicesSeenBefore: db.prepare('DELETE FROM devices WHERE seen < ?'),
+    addInvite: db.prepare('INSERT INTO device_invites (token, by, until) VALUES (?, ?, ?)'),
+    takeInvite: db.prepare('DELETE FROM device_invites WHERE token = ? RETURNING by, until'),
+    countInvites: db.prepare('SELECT COUNT(*) AS n FROM device_invites WHERE until > ?'),
+    deleteInvitesBefore: db.prepare('DELETE FROM device_invites WHERE until < ?'),
     history: db.prepare('SELECT id, channel, author, text, at FROM (SELECT * FROM chat_messages WHERE channel = ? ORDER BY id DESC LIMIT ?) ORDER BY id'),
   };
   const row = (r) => (r ? { ...r } : r); // objets sans prototype de node:sqlite -> objets ordinaires (JSON, tests)
@@ -242,6 +280,25 @@ export function createStore(dir) {
     deleteSession: (token) => { q.deleteSession.run(tokenKey(token)); },
     /** Oublie les sessions ouvertes avant cette date (expirées). */
     deleteSessionsBefore: (since) => { q.deleteSessionsBefore.run(since); },
+    /** Appareil rattaché à ce jeton : { id, label, via, since, seen }, ou undefined. */
+    device: (token) => row(q.device.get(tokenKey(token))),
+    addDevice: (token, d) => { q.addDevice.run(tokenKey(token), d.id, d.label, d.via, d.since, d.seen); },
+    /** Dernière connexion depuis cet appareil (prénom utilisé, date). */
+    touchDevice: (token, label, seen) => { q.touchDevice.run(label, seen, tokenKey(token)); },
+    /** Appareils rattachés, du plus ancien au plus récent (sans les jetons). */
+    devices: () => q.devices.all().map(row),
+    deleteDevice: (id) => q.deleteDevice.run(id).changes > 0,
+    /** Oublie les appareils qui ne sont pas revenus depuis cette date. */
+    deleteDevicesSeenBefore: (seen) => { q.deleteDevicesSeenBefore.run(seen); },
+    addInvite: (token, by, until) => { q.addInvite.run(tokenKey(token), by, until); },
+    /** Consomme une invitation (usage unique) : { by, until } si elle existait et n'avait pas expiré, sinon undefined. */
+    takeInvite(token, now) {
+      const i = row(q.takeInvite.get(tokenKey(token)));
+      return i && i.until > now ? i : undefined;
+    },
+    /** Invitations encore valables. */
+    countInvites: (now) => q.countInvites.get(now).n,
+    deleteInvitesBefore: (until) => { q.deleteInvitesBefore.run(until); },
     close: () => db.close(),
   };
 }

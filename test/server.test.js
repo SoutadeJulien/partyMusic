@@ -552,3 +552,67 @@ test('présence : arrivée et départ annoncés aux autres, pas une simple recon
   assert.deepEqual(await a.next('presence', (d) => d.id === b2.id), { op: 'leave', id: b2.id, name: 'Arrivant' });
   a.close(); b.close?.(); b2.close?.();
 });
+
+test('appareils rattachés : depuis une adresse autorisée ou par invitation, ils passent la liste blanche ailleurs', async () => {
+  const { parseAllowlist } = await import('../server/allowlist.js');
+  const guarded = createApp({ allowlist: parseAllowlist('10.1.0.0/16') });
+  await new Promise((r) => guarded.server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${guarded.server.address().port}`;
+  const cookieOf = (res, name) => res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))?.split(';')[0];
+  const as = (ip, path, init = {}) => fetch(`${url}${path}`, { redirect: 'manual', ...init, headers: { Origin: url, ...init.headers, 'X-Real-IP': ip } });
+  const join = (ip, name, cookie = '') => as(ip, '/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie },
+    body: JSON.stringify({ name, code: 'test2345' }) });
+  try {
+    // connexion depuis une adresse autorisée : l'appareil est rattaché (cookie pm_device, Lax, tout le site)
+    const first = await join('10.1.2.3', 'Alice');
+    assert.equal(first.status, 200);
+    const raw = first.headers.getSetCookie().find((c) => c.startsWith('pm_device='));
+    assert.match(raw, /HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=34560000/);
+    const device = cookieOf(first, 'pm_device');
+    const session = cookieOf(first, 'pm_session');
+    // l'adresse change : le même navigateur passe encore, un autre non
+    assert.equal((await as('192.168.9.9', '/', { headers: { cookie: device } })).status, 200);
+    assert.equal((await as('192.168.9.9', '/')).status, 403);
+    assert.equal((await as('192.168.9.9', '/', { headers: { cookie: 'pm_device=faux' } })).status, 403);
+    // une adresse hors liste ne rattache rien à la connexion
+    const outsider = await join('192.168.9.9', 'Zoé', device);
+    assert.equal(outsider.status, 200);
+    assert.equal(cookieOf(outsider, 'pm_device'), device); // l'appareil connu est seulement renouvelé
+
+    // invitation : créée par un connecté, page avec bouton (GET ne consomme pas), POST rattache, une seule fois
+    const both = `${device}; ${session}`;
+    const inv = await as('10.1.2.3', '/api/devices', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: both }, body: '{"op":"invite"}' });
+    const { token } = await inv.json();
+    const page = await as('172.16.0.5', `/rattacher?t=${token}`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<form method="post"/);
+    assert.equal((await as('172.16.0.5', `/rattacher?t=${token}`, { method: 'POST', headers: { Origin: 'https://ailleurs.example' } })).status, 403);
+    const ok = await as('172.16.0.5', `/rattacher?t=${token}`, { method: 'POST' });
+    assert.equal(ok.status, 303);
+    const invited = cookieOf(ok, 'pm_device');
+    assert.ok(invited);
+    assert.equal((await as('172.16.0.5', '/', { headers: { cookie: invited } })).status, 200);
+    // un appareil invité n'invite pas, ne voit pas la liste ; l'appareil rattaché par IP garde la main ailleurs
+    const bob = cookieOf(await join('172.16.0.5', 'Bob', invited), 'pm_session');
+    const asBob = { 'Content-Type': 'application/json', cookie: `${invited}; ${bob}` };
+    assert.equal((await as('172.16.0.5', '/api/devices', { method: 'POST', headers: asBob, body: '{"op":"invite"}' })).status, 403);
+    assert.deepEqual(await (await as('172.16.0.5', '/api/devices', { headers: asBob })).json(), { enabled: true, admin: false, devices: [] });
+    const elsewhere = await as('192.168.9.9', '/api/devices', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: both }, body: '{"op":"invite"}' });
+    assert.equal(elsewhere.status, 200);
+    assert.equal((await as('172.16.0.6', `/rattacher?t=${token}`, { method: 'POST' })).status, 410); // déjà servi
+    assert.equal((await as('172.16.0.6', '/rattacher?t=inconnu', { method: 'POST' })).status, 410);
+
+    // liste et retrait : l'appareil retiré est refusé aussitôt
+    const listed = await (await as('10.1.2.3', '/api/devices', { headers: { cookie: both } })).json();
+    assert.equal(listed.enabled, true);
+    assert.equal(listed.admin, true);
+    assert.deepEqual(listed.devices.map((d) => [d.via, d.label, d.mine]), [['IP', 'Zoé', true], ['Alice', 'Bob', false]]);
+    const rm = await as('10.1.2.3', '/api/devices', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: both },
+      body: JSON.stringify({ op: 'remove', id: listed.devices[1].id }) });
+    assert.equal(rm.status, 204);
+    assert.equal((await as('172.16.0.5', '/', { headers: { cookie: invited } })).status, 403);
+  } finally {
+    guarded.server.closeAllConnections();
+    guarded.server.close();
+  }
+});
