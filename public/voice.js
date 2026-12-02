@@ -102,6 +102,37 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     deviceMenu(outSelect, 'audiooutput', applyOutput);
     if (savedDevice('audiooutput')) applyOutput(savedDevice('audiooutput'));
   }
+  // ---------- volume de chaque personne (mémorisé par nom : l'id change à chaque visite) ----------
+  const PEER_KEY = 'pm_peer_volumes';
+  const peerVol = (() => { try { return JSON.parse(localStorage.getItem(PEER_KEY)) || {}; } catch { return {}; } })();
+  const nameOf = new Map(); // id -> nom
+  const peerVolume = (id) => peerVol[nameOf.get(id)] ?? 1;
+  const peersBox = el('div', { className: 'peer-volumes' });
+  let peersKey = '';
+  function renderPeers(list) {
+    const key = list.map((p) => `${p.id} ${p.name}`).join('|');
+    if (key === peersKey) return; // la liste arrive à chaque déplacement : on ne refait rien pendant un réglage
+    peersKey = key;
+    peersBox.replaceChildren(list.length ? el('p', { className: 'note muted' }, 'Voix de chacun (double-clic : 100 %)')
+      : el('p', { className: 'note muted' }, "Personne d'autre ici : le volume de chacun se règle ici."));
+    for (const { name } of list) {
+      const out = el('output');
+      const r = el('input', { type: 'range', min: '0', max: '2', step: '0.05', value: String(peerVol[name] ?? 1) });
+      r.setAttribute('aria-label', `Volume de la voix de ${name}`);
+      const show = () => { out.textContent = `${Math.round(+r.value * 100)} %`; };
+      const save = () => {
+        if (+r.value === 1) delete peerVol[name]; else peerVol[name] = +r.value;
+        localStorage.setItem(PEER_KEY, JSON.stringify(peerVol));
+        show();
+      };
+      r.oninput = save;
+      r.onchange = () => r.blur();
+      r.ondblclick = () => { r.value = '1'; save(); };
+      show();
+      peersBox.append(el('label', { className: 'slider', title: `Volume de ${name}, rien que pour toi` }, el('span', { className: 'peer-name' }, name), r, out));
+    }
+  }
+  renderPeers([]);
   volumeSlot.append(
     el('label', { className: 'slider', title: 'Le micro utilisé pour parler' }, 'Micro', micSelect),
     ...(outputSelectable() ? [el('label', { className: 'slider', title: 'Casque ou haut-parleurs : musique, voix et écrans' }, 'Sortie', outSelect)] : []),
@@ -109,6 +140,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     el('label', { className: 'slider', title: 'Monte-le si ton micro capte le bruit de fond ; la barre montre ton niveau' }, 'Seuil',
       el('span', { className: 'mic-gate' }, gate, el('span', { className: 'mic-level' }, levelBar, gateMark))),
     el('label', { className: 'slider', title: 'Filtre les bruits de fond de ton micro (clavier, ventilateur…)' }, 'Anti-bruit', noise),
+    peersBox,
   );
   const render = () => {
     btn.classList.toggle('on', !!encoder);
@@ -237,7 +269,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
       const o = getPeer(id);
       if (!o || now - v.last > 30_000) { drop(id); continue; } // parti, ou silencieux depuis longtemps
       const dx = o.x - me.x, dy = o.y - me.y;
-      v.gain.gain.setTargetAtTime(voiceVolumeBetween(me, o), ctx.currentTime, 0.08);
+      v.gain.gain.setTargetAtTime(voiceVolumeBetween(me, o) * peerVolume(id), ctx.currentTime, 0.08);
       const right = dx * Math.cos(getYaw()) - dy * Math.sin(getYaw()); // vers la droite de l'écran
       const pan = sameBox(me, o) ? 0 : Math.max(-1, Math.min(1, right / 300)) * 0.8;
       v.pan.pan.setTargetAtTime(pan, ctx.currentTime, 0.08);
@@ -256,6 +288,13 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     /** Ouvre ou coupe le micro. */
     setMic,
     isOn: () => !!encoder,
+    /** Personnes présentes (événement peers) : un réglage de volume pour chacune des autres. */
+    setPeople(list) {
+      const others = list.filter((p) => p.id !== myId()).sort((a, b) => a.name.localeCompare(b.name));
+      nameOf.clear();
+      for (const p of others) nameOf.set(p.id, p.name);
+      renderPeers(others);
+    },
     /** Paquet de voix reçu du serveur. */
     receive(id, bytes) {
       const v = voiceOf(id);

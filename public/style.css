@@ -230,6 +230,11 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 
 .slider { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }
 .slider input { flex: 1; min-width: 90px; }
+/* volume de la voix de chacun */
+.peer-volumes { display: flex; flex-direction: column; gap: 6px; }
+.peer-volumes .note { margin: 4px 0 0; }
+.peer-name { width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peer-volumes output { width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
 /* seuil du micro : le curseur, avec sous lui le niveau du micro et le repère du seuil */
 .mic-gate { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .mic-gate input { width: 100%; margin: 0; }
