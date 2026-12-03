@@ -88,6 +88,16 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     };
     video.addEventListener('playing', () => { if (players.get(channel) === p && p.state !== 'error') { p.state = 'playing'; refresh(); } });
     video.addEventListener('error', fail);
+    // Une chaîne est en direct, et la même pour tout le box : pas de pause. Le navigateur en met une en fermant le lecteur
+    // détaché (Picture-in-Picture), ou en le déplaçant dans la page : on repart aussitôt, au direct (pas en différé).
+    const resume = () => {
+      if (players.get(channel) !== p || p.state === 'error' || !video.paused) return;
+      const live = p.hls?.liveSyncPosition;
+      if (Number.isFinite(live) && live - video.currentTime > 3) video.currentTime = live;
+      video.play().catch(() => {});
+    };
+    video.addEventListener('pause', () => setTimeout(resume, 0));
+    video.addEventListener('leavepictureinpicture', () => setTimeout(resume, 0));
     const url = channelUrl(channel);
     if (Hls.isSupported()) {
       // Bon débit d'emblée : estimation de départ à 8 Mbit/s (au lieu de 0,5), pour commencer en haute définition plutôt
