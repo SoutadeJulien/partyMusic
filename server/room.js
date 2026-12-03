@@ -8,7 +8,7 @@ import { OFFLINE_GRACE, SESSION_MAX_AGE } from './config.js';
 import {
   AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
   BOX_NAMES, DEFAULT_BOX_THEMES, TV_OFF, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, DEFAULT_SCREEN_QUALITY, screenBytes, boxAt, voiceReaches,
-  CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL, BOXES, BOX_SEAT_MAX, defaultLayout, boxSeats, sameSeat, channelTvs,
+  CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL, BOXES, BOX_SEAT_MAX, defaultLayout, boxSeats, sameSeat, channelTvs, boardSlots, boxBoardId,
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
@@ -129,6 +129,15 @@ export function createRoom({ store }) {
     if (dj === l.id) setDj(null);
     peersDirty = true;
     releaseEmpty();
+  }
+
+  /** Efface un tableau pour tout le monde (tableau enlevé de l'aménagement). */
+  function clearBoard(b) {
+    if (!boards[b].items.length) return;
+    boards[b].items = [];
+    boards[b].coords = 0;
+    store.clearBoard(b);
+    broadcast('board', { op: 'clear', b });
   }
 
   /**
@@ -344,12 +353,15 @@ export function createRoom({ store }) {
     setBoxLayout(l, { box, layout }) {
       if (boxAt(l.x, l.y) !== box || !l.limits.boxLayout()) return false;
       const before = boxSeats(layoutOf(box), boxThemes[box]);
+      const slotsBefore = boardSlots(layoutOf(box)), slotsAfter = boardSlots(layout ?? defaultLayout(BOXES[box].side));
       boxLayouts[box] = layout;
       store.setBoxLayout(box, layout, l.name);
       reseat(box, before);
       peersDirty = true;
       broadcast('boxlayout', { box, layout, by: l.name, byId: l.id });
       fitTvs(box);
+      // un tableau blanc enlevé emporte sa page : un tableau reposé à cet emplacement repart d'une page blanche
+      for (const n of slotsBefore) if (!slotsAfter.has(n)) clearBoard(boxBoardId(box, n));
       return true;
     },
 

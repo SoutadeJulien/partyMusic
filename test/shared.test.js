@@ -153,8 +153,8 @@ test('télé : chaînes nommées, en HTTPS (page en HTTPS, CSP connect-src https
     assert.equal(l.items.filter((it) => LAYOUT_ITEMS[it.k].screen === 'channel').length, 0); // à ajouter soi-même
     assert.equal(l.items.filter((it) => it.k === 'shareTvWall').length, 1);
   }
-  const { wallMount, WALL_TV_DEPTH, BOX_W, BOX_D } = await import('../public/shared.js');
-  const h = WALL_TV_DEPTH / 2;
+  const { wallMount, WALL_DEPTH, BOX_W, BOX_D } = await import('../public/shared.js');
+  const h = WALL_DEPTH / 2;
   assert.deepEqual(wallMount({ u: 5, w: 0.7 }), { u: 5, w: h, r: 0 });
   assert.deepEqual(wallMount({ u: 10.2, w: 4 }), { u: BOX_W - h, w: 4, r: 6 });
   assert.deepEqual(wallMount({ u: 5, w: 8 }), { u: 5, w: BOX_D - h, r: 4 });

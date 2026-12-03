@@ -10,7 +10,7 @@
 //   S2 à gauche de la télé         u 0,15..1,15  w 0,1..1,1
 //   E1 cloison est, côté télé      u 9,15..10,9  w 0,15..3,1
 //   E2 cloison est, autre bout     u 9,15..10,9  w 5,35..8,2
-//   mur du fond (box du nord seulement, w = 0) : u 5..10,5, au-dessus des îlots
+// Les murs, eux, ne portent rien du thème : tableaux blancs, cadres, néons et télés y sont des objets de l'aménagement.
 // Tout ce qui est construit ici est fusionné par matériau : quelques commandes de dessin par box.
 import * as THREE from './vendor/three/three.module.min.js';
 import { mergeGeometries } from './vendor/three/utils/BufferGeometryUtils.js';
@@ -244,27 +244,6 @@ export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = t
       k.box(0.03, 0.03, 8.2, mat, 0.08, 0.06, 4.175);
       k.box(0.03, 0.03, 8.2, mat, 10.92, 0.06, 4.175);
     },
-    /** Image dessinée (cadre, affiche, bannière) : plan vertical en (u, y, w), tourné vers `face`. */
-    picture(draw, wm, hm, u, y, w, face = 'away', { bright = 0.8, px = 256, light = null } = {}) {
-      if (light) { // néon : il éclaire devant lui
-        const a = typeof face === 'number' ? face : ROT[face];
-        emitters.add({ x: X(u + Math.sin(a) * 0.45), y, z: Z(w + Math.cos(a) * 0.45), color: light, intensity: 4, range: 6, near: 0.1 }, tag);
-      }
-      const c = document.createElement('canvas');
-      c.width = px; c.height = Math.round((px * hm) / wm);
-      draw(c.getContext('2d'), c.width, c.height);
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
-      mat.color.setScalar(bright);
-      mat.userData.own = true;
-      mat.addEventListener('dispose', () => tex.dispose());
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(wm, hm), mat);
-      m.position.set(X(u), y, Z(w));
-      m.rotation.y = typeof face === 'number' ? face : ROT[face];
-      group.add(m);
-      return m;
-    },
     /** Ampoule ou flamme : petite sphère lumineuse. */
     bulb(color, u, y, w, r = 0.06) {
       emitters.add({ x: X(u), y, z: Z(w), color, intensity: 1.2 + r * 34, range: 3.5 + r * 32, near: r + 0.05 }, tag);
@@ -274,7 +253,7 @@ export function buildTheme(key, frame, rectObstacle, circleObstacle, { decor = t
 
   if (!decor) { // sans les meubles du thème : seulement son sol et son style de table
     const none = () => new THREE.Object3D();
-    for (const name of ['put', 'box', 'mesh', 'picture', 'bulb', 'rect', 'circle', 'ledStrips']) k[name] = none;
+    for (const name of ['put', 'box', 'mesh', 'bulb', 'rect', 'circle', 'ledStrips']) k[name] = none;
   }
   build(k);
   return { group: mergeByMaterial(group), style };
@@ -329,14 +308,9 @@ const planet = (k, color, u, y, w, r, ring = null) => {
 };
 const glowLike = (color) => Object.assign(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.2) }), { userData: { own: true } });
 
-/** Torche murale : manche et flamme. */
-function torch(k, u, w, y = 1.7) {
-  k.box(0.05, 0.4, 0.05, lit('#3b2a1a', 0.1), u, y - 0.2, w);
-  k.bulb('#ffb347', u, y + 0.06, w, 0.07);
-  k.bulb('#ff6a1a', u, y + 0.13, w, 0.045);
-}
+// ---------- dessins des objets muraux (furniture.js : LAYOUT_ITEMS du groupe « Aux murs ») ----------
 /** Bannière médiévale (rouge, or, blason). */
-const banner = (color) => (g, W, H) => {
+export const banner = (color) => (g, W, H) => {
   g.fillStyle = color;
   g.beginPath();
   g.moveTo(0, 0); g.lineTo(W, 0); g.lineTo(W, H); g.lineTo(W / 2, H * 0.86); g.lineTo(0, H);
@@ -350,7 +324,7 @@ const banner = (color) => (g, W, H) => {
   g.fill();
 };
 /** Affiche néon : contour lumineux et texte. */
-const neonSign = (text, color) => (g, W, H) => {
+export const neonSign = (text, color) => (g, W, H) => {
   g.fillStyle = '#0c0a14';
   g.fillRect(0, 0, W, H);
   g.shadowColor = color;
@@ -364,7 +338,9 @@ const neonSign = (text, color) => (g, W, H) => {
   g.textBaseline = 'middle';
   g.fillText(text, W / 2, H * 0.53, W * 0.85);
 };
-const galaxy = (g, W, H) => {
+export const galaxy = (g, W, H) => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   g.fillStyle = '#05061a';
   g.fillRect(0, 0, W, H);
   const grd = g.createRadialGradient(W * 0.5, H * 0.5, 0, W * 0.5, H * 0.5, W * 0.45);
@@ -373,16 +349,17 @@ const galaxy = (g, W, H) => {
   grd.addColorStop(1, 'rgba(10,10,40,0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, W, H);
-  for (let i = 0; i < 120; i++) { g.fillStyle = `rgba(255,255,255,${Math.random()})`; g.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5); }
+  for (let i = 0; i < 120; i++) { g.fillStyle = `rgba(255,255,255,${rnd()})`; g.fillRect(rnd() * W, rnd() * H, 1.5, 1.5); }
 };
-const painting = (palette) => (g, W, H) => { // toile abstraite
+export const painting = (palette, seed = 1) => (g, W, H) => { // toile abstraite
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   g.fillStyle = palette[0];
   g.fillRect(0, 0, W, H);
   for (let i = 0; i < 7; i++) {
     g.fillStyle = palette[1 + (i % (palette.length - 1))];
     g.globalAlpha = 0.85;
     g.beginPath();
-    g.arc(Math.random() * W, Math.random() * H, H * (0.1 + Math.random() * 0.3), 0, Math.PI * 2);
+    g.arc(rnd() * W, rnd() * H, H * (0.1 + rnd() * 0.3), 0, Math.PI * 2);
     g.fill();
   }
   g.globalAlpha = 1;
@@ -410,7 +387,6 @@ const THEMES = {
     for (const y of [0.47, 0.85, 1.22]) for (let i = 0; i < 3; i++) k.put(shelfItems[Math.floor(k.rnd() * shelfItems.length)], 10.55, 1.0 + i * 0.35, 'west', y, { shadow: false });
     k.rect(10.3, 0.8, 10.9, 2.0);
     k.put('trash', 9.4, 7.6, k.rnd() * 6);
-    if (k.north) k.put('painting', 7.2, 0.03, 'away', 1.55, { shadow: false });
   },
 
   // Parquet clair, plantes partout, salon bas sur tapis ovale.
@@ -447,10 +423,6 @@ const THEMES = {
     k.rect(9.75, 5.75, 10.9, 7.85);
     k.put('lampRound', 0.5, 0.5);
     k.bulb('#ffd59a', 0.5, 1.55, 0.5, 0.07);
-    if (k.north) {
-      k.picture(painting(['#2b1d2f', '#c2557a', '#f2b880', '#7a5ea8']), 1.3, 0.9, 6.3, 1.65, 0.03);
-      k.picture(painting(['#1d2a2f', '#e0a64a', '#5fa8a0', '#d8d0c0']), 1.3, 0.9, 8.1, 1.65, 0.03);
-    }
   },
 
   // Carrelage en damier, comptoir avec machine à café, mange-debout, viennoiseries.
@@ -476,7 +448,6 @@ const THEMES = {
     k.rect(9.8, 5.35, 10.9, 7.95);
     k.put('plantBush', 0.55, 0.55, k.rnd() * 6);
     k.circle(0.55, 0.55, 0.35);
-    if (k.north) k.picture(neonSign('CAFÉ', '#ffb347'), 2.2, 0.8, 7.2, 1.75, 0.03, 'away', { bright: 1.0, light: '#ffb347' });
   },
 
   // Parquet sombre, bibliothèques le long des murs, fauteuil de lecture.
@@ -513,10 +484,6 @@ const THEMES = {
     k.put('tvModern', 10.6, 1.9, 'west', 0.5, { shadow: false });
     k.rect(10.3, 1.2, 10.9, 2.6);
     k.rect(9.8, 5.9, 10.9, 6.9);
-    if (k.north) {
-      k.picture(neonSign('GAME ON', '#d63cff'), 2.4, 0.8, 6.4, 1.8, 0.03, 'away', { bright: 1.0, light: '#d63cff' });
-      k.picture(neonSign('GG', '#2ad4ff'), 1.0, 0.8, 8.8, 1.8, 0.03, 'away', { bright: 1.0, light: '#2ad4ff' });
-    }
   },
 
   // Sol étoilé, planètes, cristaux lumineux, table blanche au liseré bleu.
@@ -534,8 +501,6 @@ const THEMES = {
       k.box(0.3, 0.9, 0.3, lit('#2b3245', 0.15), u, 0.45, w);
       k.circle(u, w, 0.25);
     }
-    if (k.north) k.picture(galaxy, 3.0, 1.6, 7.2, 1.6, 0.03, 'away', { bright: 1.0, light: '#7a6cff' });
-    else k.picture(galaxy, 2.4, 1.3, 2.1, 1.6, 8.3, 'tv', { bright: 1.0, light: '#7a6cff' });
   },
 
   // Dalles de pierre, table à tréteaux, bannières, torches, cheminée, chaudron et caisses.
@@ -555,11 +520,6 @@ const THEMES = {
     k.put('crate', 10.5, 0.6, 0.2, propSize('crate').y, { shadow: false });
     k.rect(10.1, 0.25, 10.9, 2.45);
     k.rect(10.05, 5.65, 10.9, 7.1);
-    // bannières sur le mur est (la cloison ouest porte le tableau blanc), de part et d'autre de la torche
-    for (const w of [3.1, 5.3]) k.picture(banner(w === 3.1 ? '#1d4ed8' : '#9d0208'), 0.6, 1.2, 10.83, 1.75, w, 'west', { bright: 0.85 });
-    torch(k, 0.12, 6.4);
-    torch(k, 10.88, 4.2);
-    if (k.north) { k.picture(banner('#9d0208'), 0.7, 1.4, 6.4, 1.7, 0.03); k.picture(banner('#1d4ed8'), 0.7, 1.4, 8.0, 1.7, 0.03); torch(k, 7.2, 0.1); }
   },
 
   // Planches chaudes, cheminée, canapé et fauteuils sur tapis rond, lampadaire.
@@ -579,6 +539,5 @@ const THEMES = {
     k.rect(9.8, 0.7, 10.9, 2.9);
     k.put('coatRack', 0.5, 0.5);
     k.circle(0.5, 0.5, 0.25);
-    if (k.north) { k.put('frameA', 6.4, 0.08, 'away', 1.2, { shadow: false }); k.put('frameB', 8.0, 0.06, 'away', 1.5, { shadow: false }); }
   },
 };

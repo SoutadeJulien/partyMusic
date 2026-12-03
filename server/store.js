@@ -76,7 +76,7 @@ const MIGRATIONS = [
    )`,
   `CREATE TABLE board_items (
      id INTEGER PRIMARY KEY AUTOINCREMENT, -- ordre de tracé
-     board INTEGER NOT NULL,      -- 0 : hall, 1 + b : box b (BOARD_COUNT, shared.js)
+     board INTEGER NOT NULL,      -- 0 : hall, puis les tableaux des box (boxBoardId, BOARD_COUNT : shared.js)
      item TEXT NOT NULL           -- JSON, voir validBoardItem
    );
    CREATE INDEX board_items_board ON board_items (board, id)`,
@@ -92,6 +92,18 @@ const MIGRATIONS = [
       try { l = JSON.parse(layout); } catch { continue; }
       if (!Array.isArray(l?.items) || l.items.length >= LAYOUT_MAX_ITEMS || l.items.some((it) => it?.k === 'shareTv' || it?.k === 'shareTvWall')) continue;
       l.items.push({ ...defaultLayout(BOXES[box]?.side ?? -1).items.find((it) => it.k === 'shareTvWall') });
+      save.run(JSON.stringify(l), box);
+    }
+  },
+  // Le tableau blanc, fixé à la cloison ouest jusque-là, est devenu un objet de l'aménagement (celui d'origine l'a, à
+  // l'emplacement 0 : sa page reste la même) : les box déjà réaménagés le reçoivent, à la même place, une seule fois.
+  (db) => {
+    const save = db.prepare('UPDATE box_layouts SET layout = ? WHERE box = ?');
+    for (const { box, layout } of db.prepare('SELECT box, layout FROM box_layouts').all()) {
+      let l;
+      try { l = JSON.parse(layout); } catch { continue; }
+      if (!Array.isArray(l?.items) || l.items.length >= LAYOUT_MAX_ITEMS || l.items.some((it) => it?.k === 'whiteboard')) continue;
+      l.items.push({ ...defaultLayout(BOXES[box]?.side ?? -1).items.find((it) => it.k === 'whiteboard') });
       save.run(JSON.stringify(l), box);
     }
   },

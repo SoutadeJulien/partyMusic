@@ -3,7 +3,7 @@
 import {
   BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, CHAT_TEXT_MAX, CHAT_CHANNEL_MAX, BOX_THEMES, SKINS, HAIRS, CLOTHES, OUTFITS, SCALE_RANGE, DANCES, DANCE_POWERS, LIGHT_MODES,
   BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_ERASER_W, BOARD_TEXT_SIZES, BOARD_TEXT_MAX, BOARD_LINE_MAX,
-  BOX_W, BOX_D, BOX_SEAT_MAX, TV_CHANNELS, TV_OFF, LAYOUT_MAX_ITEMS, LAYOUT_ITEMS, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR, layoutSeats,
+  BOX_W, BOX_D, BOX_SEAT_MAX, TV_CHANNELS, TV_OFF, BOARDS_PER_BOX, LAYOUT_MAX_ITEMS, LAYOUT_ITEMS, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR, layoutSeats,
 } from '../public/shared.js';
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
@@ -115,6 +115,10 @@ export function validLayout(l) {
     if (it.k === 'table') {
       if (!TABLE_SIZES.includes(it.c)) return null;
       out.c = it.c;
+    }
+    if (LAYOUT_ITEMS[it.k].board) { // tableau blanc : un emplacement libre (sa page)
+      if (!Number.isInteger(it.n) || it.n < 0 || it.n >= BOARDS_PER_BOX || items.some((o) => LAYOUT_ITEMS[o.k].board && o.n === it.n)) return null;
+      out.n = it.n;
     }
     items.push(out);
   }
