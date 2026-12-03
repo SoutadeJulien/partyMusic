@@ -5,7 +5,7 @@ export const SECURITY_HEADERS = {
   'Content-Security-Policy':
     // blob: : textures intégrées aux modèles 3D, que le chargeur glTF lit par des URL blob locales ;
     // 'wasm-unsafe-eval' : compiler le WebAssembly de la réduction de bruit (n'autorise pas eval() en JavaScript) ;
-    // connect-src https: : la télé des box lit les flux des chaînes (TV_CHANNELS) chez leurs diffuseurs, dont les
+    // connect-src https: : la télé des box lit les flux des chaînes (tv-channels.json) chez leurs diffuseurs, dont les
     // segments et les publicités viennent de CDN qui changent : on ne peut pas en dresser la liste
     "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' blob: https:; " +
     "img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",

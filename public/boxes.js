@@ -6,8 +6,9 @@ import { $, el, setIcon } from './common.js';
 import { api } from './api.js';
 import { createScreens, screenSupported } from './screen.js';
 import { createBoxEditor } from './box-editor.js';
-import { createTv, channelLabel } from './tv.js';
-import { BOX_THEMES, BOXES, SCREEN_QUALITIES, TV_CHANNELS, TV_OFF } from './shared.js';
+import { createTv } from './tv.js';
+import { createGuide, channelName, zapFrom, defaultChannel } from './tv-guide.js';
+import { BOX_THEMES, BOXES, SCREEN_QUALITIES, TV_OFF } from './shared.js';
 
 const MUSIC_KEY = 'pm_boxMusic';
 
@@ -63,20 +64,26 @@ export function createBoxPanel({ ctx, room, notify, output }) {
     const r = await api.boxTv(box, n, channel).catch(() => null);
     if (!r?.ok) { notify('Télé : pas si vite, réessaie dans un instant.'); renderTv(); }
   }
-  const zap = (n, d) => { const c = channelOf(n); tune(n, c === TV_OFF ? lastChannels[n] ?? 0 : (c + d + TV_CHANNELS.length) % TV_CHANNELS.length); };
-  const power = (n) => tune(n, channelOf(n) === TV_OFF ? lastChannels[n] ?? 0 : TV_OFF);
+  // ‹ › : chaîne voisine dans le même pays ; marche : la dernière regardée sur cette télé
+  const zap = (n, d) => { const c = channelOf(n); tune(n, c === TV_OFF ? lastChannels[n] ?? defaultChannel() : zapFrom(c, d)); };
+  const power = (n) => tune(n, channelOf(n) === TV_OFF ? lastChannels[n] ?? defaultChannel() : TV_OFF);
+  let guideFor = 0; // télé pour laquelle le guide est ouvert
+  const guide = createGuide({ onPick: (c) => tune(guideFor, c) });
 
   const iconBtn = (name, title, onclick) => {
     const span = el('span');
     setIcon(span, name);
     return el('button', { type: 'button', title, onclick: (e) => { e.currentTarget.blur(); onclick(); } }, span);
   };
-  /** Ligne d'une télé du panneau : marche, ‹ chaîne ›, en grand. */
+  /** Ligne d'une télé du panneau : marche, ‹ chaîne (le guide) ›, en grand. */
   function tvRow(n) {
     const powerBtn = iconBtn('power', '', () => power(n));
-    const select = el('select', { ariaLabel: `Chaîne de la télé ${n + 1}, pour tout le box` },
-      ...TV_CHANNELS.map(([, genre], c) => el('option', { value: String(c), textContent: channelLabel(c), title: genre })));
-    select.onchange = () => { select.blur(); tune(n, +select.value); };
+    const select = el('button', { type: 'button', className: 'tv-pick', title: 'Choisir la chaîne (recherche, pays, langue, thème), pour tout le box',
+      onclick: (e) => {
+        e.currentTarget.blur();
+        guideFor = n;
+        guide.open(channelOf(n), room.channelTvs(box).length > 1 ? `Chaînes · télé ${n + 1}` : 'Chaînes');
+      } });
     const row = el('div', { className: 'row tv-row' },
       el('span', { className: 'tv-num muted', textContent: String(n + 1), title: `Télé ${n + 1} (ordre de l'aménagement)` }),
       powerBtn,
@@ -101,7 +108,7 @@ export function createBoxPanel({ ctx, room, notify, output }) {
       powerBtn.classList.toggle('on', on);
       powerBtn.setAttribute('aria-pressed', String(on));
       powerBtn.title = on ? 'Éteindre cette télé, pour tout le box' : 'Allumer cette télé, pour tout le box (le son se règle juste dessous)';
-      select.value = String(on ? channel : lastChannels[n] ?? 0);
+      select.textContent = on ? channelName(channel) : 'Choisir une chaîne';
     });
     if (!muteHint && tv.volume() === 0 && tvs.some((t) => t.channel !== TV_OFF)) {
       muteHint = true;
@@ -219,7 +226,7 @@ export function createBoxPanel({ ctx, room, notify, output }) {
       if (b === box) {
         renderTv();
         const which = room.channelTvs(b).length > 1 ? ` (télé ${n + 1})` : '';
-        if (by && byId !== room.me.id) notify(channel === TV_OFF ? `${by} a éteint la télé${which}` : `${by} a mis ${TV_CHANNELS[channel][0]}${which}`);
+        if (by && byId !== room.me.id) notify(channel === TV_OFF ? `${by} a éteint la télé${which}` : `${by} a mis ${channelName(channel)}${which}`);
       } else tv.refresh(); // cartons des télés de ce box, vues à travers les vitres
     },
     update(peers) {

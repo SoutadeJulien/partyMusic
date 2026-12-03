@@ -114,3 +114,11 @@ test('aménagement : chaque tableau blanc a son emplacement (0 à 3), sans doubl
   assert.equal(validLayout(layout({ k: 'whiteboard', u: 0.04, w: 3, r: 2 })), null); // sans emplacement
   assert.equal(validLayout(layout({ k: 'neonGG', u: 5, w: 0.04, r: 0, n: 2 })).items[0].n, undefined); // n : tableaux seulement
 });
+
+test('aménagement : une télé a une taille de TV_SCALES (1 : non écrite), les autres objets n’en ont pas', () => {
+  const layout = (...items) => ({ items, decor: true, walls: { m: 'glass' } });
+  assert.equal(validLayout(layout({ k: 'shareTvWall', u: 2, w: 0.04, r: 0, z: 1.5 })).items[0].z, 1.5);
+  assert.equal(validLayout(layout({ k: 'tv', u: 5, w: 4, r: 0, z: 1 })).items[0].z, undefined);
+  assert.equal(validLayout(layout({ k: 'tv', u: 5, w: 4, r: 0, z: 3 })), null);          // taille inconnue
+  assert.equal(validLayout(layout({ k: 'sofa', u: 5, w: 4, r: 0, z: 2 })).items[0].z, undefined); // pas une télé
+});

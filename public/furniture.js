@@ -50,12 +50,18 @@ const WALL_SPECS = {
   bannerBlue: { draw: banner('#1d4ed8'), w: 0.7, h: 1.4, y: 1.7, bright: 0.85 },
   torch: { torch: true, w: 0.3, h: 0.6, y: 1.7, light: '#ffb347' },
 };
-/** Taille d'un objet mural ou d'une télé, vu de face : { w, h, cy (hauteur de son centre) }, ou null. */
-function faceOf(k) {
-  const t = TV_SPECS[k] ?? WALL_SPECS[k];
+/**
+ * Taille d'un objet mural ou d'une télé, vu de face : { w, h, cy (hauteur de son centre), z (taille de la télé) }, ou
+ * null. Une télé agrandie (it.z) : sur pied, son bas reste au-dessus du pied ; au mur, elle reste entre sol et plafond.
+ */
+function faceOf(it) {
+  const t = TV_SPECS[it.k] ?? WALL_SPECS[it.k];
   if (!t) return null;
-  if (t.prop) { const s = propSize(t.prop); return { w: s.x, h: s.y, cy: t.y + s.y / 2 }; }
-  return { w: t.w, h: t.h, cy: t.y };
+  if (t.prop) { const s = propSize(t.prop); return { w: s.x, h: s.y, cy: t.y + s.y / 2, z: 1 }; }
+  const z = TV_SPECS[it.k] ? it.z ?? 1 : 1, w = t.w * z, h = t.h * z;
+  if (!TV_SPECS[it.k] || z === 1) return { w, h, cy: t.y, z };
+  if (t.stand) return { w, h, cy: t.y - t.h / 2 + h / 2, z };
+  return { w, h, cy: Math.min(Math.max(t.y, 0.15 + h / 2), Math.max(2.55 - h / 2, 0.15 + h / 2)), z };
 }
 
 // ---------- empreintes (mètres, repère de l'objet) ----------
@@ -70,9 +76,9 @@ export function footprint(it) {
   }
   if (it.k === 'chair') return [-0.28, 0.28, -0.28, 0.28];
   const tv = TV_SPECS[it.k];
-  if (tv?.stand) return [-tv.w / 2 - 0.03, tv.w / 2 + 0.03, -0.3, 0.3];
+  if (tv?.stand) { const { w } = faceOf(it); return [-w / 2 - 0.03, w / 2 + 0.03, -0.3, 0.3]; }
   if (LAYOUT_ITEMS[it.k]?.wall) { // un peu devant : facile à attraper (au sol, dans l'éditeur)
-    const { w } = faceOf(it.k);
+    const { w } = faceOf(it);
     return [-w / 2 - 0.05, w / 2 + 0.05, -WALL_DEPTH / 2, WALL_DEPTH / 2 + 0.25];
   }
   const s = propSize(it.k);
@@ -398,6 +404,9 @@ export function createFurniture(scene, { frames, lit, boardMaterial }) {
   /** Place `key` dans le repère de l'objet courant (itemM) ; sy : échelle verticale (tapis aplatis). */
   const put = (key, x, y, z, ry = 0, sy = 1) =>
     add(key, out.multiplyMatrices(itemM, localM.compose(v.set(x, y, z), q.setFromAxisAngle(up, ry), sy === 1 ? one : scale.set(1, sy, 1))));
+  /** Comme put, agrandi de s en largeur et en hauteur (boîtier d'une télé agrandie). */
+  const putScaled = (key, x, y, z, s) =>
+    add(key, out.multiplyMatrices(itemM, localM.compose(v.set(x, y, z), q.setFromAxisAngle(up, 0), scale.set(s, s, 1))));
   const prop = (name, shadow) => `${name}|${shadow ? 's' : ''}`;
 
   function workstation(rnd) {
@@ -484,7 +493,7 @@ export function createFurniture(scene, { frames, lit, boardMaterial }) {
       } else if (WALL_SPECS[it.k]?.prop) put(prop(WALL_SPECS[it.k].prop), 0, WALL_SPECS[it.k].y, -0.01);
       else if (LAYOUT_ITEMS[it.k].rug) put(prop(it.k), 0, RUG_Y, 0, 0, rugScaleY(it.k));
       else put(prop(it.k, true), 0, 0, 0);
-      if (faceOf(it.k)) pickZone(b, it, i, nPicks++);
+      if (faceOf(it)) pickZone(b, it, i, nPicks++);
     });
     for (const obj of t.objs.splice(nTables)) obj.removeFromParent();
     for (const { mesh } of tvScreens[b].splice(nTvs)) mesh.removeFromParent();
@@ -524,7 +533,7 @@ export function createFurniture(scene, { frames, lit, boardMaterial }) {
   }
   /** Zone de saisie invisible devant la face de l'objet i (télé, objet mural). */
   function pickZone(b, it, i, k) {
-    const { w, h, cy } = faceOf(it.k), key = `${w}x${h}`;
+    const { w, h, cy } = faceOf(it), key = `${w}x${h}`;
     if (!pickGeos.has(key)) pickGeos.set(key, new THREE.PlaneGeometry(w, h));
     let m = picks[b][k];
     if (!m) { m = picks[b][k] = new THREE.Mesh(pickGeos.get(key), pickMat); root.add(m); }
@@ -535,13 +544,13 @@ export function createFurniture(scene, { frames, lit, boardMaterial }) {
 
   /** Télé : pied (sur pied) et boîtier en instances, écran à part ; n : rang parmi les télés de chaînes (-1 : partage). */
   function television(b, it, k, n) {
-    const t = TV_SPECS[it.k];
+    const t = TV_SPECS[it.k], { cy, z } = faceOf(it);
     const front = t.stand ? -0.022 : WALL_DEPTH / 2 + 0.003; // devant du boîtier
     if (t.stand) {
       put('tvBase', 0, 0.02, 0);
       put('tvPole', 0, 0.54, -0.05);
-      put(`body:${it.k}`, 0, t.y, -0.05);
-    } else put(`body:${it.k}`, 0, t.y, 0);
+      putScaled(`body:${it.k}`, 0, cy, -0.05, z);
+    } else putScaled(`body:${it.k}`, 0, cy, 0, z);
     let sc = tvScreens[b][k];
     if (!sc) {
       sc = tvScreens[b][k] = { mesh: new THREE.Mesh(), k: '', n: -2 };
@@ -554,8 +563,9 @@ export function createFurniture(scene, { frames, lit, boardMaterial }) {
       sc.mesh.userData = { box: b, n };
     }
     const f = frames[b], a = (it.r * Math.PI) / 4;
-    sc.mesh.position.set(f.x0 + it.u + Math.sin(a) * front, t.y, f.wallZ + it.w + Math.cos(a) * front);
+    sc.mesh.position.set(f.x0 + it.u + Math.sin(a) * front, cy, f.wallZ + it.w + Math.cos(a) * front);
     sc.mesh.rotation.y = a;
+    sc.mesh.scale.set(z, z, 1);
   }
 
   let pending = 0;

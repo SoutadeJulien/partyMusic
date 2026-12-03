@@ -14,7 +14,8 @@
     "icons": "node scripts/build-icons.js",
     "models": "node scripts/build-models.js",
     "props": "node scripts/build-props.js",
-    "sky": "node scripts/build-sky.js"
+    "sky": "node scripts/build-sky.js",
+    "channels": "node scripts/build-channels.js"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",
