@@ -72,7 +72,7 @@ export const screenSupported = () => typeof VideoEncoder !== 'undefined' && type
 /**
  * @param {object} o
  * @param {AudioContext} o.ctx
- * @param {{mesh: THREE.Mesh, standby: THREE.Texture}[]} o.tvs  télés des box (office.js)
+ * @param {{material: THREE.MeshBasicMaterial, standby: THREE.Texture}[]} o.tvs  écrans de partage des box (office.js), une matière par box
  * @param {() => number} o.myBox     box où l'on est (-1 : aucun)
  * @param {() => string} o.myId
  * @param {(b: number) => string} o.boxName
@@ -532,9 +532,9 @@ export function createScreens({ ctx, tvs, myBox, myId, boxName, notify, onChange
     const list = [...tiles.values()];
     const box = list.length ? myBox() : -1;
     if (box !== shownBox) { // la mosaïque change de télé (ou s'éteint)
-      if (shownBox >= 0) { tvs[shownBox].mesh.material.map = tvs[shownBox].standby; tvs[shownBox].mesh.material.needsUpdate = true; }
+      if (shownBox >= 0) { tvs[shownBox].material.map = tvs[shownBox].standby; tvs[shownBox].material.needsUpdate = true; }
       shownBox = box;
-      if (box >= 0) { tvs[box].mesh.material.map = tvTex; tvs[box].mesh.material.needsUpdate = true; }
+      if (box >= 0) { tvs[box].material.map = tvTex; tvs[box].material.needsUpdate = true; }
       layoutDirty = true;
     }
     if (box < 0 || (!layoutDirty && !list.some((t) => t.dirty))) return;

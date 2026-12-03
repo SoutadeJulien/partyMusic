@@ -7,7 +7,7 @@ import { el, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
 import {
   BOX_W, BOX_D, LAYOUT_ITEMS, LAYOUT_GROUPS, LAYOUT_MAX_ITEMS, BOX_SEAT_MAX, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR,
-  BOXES, defaultLayout, layoutSeats,
+  BOXES, defaultLayout, layoutSeats, wallMount,
 } from './shared.js';
 import { extent, itemContains } from './furniture.js';
 
@@ -132,6 +132,13 @@ export function createBoxEditor({ room, notify }) {
   }
 
   // ---------- objets ----------
+  /** Pose l'objet : dans le box, au pas de la grille ; une télé murale contre la cloison la plus proche, face à la pièce. */
+  function place(it) {
+    if (!LAYOUT_ITEMS[it.k].wall) { keepInside(it); return; }
+    wallMount(it);
+    keepInside(it);
+    wallMount(it); // keepInside l'a écartée de la cloison : on l'y remet
+  }
   /** Garde l'objet dans le box (son empreinte tournée comprise), au pas de la grille. */
   function keepInside(it) {
     const [a, b, c, d] = extent(it);
@@ -143,7 +150,7 @@ export function createBoxEditor({ room, notify }) {
   function addItem(base) {
     if (layout.items.length >= LAYOUT_MAX_ITEMS) { notify(`${LAYOUT_MAX_ITEMS} objets au plus dans un box.`); return; }
     const it = { r: 0, u: BOX_W / 2, w: BOX_D / 2, s: Math.floor(Math.random() * 1000), ...base };
-    keepInside(it);
+    place(it);
     // les tapis dessous : en tête de liste, les autres objets se cliquent avant eux
     if (LAYOUT_ITEMS[it.k].rug) { layout.items.unshift(it); sel = 0; } else { layout.items.push(it); sel = layout.items.length - 1; }
     changed();
@@ -152,7 +159,7 @@ export function createBoxEditor({ room, notify }) {
     const it = layout.items[sel];
     if (!it) return;
     it.r = (it.r + dir + 8) % 8;
-    keepInside(it);
+    place(it);
     changed();
   }
   function setChairs(dir) {
@@ -161,7 +168,7 @@ export function createBoxEditor({ room, notify }) {
     const i = TABLE_SIZES.indexOf(it.c) + dir;
     if (i < 0 || i >= TABLE_SIZES.length) return;
     it.c = TABLE_SIZES[i];
-    keepInside(it);
+    place(it);
     changed();
   }
   function remove() {
@@ -179,7 +186,7 @@ export function createBoxEditor({ room, notify }) {
     const it = layout.items[sel];
     if (!it) return;
     it.u += du; it.w += dw;
-    keepInside(it);
+    place(it);
     changed();
   }
 
@@ -191,18 +198,20 @@ export function createBoxEditor({ room, notify }) {
     return -1;
   }
   const handlers = {
-    down(u, w) {
+    /** h : hauteur du point visé (un écran de télé), gardée pendant le glissé (height). */
+    down(u, w, e, h = 0) {
       const i = hit(u, w);
       select(i);
-      if (i >= 0) drag = { du: layout.items[i].u - u, dw: layout.items[i].w - w, moved: false };
+      if (i >= 0) drag = { du: layout.items[i].u - u, dw: layout.items[i].w - w, moved: false, h };
     },
+    height: () => drag?.h ?? 0,
     move(u, w) {
       const it = layout.items[sel];
       if (!drag || !it) return;
       const nu = u + drag.du, nw = w + drag.dw;
       if (Math.abs(snap(nu) - it.u) < 1e-6 && Math.abs(snap(nw) - it.w) < 1e-6) return;
       it.u = nu; it.w = nw;
-      keepInside(it);
+      place(it);
       drag.moved = true;
       changed();
     },

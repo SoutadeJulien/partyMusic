@@ -7,8 +7,8 @@ import { createRateLimiter } from './rate-limit.js';
 import { OFFLINE_GRACE, SESSION_MAX_AGE } from './config.js';
 import {
   AUDIO, SCREEN, SPAWN, DEFAULT_DANCE, DEFAULT_LIGHTS, MAX_LISTENERS, BOARD_MAX_ITEMS, BOARD_MAX_COORDS,
-  BOX_NAMES, DEFAULT_BOX_THEMES, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, DEFAULT_SCREEN_QUALITY, screenBytes, boxAt, voiceReaches,
-  CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL, BOXES, BOX_SEAT_MAX, defaultLayout, boxSeats, sameSeat,
+  BOX_NAMES, DEFAULT_BOX_THEMES, TV_OFF, SCREEN_MAX_PER_BOX, SCREEN_PACKET_MAX, DEFAULT_SCREEN_QUALITY, screenBytes, boxAt, voiceReaches,
+  CHAT_HISTORY, CHAT_CHANNELS_MAX, CHAT_DEFAULT_CHANNEL, BOXES, BOX_SEAT_MAX, defaultLayout, boxSeats, sameSeat, channelTvs,
 } from '../public/shared.js';
 
 const AUDIO_PACKET_MAX = 4000; // octets ; un paquet Opus de 20 ms en fait quelques centaines
@@ -71,6 +71,17 @@ export function createRoom({ store }) {
     }
   }
   const boxDnd = BOXES.map(() => false); // « ne pas déranger » : lampe rouge à la porte ; s'éteint quand le box se vide
+  // Chaîne de chaque télé de chaînes d'un box (TV_CHANNELS ; rang = channelTvs de son aménagement) ; tout s'éteint
+  // quand le box se vide. Le tableau suit le nombre de télés de l'aménagement (fitTvs).
+  const boxTv = BOXES.map((_, b) => channelTvs(layoutOf(b)).map(() => TV_OFF));
+  const tvOn = (box) => boxTv[box].some((c) => c !== TV_OFF);
+  /** Le nombre de télés du box a pu changer : les chaînes des télés restantes sont gardées, dans l'ordre. */
+  function fitTvs(box) {
+    const n = channelTvs(layoutOf(box)).length, cur = boxTv[box];
+    if (n === cur.length) return;
+    boxTv[box] = Array.from({ length: n }, (_, i) => cur[i] ?? TV_OFF);
+    broadcast('boxtv', { box, channels: boxTv[box], tv: -1, channel: TV_OFF, by: '', byId: '' });
+  }
   let peersDirty = false;
   // Sessions gardées en base après un départ (onglet fermé depuis plus de OFFLINE_GRACE) : jeton -> ouverture.
   // À leur retour, l'arrivée est de nouveau annoncée (au contraire d'une session relue après un redémarrage).
@@ -117,15 +128,22 @@ export function createRoom({ store }) {
     l.screenWs?.close();
     if (dj === l.id) setDj(null);
     peersDirty = true;
-    releaseDnd();
+    releaseEmpty();
   }
 
-  /** Les box en « ne pas déranger » où il n'y a plus personne de connecté repassent en accès libre. */
-  function releaseDnd() {
-    boxDnd.forEach((on, box) => {
-      if (!on || online().some((o) => boxAt(o.x, o.y) === box)) return;
-      boxDnd[box] = false;
-      broadcast('boxdnd', { box, on: false, by: '', byId: '' });
+  /**
+   * Les box où il n'y a plus personne de connecté repassent en accès libre (« ne pas déranger ») et leur télé
+   * s'éteint : personne ne la regarde, et celui qui entre ne tombe pas sur une chaîne laissée là.
+   */
+  function releaseEmpty() {
+    BOXES.forEach((_, box) => {
+      if (!boxDnd[box] && !tvOn(box)) return;
+      if (online().some((o) => boxAt(o.x, o.y) === box)) return;
+      if (boxDnd[box]) { boxDnd[box] = false; broadcast('boxdnd', { box, on: false, by: '', byId: '' }); }
+      if (tvOn(box)) {
+        boxTv[box] = boxTv[box].map(() => TV_OFF);
+        broadcast('boxtv', { box, channels: boxTv[box], tv: -1, channel: TV_OFF, by: '', byId: '' });
+      }
     });
   }
 
@@ -186,6 +204,7 @@ export function createRoom({ store }) {
           screenBytes: null, // octets : plafond selon la qualité du partage (setScreen)
           boxName: createRateLimiter(1, 5),
           boxTheme: createRateLimiter(1, 4),
+          boxTv: createRateLimiter(2, 8),       // zapper : diffusé à tous
           boxLayout: createRateLimiter(0.5, 4), // aménagement enregistré : diffusé à tous
           look: createRateLimiter(1, 5),
           voiceState: createRateLimiter(5, 10),
@@ -208,7 +227,7 @@ export function createRoom({ store }) {
       l.offlineSince = 0;
       emit(res, 'welcome', {
         id: l.id, name: l.name, x: l.x, y: l.y, dance: l.dance, seat: l.seat,
-        nowPlaying, lights, boards: boards.map((b) => b.items), dj: djInfo(), boxNames, boxThemes, boxLayouts, boxDnd, look: l.look,
+        nowPlaying, lights, boards: boards.map((b) => b.items), dj: djInfo(), boxNames, boxThemes, boxLayouts, boxDnd, boxTv, look: l.look,
         chat: chatState(),
         // allures des autres : envoyées à part, pas dans « peers » qui part 10 fois par seconde
         looks: Object.fromEntries(online().filter((o) => o.look && o.id !== l.id).map((o) => [o.id, o.look])),
@@ -228,7 +247,7 @@ export function createRoom({ store }) {
       l.mic = false; // la page fermée, son micro l'est aussi
       if (dj === l.id) setDj(null);
       peersDirty = true;
-      releaseDnd();
+      releaseEmpty();
     },
 
     /** Prendre la main (sans demander) ou la rendre. */
@@ -250,7 +269,7 @@ export function createRoom({ store }) {
     move(l, { x, y }) {
       const was = boxAt(l.x, l.y);
       l.x = x; l.y = y;
-      if (was >= 0 && boxDnd[was] && boxAt(x, y) !== was) releaseDnd(); // sorti d'un box en « ne pas déranger »
+      if (was >= 0 && (boxDnd[was] || tvOn(was)) && boxAt(x, y) !== was) releaseEmpty(); // sorti d'un box en « ne pas déranger » ou télé allumée
       if (l.screen !== null && boxAt(x, y) !== l.screen) l.screen = null; // sorti du box : le partage s'arrête
       peersDirty = true;
     },
@@ -330,6 +349,7 @@ export function createRoom({ store }) {
       reseat(box, before);
       peersDirty = true;
       broadcast('boxlayout', { box, layout, by: l.name, byId: l.id });
+      fitTvs(box);
       return true;
     },
 
@@ -339,6 +359,15 @@ export function createRoom({ store }) {
       if (boxDnd[box] === on) return true;
       boxDnd[box] = on;
       broadcast('boxdnd', { box, on, by: l.name, byId: l.id });
+      return true;
+    },
+
+    /** Chaîne de la télé tv d'un box (seulement depuis l'intérieur), pour tout le monde. false si refusé. */
+    setBoxTv(l, { box, tv, channel }) {
+      if (boxAt(l.x, l.y) !== box || tv >= boxTv[box].length || !l.limits.boxTv()) return false;
+      if (boxTv[box][tv] === channel) return true;
+      boxTv[box][tv] = channel;
+      broadcast('boxtv', { box, channels: boxTv[box], tv, channel, by: l.name, byId: l.id });
       return true;
     },
 

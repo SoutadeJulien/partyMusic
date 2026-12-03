@@ -67,6 +67,10 @@
           <ul id="shareList" class="people"></ul>
           <label class="slider">Son des écrans <input type="range" id="shareVol" min="0" max="1.5" step="0.01" value="1"></label>
           <label class="slider">Musique du club <input type="range" id="boxMusic" min="0" max="1" step="0.01" value="0"></label>
+          <!-- Télés de chaînes du box (boxes.js, tv.js) : une ligne par télé posée ; chaîne propre à chaque télé, la même pour tout le box. -->
+          <div id="tvList"></div>
+          <p class="note muted hidden" id="tvNone">Pas de télé : « Aménager le box », groupe Télés, pour en poser une.</p>
+          <label class="slider">Son de la télé <input type="range" id="tvVol" min="0" max="1" step="0.01" value="0"></label>
         </div>
       </section>
     </div>

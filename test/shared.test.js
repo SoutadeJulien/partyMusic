@@ -138,3 +138,25 @@ test('sameSeat : la place au même endroit et dans le même sens, sinon -1', () 
   assert.equal(sameSeat(before, [{ u: 1, w: 2, heading: Math.PI / 2 }], 0), -1);      // tournée
   assert.equal(sameSeat(before, [], 5), -1);
 });
+
+test('télé : chaînes nommées, en HTTPS (page en HTTPS, CSP connect-src https:), sans doublon ; télés de l’aménagement d’origine, accroche au mur', async () => {
+  const { TV_CHANNELS } = await import('../public/shared.js');
+  assert.ok(TV_CHANNELS.length > 5);
+  for (const [name, genre, url] of TV_CHANNELS) {
+    assert.ok(name && genre, name);
+    assert.match(url, /^https:\/\/[^\s]+\.m3u8$/, name);
+  }
+  assert.equal(new Set(TV_CHANNELS.map(([n]) => n)).size, TV_CHANNELS.length);
+  assert.equal(new Set(TV_CHANNELS.map(([, , u]) => u)).size, TV_CHANNELS.length);
+  for (const side of [-1, 1]) {
+    const l = defaultLayout(side);
+    assert.equal(l.items.filter((it) => LAYOUT_ITEMS[it.k].screen === 'channel').length, 0); // à ajouter soi-même
+    assert.equal(l.items.filter((it) => it.k === 'shareTvWall').length, 1);
+  }
+  const { wallMount, WALL_TV_DEPTH, BOX_W, BOX_D } = await import('../public/shared.js');
+  const h = WALL_TV_DEPTH / 2;
+  assert.deepEqual(wallMount({ u: 5, w: 0.7 }), { u: 5, w: h, r: 0 });
+  assert.deepEqual(wallMount({ u: 10.2, w: 4 }), { u: BOX_W - h, w: 4, r: 6 });
+  assert.deepEqual(wallMount({ u: 5, w: 8 }), { u: 5, w: BOX_D - h, r: 4 });
+  assert.deepEqual(wallMount({ u: 0.3, w: 4 }), { u: h, w: 4, r: 2 });
+});

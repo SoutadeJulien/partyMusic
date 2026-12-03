@@ -12,13 +12,23 @@ import { buildTable, disposeTheme, TABLE_Y } from './themes.js';
 import { createObstacles } from './obstacles.js';
 import { emitters, LAMP_PROPS } from './lighting.js';
 import {
-  BOX_W, BOX_D, BOX_SEAT_MAX, LAYOUT_ITEMS, DEFAULT_WALL_COLOR, itemPoint, tableChairs, tableLength, layoutSeats, toUnits,
+  BOX_W, BOX_D, BOX_SEAT_MAX, LAYOUT_ITEMS, DEFAULT_WALL_COLOR, WALL_TV_DEPTH, itemPoint, tableChairs, tableLength, layoutSeats, toUnits,
 } from './shared.js';
 
 const GLOW = 0.3;       // clarté des objets (comme office.js et themes.js)
 const WALL_H = 2.6;     // hauteur des cloisons
 const SIDE_INSET = 0.04; // revêtement des cloisons vitrées : devant leur bande dépolie, derrière le tableau blanc
 const BACK_INSET = 0.012; // mur du fond : derrière les cadres du thème (posés à 3 cm)
+/**
+ * Télés (LAYOUT_ITEMS screen) : écran 16:9 de w x h, centré à la hauteur y, tourné vers +Z ; sur pied (stand) ou
+ * accrochée au mur (son dos contre la cloison, wallMount). L'écran de partage mural a la taille de l'ancienne télé fixe.
+ */
+const TV_SPECS = {
+  tv: { w: 1.6, h: 0.9, y: 1.45, stand: true },
+  shareTv: { w: 1.6, h: 0.9, y: 1.45, stand: true },
+  tvWall: { w: 2.0, h: 1.125, y: 1.55 },
+  shareTvWall: { w: 3.2, h: 1.8, y: 1.5 },
+};
 
 // ---------- empreintes (mètres, repère de l'objet) ----------
 
@@ -31,6 +41,9 @@ export function footprint(it) {
     return [-1.3, 1.3, -h, h];
   }
   if (it.k === 'chair') return [-0.28, 0.28, -0.28, 0.28];
+  const tv = TV_SPECS[it.k];
+  if (tv?.stand) return [-tv.w / 2 - 0.03, tv.w / 2 + 0.03, -0.3, 0.3];
+  if (tv) return [-tv.w / 2 - 0.05, tv.w / 2 + 0.05, -WALL_TV_DEPTH / 2, WALL_TV_DEPTH / 2 + 0.25]; // un peu devant : facile à attraper
   const s = propSize(it.k);
   return [-s.x / 2, s.x / 2, -s.z / 2, s.z / 2];
 }
@@ -39,6 +52,7 @@ function solid(it) {
   if (LAYOUT_ITEMS[it.k].rug || it.k === 'chair' || it.k === 'highStool') return null;
   if (it.k === 'desk') return [-0.63, 0.63, -0.42, 0.32];
   if (it.k === 'table') return it.c === 4 ? [-0.62, 0.62, -0.62, 0.62] : [-0.6, 0.6, -tableLength(it.c) / 2, tableLength(it.c) / 2];
+  if (TV_SPECS[it.k]) return TV_SPECS[it.k].stand ? [-0.38, 0.38, -0.3, 0.3] : null; // le pied seul ; au mur : rien au sol
   return footprint(it);
 }
 /** Étendue d'un objet tourné dans le repère du box, autour de son centre : [du0, du1, dw0, dw1]. */
@@ -234,7 +248,22 @@ export function createFurniture(scene, { frames, lit }) {
     foot: [new THREE.BoxGeometry(0.22, 0.015, 0.16), lit('#2a2c31', 0.1)],
     mug: [new THREE.CylinderGeometry(0.04, 0.035, 0.1, 10), lit('#e9e4da', 0.35)],
     spine: [new THREE.BoxGeometry(1.44, 0.4, 0.03), lit('#56657a', 0.3, { roughness: 0.95 })],
+    tvBase: [new THREE.BoxGeometry(0.76, 0.04, 0.6), lit('#2a2c31', 0.1, { roughness: 0.4, metalness: 0.5 })],
+    tvPole: [new THREE.BoxGeometry(0.1, 1, 0.06), lit('#2a2c31', 0.1, { roughness: 0.4, metalness: 0.5 })],
   };
+  const tvBodyMat = lit('#111216', 0.02, { roughness: 0.3, metalness: 0.4 });
+  for (const [k, t] of Object.entries(TV_SPECS)) PARTS[`body:${k}`] = [new THREE.BoxGeometry(t.w + 0.08, t.h + 0.08, t.stand ? 0.05 : WALL_TV_DEPTH), tvBodyMat];
+  // Écrans des télés : un maillage par télé posée (pas d'instances : chacune peut avoir son image).
+  //   - chaînes : une matière par télé (son rang dans le box), dont tv.js remplace l'image (chaîne, carton, écran noir) ;
+  //   - partage : une matière par box, la même mosaïque sur tous ses écrans (screen.js, image d'attente sinon).
+  const tvGeos = Object.fromEntries(Object.entries(TV_SPECS).map(([k, t]) => [k, new THREE.PlaneGeometry(t.w, t.h)]));
+  const TINT = 0.85; // allumée : lumineuse, mais sous le seuil du halo : l'image reste lisible
+  const channelMats = frames.map(() => []);
+  function channelMat(b, n) {
+    return (channelMats[b][n] ??= new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(0.02) }));
+  }
+  const shareMats = frames.map(() => new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(TINT) }));
+  const tvScreens = frames.map(() => []); // par box : { mesh, k, n (rang parmi les télés de chaînes) }
 
   // ---------- réserves d'instances : une par pièce, pour tous les box ----------
   const pools = new Map(); // clé -> { parts, meshes, cap, mats, n }
@@ -347,7 +376,7 @@ export function createFurniture(scene, { frames, lit }) {
   function placeBox(b) {
     const layout = previews[b] ?? layouts[b];
     const t = tables[b];
-    let nTables = 0;
+    let nTables = 0, nTvs = 0, nChannels = 0;
     const lights = []; // lampes posées : de vraies sources de lumière (lighting.js)
     if (layout) layout.items.forEach((it, i) => {
       const lamp = LAMP_PROPS[it.k];
@@ -362,10 +391,37 @@ export function createFurniture(scene, { frames, lit }) {
       if (it.k === 'desk') workstation(rnd);
       else if (it.k === 'table') meetingTable(b, it, rnd, nTables++);
       else if (it.k === 'chair') put(prop(styles[b].chair, true), 0, 0, 0);
+      else if (TV_SPECS[it.k]) television(b, it, nTvs++, LAYOUT_ITEMS[it.k].screen === 'channel' ? nChannels++ : -1);
       else if (LAYOUT_ITEMS[it.k].rug) put(prop(it.k), 0, RUG_Y, 0, 0, rugScaleY(it.k));
       else put(prop(it.k, true), 0, 0, 0);
     }
     for (const obj of t.objs.splice(nTables)) obj.removeFromParent();
+    for (const { mesh } of tvScreens[b].splice(nTvs)) mesh.removeFromParent();
+  }
+
+  /** Télé : pied (sur pied) et boîtier en instances, écran à part ; n : rang parmi les télés de chaînes (-1 : partage). */
+  function television(b, it, k, n) {
+    const t = TV_SPECS[it.k];
+    const front = t.stand ? -0.022 : WALL_TV_DEPTH / 2 + 0.003; // devant du boîtier
+    if (t.stand) {
+      put('tvBase', 0, 0.02, 0);
+      put('tvPole', 0, 0.54, -0.05);
+      put(`body:${it.k}`, 0, t.y, -0.05);
+    } else put(`body:${it.k}`, 0, t.y, 0);
+    let sc = tvScreens[b][k];
+    if (!sc) {
+      sc = tvScreens[b][k] = { mesh: new THREE.Mesh(), k: '', n: -2 };
+      root.add(sc.mesh);
+    }
+    if (sc.k !== it.k || sc.n !== n) {
+      sc.k = it.k; sc.n = n;
+      sc.mesh.geometry = tvGeos[it.k];
+      sc.mesh.material = n >= 0 ? channelMat(b, n) : shareMats[b];
+      sc.mesh.userData = { box: b, n };
+    }
+    const f = frames[b], a = (it.r * Math.PI) / 4;
+    sc.mesh.position.set(f.x0 + it.u + Math.sin(a) * front, t.y, f.wallZ + it.w + Math.cos(a) * front);
+    sc.mesh.rotation.y = a;
   }
 
   let pending = 0;
@@ -433,6 +489,22 @@ export function createFurniture(scene, { frames, lit }) {
   scene.add(outline);
 
   return {
+    /**
+     * Image de la télé de chaînes n (rang dans le box b, channelTvs) : une texture (chaîne, carton), ou null pour un
+     * écran noir. Gardée même si cette télé n'est pas (encore) posée : les écrans se refont à la prochaine image.
+     */
+    setChannelImage(b, n, tex) {
+      const m = channelMat(b, n);
+      if (m.map === tex) return;
+      m.map = tex;
+      m.color.setScalar(tex ? TINT : 0.02);
+      m.needsUpdate = true;
+    },
+    /** Écrans des télés de chaînes du box b (clic) : maillages, userData.n = rang. */
+    channelScreens: (b) => tvScreens[b].filter((sc) => sc.n >= 0).map((sc) => sc.mesh),
+    /** Matière des écrans de partage du box b (screen.js change son image) et leurs maillages (clic). */
+    shareMaterial: (b) => shareMats[b],
+    shareScreens: (b) => tvScreens[b].filter((sc) => sc.n < 0).map((sc) => sc.mesh),
     /** Aménagement appliqué à un box (de tout le monde) : 3D, places et obstacles. */
     setLayout(b, layout) {
       layouts[b] = layout;

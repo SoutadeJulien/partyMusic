@@ -384,6 +384,36 @@ test('box : « ne pas déranger » se met de l’intérieur et s’éteint quand
   a.close(); b.close(); c.close();
 });
 
+test('box : chaque télé posée a sa chaîne, choisie de l’intérieur pour tout le box ; tout s’éteint quand il se vide', async () => {
+  const a = await client('Zappeur'), b = await client('Voisin');
+  try {
+    assert.deepEqual((await a.openEvents()).boxTv, [[], [], [], [], [], []]); // aménagement d'origine : pas de télé de chaînes
+    await b.openEvents();
+    await a.post('/api/pos', inBox(3));
+    assert.equal((await a.post('/api/boxtv', { box: 3, tv: 0, channel: 2 })).status, 403); // pas de télé dans ce box
+    const tvs = [{ k: 'tv', u: 5, w: 4, r: 0 }, { k: 'sofa', u: 2, w: 6, r: 0 }, { k: 'tvWall', u: 5, w: 0.04, r: 0 }];
+    assert.equal((await a.post('/api/boxlayout', { box: 3, layout: { items: tvs, decor: true, walls: { m: 'glass' } } })).status, 204);
+    await b.next('boxtv', (d) => d.box === 3 && d.channels.length === 2); // deux télés, éteintes
+    for (const body of [{ tv: 0, channel: -2 }, { tv: 0, channel: 1.5 }, { tv: -1, channel: 2 }, { tv: 0, channel: 999 }]) {
+      assert.equal((await a.post('/api/boxtv', { box: 3, ...body })).status, 400);
+    }
+    assert.equal((await a.post('/api/boxtv', { box: 3, tv: 2, channel: 2 })).status, 403); // pas de troisième télé
+    assert.equal((await a.post('/api/boxtv', { box: 3, tv: 1, channel: 4 })).status, 204);
+    assert.deepEqual(await b.next('boxtv', (d) => d.tv === 1), { box: 3, channels: [-1, 4], tv: 1, channel: 4, by: 'Zappeur', byId: a.id });
+    assert.deepEqual((await b.openEvents()).boxTv[3], [-1, 4]); // arrivée (ou reconnexion) : les chaînes en cours
+    // la première télé enlevée : il en reste une, qui garde la chaîne de la première place
+    assert.equal((await a.post('/api/boxlayout', { box: 3, layout: { items: tvs.slice(1), decor: true, walls: { m: 'glass' } } })).status, 204);
+    assert.deepEqual((await b.next('boxtv', (d) => d.box === 3 && d.channels.length === 1)).channels, [-1]);
+    assert.equal((await a.post('/api/boxtv', { box: 3, tv: 0, channel: 4 })).status, 204);
+    await a.post('/api/pos', inBox(0)); // dernier à sortir : tout s'éteint
+    assert.deepEqual(await b.next('boxtv', (d) => d.by === ''), { box: 3, channels: [-1], tv: -1, channel: -1, by: '', byId: '' });
+    await a.post('/api/pos', inBox(3));
+    assert.equal((await a.post('/api/boxlayout', { box: 3, layout: null })).status, 204); // retour à l'origine
+  } finally {
+    for (const c of [a, b]) { await c.post('/api/leave', {}); c.close(); } // la salle a 50 places pour toute la suite
+  }
+});
+
 test('partage d’écran : la qualité choisie fixe le plafond de débit ; une qualité inconnue est refusée', async () => {
   const a = await client('Qualité'), viewer = await client('Regard');
   for (const c of [a, viewer]) { await c.openEvents(); await c.openScreen(); await c.post('/api/pos', inBox(1, c === a ? 0 : 40)); }

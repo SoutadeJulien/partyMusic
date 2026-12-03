@@ -3,7 +3,7 @@
 import {
   BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, CHAT_TEXT_MAX, CHAT_CHANNEL_MAX, BOX_THEMES, SKINS, HAIRS, CLOTHES, OUTFITS, SCALE_RANGE, DANCES, DANCE_POWERS, LIGHT_MODES,
   BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_ERASER_W, BOARD_TEXT_SIZES, BOARD_TEXT_MAX, BOARD_LINE_MAX,
-  BOX_W, BOX_D, BOX_SEAT_MAX, LAYOUT_MAX_ITEMS, LAYOUT_ITEMS, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR, layoutSeats,
+  BOX_W, BOX_D, BOX_SEAT_MAX, TV_CHANNELS, TV_OFF, LAYOUT_MAX_ITEMS, LAYOUT_ITEMS, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR, layoutSeats,
 } from '../public/shared.js';
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
@@ -132,6 +132,15 @@ export function validBoxDnd(body) {
   const box = body?.box;
   if (!Number.isInteger(box) || box < 0 || box >= BOXES.length || typeof body?.on !== 'boolean') return null;
   return { box, on: body.on };
+}
+
+/** Chaîne d'une télé d'un box : { box, tv (rang parmi ses télés de chaînes), channel } (TV_OFF : éteinte). null si invalide. */
+export function validBoxTv(body) {
+  const box = body?.box, tv = body?.tv, channel = body?.channel;
+  if (!Number.isInteger(box) || box < 0 || box >= BOXES.length) return null;
+  if (!Number.isInteger(tv) || tv < 0 || tv >= LAYOUT_MAX_ITEMS) return null;
+  if (!Number.isInteger(channel) || channel < TV_OFF || channel >= TV_CHANNELS.length) return null;
+  return { box, tv, channel };
 }
 
 /** Aménagement envoyé pour un box : { box, layout } (layout null : celui d'origine). null si invalide. */
