@@ -20,7 +20,10 @@ const SPEAKING_RMS = 0.02; // au-dessus de ce niveau, quelqu'un parle (anneau ve
 const GATE_KEY = 'pm_mic_gate';
 const GATE_MIN = -70, GATE_MAX = -10, GATE_DEFAULT = -50; // en dB
 const GATE_HOLD = 400;   // ms : le micro reste ouvert un peu après la fin d'un mot (pas de syllabe coupée)
-const GATE_PREROLL = 3;  // paquets de 20 ms gardés et envoyés à l'ouverture : le début du mot passe
+const GATE_PREROLL = 4;  // paquets de 20 ms gardés et envoyés à l'ouverture : le début du mot passe
+// Il faut dépasser le seuil sur 2 paquets de suite (40 ms) pour ouvrir : une pointe de bruit de fond
+// (ventilo, souffle) ne suffit plus, alors que la moindre syllabe dure bien plus.
+const GATE_PACKETS = GATE_HOLD / 20; // paquets pendant le maintien
 const toDb = (x) => 20 * Math.log10(Math.max(x, 1e-6));
 
 /**
@@ -51,9 +54,12 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   const limiter = new DynamicsCompressorNode(ctx, { threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.1 });
   master.connect(comp).connect(makeup).connect(limiter).connect(output);
   const micAnalyser = ctx.createAnalyser();
-  micAnalyser.fftSize = 1024; // ~20 ms : la durée d'un paquet
+  micAnalyser.fftSize = 2048; // ~43 ms : niveau plus stable qu'un seul paquet, le bruit de fond fluctue moins
   let gateDb = Math.min(GATE_MAX, Math.max(GATE_MIN, +(localStorage.getItem(GATE_KEY) ?? GATE_DEFAULT) || GATE_DEFAULT));
-  let openUntil = 0, preroll = [];
+  let openUntil = 0, preroll = [], lastDb = -Infinity;
+  // niveau tenu sur 2 paquets, pour chacun des derniers paquets (la durée du maintien) : la barre en montre
+  // le plus fort, donc le micro est ouvert (vert) exactement quand la barre atteint le trait
+  let held = [];
 
   // ---------- interface ----------
   const VOL_KEY = 'pm_voice_volume';
@@ -139,7 +145,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     el('label', { className: 'slider', title: 'Le micro utilisé pour parler' }, 'Micro', micSelect),
     ...(outputSelectable() ? [el('label', { className: 'slider', title: 'Casque ou haut-parleurs : musique, voix et écrans' }, 'Sortie', outSelect)] : []),
     el('label', { className: 'slider' }, 'Voix', vol),
-    el('label', { className: 'slider', title: 'Monte-le si ton micro capte le bruit de fond ; la barre montre ton niveau' }, 'Seuil',
+    el('label', { className: 'slider', title: 'Monte-le si ton micro capte le bruit de fond. La barre montre ton niveau ; elle passe au vert quand elle atteint le trait : ton micro envoie' }, 'Seuil',
       el('span', { className: 'mic-gate' }, gate, el('span', { className: 'mic-level' }, levelBar, gateMark))),
     el('label', { className: 'slider', title: 'Filtre les bruits de fond de ton micro (clavier, ventilateur…)' }, 'Anti-bruit', noise),
     peersBox,
@@ -168,6 +174,8 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     const was = sending;
     sending = on && !!encoder;
     openUntil = 0;
+    lastDb = -Infinity;
+    held = [];
     preroll = [];
     render();
     if (was !== sending) onMicChange(sending);
@@ -241,7 +249,12 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   function sendGated(bytes) {
     if (!sending) return; // micro coupé : ouvert, mais rien ne part
     const now = performance.now();
-    if (toDb(rms(micAnalyser)) >= gateDb) openUntil = now + GATE_HOLD;
+    const db = toDb(rms(micAnalyser));
+    const sustained = Math.min(db, lastDb); // dépassé sur ce paquet ET le précédent
+    lastDb = db;
+    held.push(sustained);
+    if (held.length > GATE_PACKETS) held.shift();
+    if (sustained >= gateDb) openUntil = now + GATE_HOLD;
     if (now < openUntil) {
       for (const p of preroll) stream.send(AUDIO.VOICE, p);
       preroll = [];
@@ -301,7 +314,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     }
     const open = sending && now < openUntil; // ce qui part vraiment
     if (open) speaking.add(myId());
-    levelBar.style.width = sending ? pct(toDb(rms(micAnalyser))) : '0%';
+    levelBar.style.width = sending ? pct(Math.max(...held)) : '0%'; // max(...[]) : -Infinity, barre vide
     levelBar.classList.toggle('open', open);
     onSpeaking(speaking);
   }, 80);
