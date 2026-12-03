@@ -203,7 +203,7 @@ function leaveRoom() {
   es?.close();
   es = null;
   dj?.stop();     // la session est close : inutile de prévenir le serveur
-  voice?.mute();  // coupe le micro (et son voyant dans le navigateur)
+  voice?.release(); // relâche le micro (et son voyant dans le navigateur)
   boxPanel?.stop(); // coupe le partage d'écran
   stream?.stop();
   $('#room').classList.add('hidden');

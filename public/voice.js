@@ -3,6 +3,9 @@
 // et un placement gauche/droite qui dépendent de la distance entre les personnages ;
 // dans un même box de l'open space, tout le monde s'entend à plein volume, sans placement.
 // Le micro est coupé par défaut ; il n'est demandé au navigateur qu'au premier clic sur « Micro ».
+// Ensuite, se couper ne fait qu'arrêter l'envoi : le micro reste ouvert jusqu'à la sortie de la salle,
+// comme sur Discord. Le relâcher ferait basculer un casque Bluetooth en mode « mains libres » et retour,
+// et le son se coupait quelques secondes à chaque fois.
 // Réduction de bruit au choix (noise.js) : RNNoise par défaut.
 // Les voix reçues passent par un compresseur puis un gain, comme sur Discord : une voix faible
 // (micro lointain, peu sensible) remonte, une voix forte est contenue, et le tout n'écrête pas.
@@ -39,6 +42,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   output = ctx.destination, onMicChange = () => {} }) {
   const voices = new Map(); // id -> { player, gain, pan, analyser, last }
   let micStream = null, micSource = null, encoder = null, filter = null;
+  let sending = false; // micro ouvert ET pas coupé : les paquets partent
   let noiseMode = savedNoiseMode();
   // voix reçues : volume (curseur) -> compresseur -> gain de rattrapage -> limiteur -> sortie
   const master = ctx.createGain();
@@ -65,7 +69,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     noiseMode = noise.value;
     saveNoiseMode(noiseMode);
     noise.blur();
-    if (encoder) { setMic(false); await setMic(true); } // appliqué tout de suite
+    reopen(); // appliqué tout de suite
   };
   const gate = el('input', { type: 'range', min: String(GATE_MIN), max: String(GATE_MAX), step: '1', value: String(gateDb) });
   gate.setAttribute('aria-label', 'Seuil de détection de mon micro');
@@ -87,9 +91,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   // ---------- périphériques (devices.js) ----------
   const micSelect = el('select', { ariaLabel: 'Micro utilisé' });
   const outSelect = el('select', { ariaLabel: 'Sortie du son' });
-  const mics = deviceMenu(micSelect, 'audioinput', async () => {
-    if (encoder) { setMic(false); await setMic(true); } // appliqué tout de suite
-  });
+  const mics = deviceMenu(micSelect, 'audioinput', () => reopen()); // appliqué tout de suite
   /** Envoie tout le son de la page vers la sortie choisie ('' : celle du système). */
   async function applyOutput(id) {
     try { await ctx.setSinkId(id); } catch (e) {
@@ -143,79 +145,101 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     peersBox,
   );
   const render = () => {
-    btn.classList.toggle('on', !!encoder);
-    setIcon(btn.querySelector('[data-icon]'), encoder ? 'mic' : 'mic-off');
-    btn.title = encoder ? 'Micro activé — M pour couper' : 'Micro coupé — M pour parler (casque conseillé)';
-    btn.setAttribute('aria-pressed', String(!!encoder));
+    btn.classList.toggle('on', sending);
+    setIcon(btn.querySelector('[data-icon]'), sending ? 'mic' : 'mic-off');
+    btn.title = sending ? 'Micro activé — M pour couper' : 'Micro coupé — M pour parler (casque conseillé)';
+    btn.setAttribute('aria-pressed', String(sending));
   };
   render();
-  btn.onclick = () => { btn.blur(); setMic(!encoder); };
+  btn.onclick = () => { btn.blur(); setMic(!sending); };
   addEventListener('keydown', (e) => {
     if (e.code !== 'KeyM' || e.repeat || shortcutsBlocked(e)) return;
-    setMic(!encoder);
+    setMic(!sending);
   });
 
-  // une seule ouverture / fermeture à la fois (double appui sur M pendant que le micro s'ouvre)
+  // une seule opération sur le micro à la fois (double appui sur M pendant que le micro s'ouvre)
   let busy = Promise.resolve();
-  const setMic = (on) => {
-    const done = busy.then(() => switchMic(on));
+  const queue = (job) => {
+    const done = busy.then(job);
     busy = done.catch((e) => console.warn('micro', e));
     return done;
   };
-
-  async function switchMic(on) {
-    const was = !!encoder;
-    if (on && !encoder) {
-      // le filtre d'abord : s'il ne peut pas tourner, on garde la réduction de bruit du navigateur
-      const wanted = noiseMode;
-      try {
-        filter = await createNoiseFilter(ctx, wanted);
-      } catch (e) {
-        console.warn('réduction de bruit', e);
-        notify('Réduction de bruit indisponible ici : celle du navigateur prend le relais.');
-        filter = null;
-      }
-      const browserNs = wanted === 'browser' || (usesWorklet(wanted) && !filter);
-      const audio = { echoCancellation: true, noiseSuppression: browserNs, autoGainControl: true, channelCount: 1 };
-      const device = savedDevice('audioinput');
-      try {
-        try {
-          micStream = await navigator.mediaDevices.getUserMedia({ audio: device ? { ...audio, deviceId: { exact: device } } : audio });
-        } catch (e) {
-          if (!device || e?.name === 'NotAllowedError') throw e;
-          // micro choisi débranché : celui du système
-          micStream = await navigator.mediaDevices.getUserMedia({ audio });
-          notify('Micro choisi introuvable : celui du système prend le relais.');
-        }
-        mics.refresh(); // micro autorisé : les vrais noms des appareils sont maintenant connus
-      } catch {
-        filter?.destroy();
-        filter = null;
-        notify('Micro refusé : autorise-le dans le navigateur (icône du cadenas).');
-        return;
-      }
-      await ctx.resume();
-      micSource = ctx.createMediaStreamSource(micStream);
-      const out = filter ? micSource.connect(filter.node) : micSource;
-      out.connect(micAnalyser);
-      openUntil = 0;
-      preroll = [];
-      encoder = await createEncoder(ctx, out, { channels: 1, bitrate: 32000, onPacket: sendGated });
-      micStream.getAudioTracks()[0].onended = () => setMic(false);
-    } else if (!on && encoder) {
-      encoder.stop();
-      encoder = null;
-      micSource.disconnect();
-      filter?.destroy();
-      micStream.getTracks().forEach((t) => t.stop()); // le voyant micro du navigateur s'éteint
-      micStream = micSource = filter = null;
-    }
+  const setSending = (on) => {
+    const was = sending;
+    sending = on && !!encoder;
+    openUntil = 0;
+    preroll = [];
     render();
-    if (was !== !!encoder) onMicChange(!!encoder);
+    if (was !== sending) onMicChange(sending);
+  };
+  /** Parle (true) ou se coupe (false) : le micro est ouvert la première fois, puis gardé ouvert. */
+  const setMic = (on) => queue(async () => {
+    if (on && !encoder) await openMic();
+    setSending(on);
+  });
+  /** Relâche vraiment le micro (sortie de la salle) : le voyant du navigateur s'éteint. */
+  const release = () => queue(() => { setSending(false); closeMic(); });
+  /** Autre micro ou autre anti-bruit : on rouvre le micro s'il l'était, sans changer « coupé / pas coupé ». */
+  const reopen = () => queue(async () => {
+    if (!encoder) return;
+    const was = sending;
+    closeMic();
+    await openMic();
+    setSending(was);
+  });
+
+  async function openMic() {
+    // le filtre d'abord : s'il ne peut pas tourner, on garde la réduction de bruit du navigateur
+    const wanted = noiseMode;
+    try {
+      filter = await createNoiseFilter(ctx, wanted);
+    } catch (e) {
+      console.warn('réduction de bruit', e);
+      notify('Réduction de bruit indisponible ici : celle du navigateur prend le relais.');
+      filter = null;
+    }
+    const browserNs = wanted === 'browser' || (usesWorklet(wanted) && !filter);
+    const audio = { echoCancellation: true, noiseSuppression: browserNs, autoGainControl: true, channelCount: 1 };
+    const device = savedDevice('audioinput');
+    try {
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: device ? { ...audio, deviceId: { exact: device } } : audio });
+      } catch (e) {
+        if (!device || e?.name === 'NotAllowedError') throw e;
+        // micro choisi débranché : celui du système
+        micStream = await navigator.mediaDevices.getUserMedia({ audio });
+        notify('Micro choisi introuvable : celui du système prend le relais.');
+      }
+      mics.refresh(); // micro autorisé : les vrais noms des appareils sont maintenant connus
+    } catch {
+      filter?.destroy();
+      filter = null;
+      notify('Micro refusé : autorise-le dans le navigateur (icône du cadenas).');
+      return;
+    }
+    await ctx.resume();
+    micSource = ctx.createMediaStreamSource(micStream);
+    const out = filter ? micSource.connect(filter.node) : micSource;
+    // le seuil se règle sur le son brut : après l'anti-bruit, le bruit de fond est déjà quasi nul
+    // et le curseur ne changeait presque rien (voix vers -35 à -15 dB, le reste sous -70)
+    micSource.connect(micAnalyser);
+    encoder = await createEncoder(ctx, out, { channels: 1, bitrate: 32000, onPacket: sendGated });
+    micStream.getAudioTracks()[0].onended = () => release(); // micro débranché
+  }
+
+  function closeMic() {
+    if (!encoder) return;
+    encoder.stop();
+    encoder = null;
+    micSource.disconnect();
+    filter?.destroy();
+    micStream.getTracks().forEach((t) => t.stop()); // le voyant micro du navigateur s'éteint
+    micStream = micSource = filter = null;
   }
 
   // Paquet du micro : envoyé si le niveau dépasse le seuil (ou vient de le dépasser), gardé en réserve sinon.
   function sendGated(bytes) {
+    if (!sending) return; // micro coupé : ouvert, mais rien ne part
     const now = performance.now();
     if (toDb(rms(micAnalyser)) >= gateDb) openUntil = now + GATE_HOLD;
     if (now < openUntil) {
@@ -275,19 +299,21 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
       v.pan.pan.setTargetAtTime(pan, ctx.currentTime, 0.08);
       if (rms(v.analyser) > SPEAKING_RMS) speaking.add(id);
     }
-    const open = !!encoder && now < openUntil; // ce qui part vraiment
+    const open = sending && now < openUntil; // ce qui part vraiment
     if (open) speaking.add(myId());
-    levelBar.style.width = encoder ? pct(toDb(rms(micAnalyser))) : '0%';
+    levelBar.style.width = sending ? pct(toDb(rms(micAnalyser))) : '0%';
     levelBar.classList.toggle('open', open);
     onSpeaking(speaking);
   }, 80);
 
   return {
-    /** Coupe le micro (on quitte la salle, ou on coupe le son). */
+    /** Coupe le micro (on coupe le son) : il reste ouvert, rien ne part. */
     mute: () => setMic(false),
-    /** Ouvre ou coupe le micro. */
+    /** Relâche le micro (on quitte la salle). */
+    release,
+    /** Parle ou se coupe. */
     setMic,
-    isOn: () => !!encoder,
+    isOn: () => sending,
     /** Personnes présentes (événement peers) : un réglage de volume pour chacune des autres. */
     setPeople(list) {
       const others = list.filter((p) => p.id !== myId()).sort((a, b) => a.name.localeCompare(b.name));
