@@ -7,7 +7,7 @@
 // Les pièces répétées sont instanciées : une seule commande de dessin par type de pièce.
 import * as THREE from './vendor/three/three.module.min.js';
 import {
-  BOARD_W, BOARD_H, SEAT_COUNT, BOX_SEAT_MAX, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, DEFAULT_BOX_THEMES, GARDEN, CAFETERIA, toUnits, toMeters, boxAt,
+  BOARD_W, BOARD_H, SEAT_COUNT, BOX_SEAT_MAX, BOXES, BOX_X, BOX_CORRIDOR, BOX_BACK, BOX_NAMES, DEFAULT_BOX_THEMES, GARDEN, CAFETERIA, toUnits, toMeters, boxAt, LAYOUT_ITEMS, boxBoardId, BOARD_BG,
   BOX_W, BOX_D, defaultLayout, themeSeats,
 } from './shared.js';
 import { createObstacles } from './obstacles.js';
@@ -22,7 +22,6 @@ const OFFICE = { x0: 10.15, x1: BOX_X[BOX_X.length - 1], z0: -10, z1: 10 };
 export const DOOR = { z0: -1.4, z1: 1.4 };
 const BOARD = { x: 15.6, y: 1.65, z: -9.95, w: 4, h: (4 * BOARD_H) / BOARD_W }; // tableau du hall
 // tableau d'un box, sur la cloison ouest (u = 0), centré sur la table (w : distance au mur de la télé)
-const BOX_BOARD = { w: 3.4, y: 1.45, width: 4, h: (4 * BOARD_H) / BOARD_W };
 const BRAND = 'GEAR PRODUCTIONS';
 
 export function buildOffice(scene, env) {
@@ -243,7 +242,24 @@ export function buildOffice(scene, env) {
     scene.add(g);
     return { mesh, canvas, texture };
   }
+  // Pages des tableaux (BOARD_COUNT) : celle du hall, sur son tableau fixe ; celles des box, créées quand un tableau de
+  // l'aménagement (furniture.js) ou un contenu reçu en a besoin : { canvas, texture, material }.
   const boards = [whiteboard(BOARD)];
+  function boardPage(id) {
+    if (boards[id]) return boards[id];
+    const canvas = document.createElement('canvas');
+    canvas.width = BOARD_W / 2;
+    canvas.height = Math.round((canvas.width * BOARD_H) / BOARD_W);
+    const g = canvas.getContext('2d');
+    g.fillStyle = BOARD_BG;
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    const material = new THREE.MeshBasicMaterial({ map: texture });
+    material.color.setScalar(0.68); // sous le seuil du halo : le tableau reste lisible
+    return (boards[id] = { canvas, texture, material });
+  }
   rect(BOARD.x - 2.2, -10, BOARD.x + 2.2, -9.75);
 
   // Voyant « ne pas déranger » : un rouge franc (trop lumineux, le rendu des tons le tirerait vers l'orange) et un halo
@@ -314,13 +330,8 @@ export function buildOffice(scene, env) {
     const standby = canvasTexture(1024, 576);
     drawStandby(standby.g, BOX_NAMES[b]);
 
-    // tableau blanc, sur la cloison ouest, tourné vers l'est (vers la table)
-    const bz = wallZ + BOX_BOARD.w;
-    boards.push(whiteboard({ x: x0 + 0.07, y: BOX_BOARD.y, z: bz, w: BOX_BOARD.width, h: BOX_BOARD.h, ry: Math.PI / 2, px: BOARD_W / 2 }));
-    rect(x0, bz - BOX_BOARD.width / 2 - 0.1, x0 + 0.2, bz + BOX_BOARD.width / 2 + 0.1);
-
     const islands = [side * 3.8, side * 7.6]; // îlots de postes d'origine (le thème « Bureau » y pose ses tapis)
-    boxes.push({ x0, side, wallZ, islands, plate, standby, boardZ: bz });
+    boxes.push({ x0, side, wallZ, islands, plate, standby });
   });
 
   // ---------- plantes, coin d'attente, tableaux ----------
@@ -365,7 +376,7 @@ export function buildOffice(scene, env) {
   circle(10.55, 2.6, 0.25);
   // ---------- box : thème (themes.js : sol, style, meubles du thème) et aménagement (furniture.js) ----------
   // Leurs obstacles sont à part : ils changent avec le thème et l'aménagement (room.js refait la grille des chemins).
-  const furniture = createFurniture(scene, { frames: boxes, lit });
+  const furniture = createFurniture(scene, { frames: boxes, lit, boardMaterial: (id) => boardPage(id).material });
   boxes.forEach((o, b) => { furniture.shareMaterial(b).map = o.standby.tex; });
   const themes = BOXES.map(() => ({ key: '', decor: true, group: null, obstacles: [] }));
   function buildBoxTheme(b, key, decor) {
@@ -458,8 +469,15 @@ export function buildOffice(scene, env) {
     /** Point du sol (mètres) dans le repère du box : [u, w]. */
     toBox: (b, x, z) => [x - boxes[b].x0, z - boxes[b].wallZ],
     seats,
-    /** Tableaux blancs : 0 = hall, 1 + b = box b ; { mesh, canvas, texture }. */
-    boards,
+    /** Page du tableau id (0 : hall ; boxBoardId), créée au besoin : { canvas, texture } ; existe-t-elle déjà ? */
+    boardPage,
+    hasBoardPage: (id) => !!boards[id],
+    /** Tableau fixe du hall : { mesh, canvas, texture }. */
+    hallBoard: boards[0],
+    /** Pages des tableaux blancs posés dans le box b (clic : écrire ; userData.board). */
+    boardMeshes: (b) => furniture.boardMeshes(b),
+    /** Zones de saisie des objets muraux et des télés du box b (éditeur d'aménagement). */
+    pickables: (b) => furniture.pickables(b),
     /**
      * Écrans de partage, par box : leur matière commune (screen.js y met la mosaïque des partages, ou l'image d'attente
      * standby) ; shareScreens : leurs maillages (clic : voir les partages en grand).
@@ -489,8 +507,16 @@ export function buildOffice(scene, env) {
       if (Math.abs(mx - BOARD.x) < 3 && mz < -6.6) return { i: 0, d: mz - BOARD.z };
       const b = boxAt(x, y);
       if (b < 0) return null;
-      const u = mx - boxes[b].x0;
-      return u < 1.4 && Math.abs(mz - boxes[b].boardZ) < BOX_BOARD.width / 2 + 0.4 ? { i: 1 + b, d: u } : null;
+      // le plus proche des tableaux du box devant lesquels on se tient (à moins de 1,4 m, pas trop sur le côté)
+      const u = mx - boxes[b].x0, w = mz - boxes[b].wallZ;
+      let best = null;
+      for (const it of layouts[b].items) {
+        if (!LAYOUT_ITEMS[it.k]?.board) continue;
+        const a = (it.r * Math.PI) / 4, du = u - it.u, dw = w - it.w;
+        const d = du * Math.sin(a) + dw * Math.cos(a), side = du * Math.cos(a) - dw * Math.sin(a);
+        if (d > 0 && d < 1.4 && Math.abs(side) < 2.4 && (!best || d < best.d)) best = { i: boxBoardId(b, it.n ?? 0), d };
+      }
+      return best;
     },
   };
 }

@@ -128,6 +128,29 @@ test('migration : les box réaménagés avant l’écran de partage à la carte 
   }
 });
 
+test('migration : les box réaménagés avant les tableaux à la carte reçoivent le leur, à l’emplacement 0', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
+  try {
+    let store = createStore(dir);
+    const layout = { items: [{ k: 'sofa', u: 2, w: 3, r: 1, s: 0 }], decor: true, walls: { m: 'glass' } };
+    store.setBoxLayout(4, layout, 'Alice');
+    store.setBoxLayout(5, { ...layout, items: [...layout.items, { k: 'whiteboard', u: 10.96, w: 4, r: 6, s: 0, n: 1 }] }, 'Bob');
+    store.close();
+    const db = new DatabaseSync(path.join(dir, 'partymusic.db'));
+    const v = db.prepare('PRAGMA user_version').get().user_version;
+    db.exec(`PRAGMA user_version = ${v - 1}`); // on rejoue la dernière étape
+    db.close();
+    store = createStore(dir);
+    const boards = (b) => store.boxLayouts().get(b).layout.items.filter((it) => it.k === 'whiteboard').map(({ u, w, r, n }) => [u, w, r, n]);
+    assert.deepEqual(boards(4), [[0.04, 3.4, 2, 0]]); // cloison ouest, comme l'ancien tableau fixe
+    assert.deepEqual(boards(5), [[10.96, 4, 6, 1]]);  // il en avait déjà un : rien de plus
+    store.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('onglet fermé depuis longtemps : on quitte la salle, mais on revient sans le code (arrivée annoncée)', () => {
   const store = createStore(':memory:');
   const room = createRoom({ store });

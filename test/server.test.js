@@ -414,6 +414,31 @@ test('box : chaque télé posée a sa chaîne, choisie de l’intérieur pour to
   }
 });
 
+test('box : un tableau blanc enlevé de l’aménagement emporte sa page ; les autres gardent la leur', async () => {
+  const { boxBoardId } = await import('../public/shared.js');
+  const a = await client('Peintre'), b = await client('Lecteur');
+  try {
+    await a.openEvents();
+    await b.openEvents();
+    await a.post('/api/pos', inBox(2));
+    const board = (n, w) => ({ k: 'whiteboard', u: 0.04, w, r: 2, n });
+    const walls = { m: 'glass' };
+    assert.equal((await a.post('/api/boxlayout', { box: 2, layout: { items: [board(0, 2.5), board(2, 6)], decor: true, walls } })).status, 204);
+    const item = { t: 'line', c: '#e63946', w: 6, p: [0.1, 0.1, 0.2, 0.2] };
+    for (const n of [0, 2]) assert.equal((await a.post('/api/board', { op: 'add', b: boxBoardId(2, n), item })).status, 204);
+    assert.equal(boxBoardId(2, 0), 3); // l'emplacement 0 garde le numéro de l'ancien tableau fixe (1 + b)
+    // le tableau de l'emplacement 2 enlevé : sa page s'efface pour tous ; celle de l'emplacement 0 reste
+    assert.equal((await a.post('/api/boxlayout', { box: 2, layout: { items: [board(0, 2.5)], decor: true, walls } })).status, 204);
+    assert.deepEqual(await b.next('board', (d) => d.op === 'clear'), { op: 'clear', b: boxBoardId(2, 2) });
+    const { boards } = await b.openEvents();
+    assert.equal(boards[boxBoardId(2, 0)].length, 1);
+    assert.equal(boards[boxBoardId(2, 2)].length, 0);
+    assert.equal((await a.post('/api/boxlayout', { box: 2, layout: null })).status, 204); // retour à l'origine (emplacement 0)
+  } finally {
+    for (const c of [a, b]) { await c.post('/api/leave', {}); c.close(); }
+  }
+});
+
 test('partage d’écran : la qualité choisie fixe le plafond de débit ; une qualité inconnue est refusée', async () => {
   const a = await client('Qualité'), viewer = await client('Regard');
   for (const c of [a, viewer]) { await c.openEvents(); await c.openScreen(); await c.post('/api/pos', inBox(1, c === a ? 0 : 40)); }

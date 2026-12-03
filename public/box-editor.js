@@ -7,7 +7,7 @@ import { el, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
 import {
   BOX_W, BOX_D, LAYOUT_ITEMS, LAYOUT_GROUPS, LAYOUT_MAX_ITEMS, BOX_SEAT_MAX, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR,
-  BOXES, defaultLayout, layoutSeats, wallMount,
+  BOXES, BOARDS_PER_BOX, defaultLayout, layoutSeats, wallMount, boardSlots,
 } from './shared.js';
 import { extent, itemContains } from './furniture.js';
 
@@ -150,6 +150,11 @@ export function createBoxEditor({ room, notify }) {
   function addItem(base) {
     if (layout.items.length >= LAYOUT_MAX_ITEMS) { notify(`${LAYOUT_MAX_ITEMS} objets au plus dans un box.`); return; }
     const it = { r: 0, u: BOX_W / 2, w: BOX_D / 2, s: Math.floor(Math.random() * 1000), ...base };
+    if (LAYOUT_ITEMS[it.k].board) { // tableau blanc : le premier emplacement libre, c'est-à-dire une page à lui
+      const used = boardSlots(layout);
+      it.n = [...Array(BOARDS_PER_BOX).keys()].find((n) => !used.has(n));
+      if (it.n === undefined) { notify(`${BOARDS_PER_BOX} tableaux blancs au plus dans un box.`); return; }
+    }
     place(it);
     // les tapis dessous : en tête de liste, les autres objets se cliquent avant eux
     if (LAYOUT_ITEMS[it.k].rug) { layout.items.unshift(it); sel = 0; } else { layout.items.push(it); sel = layout.items.length - 1; }
@@ -263,6 +268,10 @@ export function createBoxEditor({ room, notify }) {
     drag = null;
   }
   async function save() {
+    // un tableau blanc enlevé emporte sa page (le serveur l'efface) : on prévient avant
+    const kept = boardSlots(layout), lost = [...boardSlots(room.boxLayout(box))].filter((n) => !kept.has(n)).length;
+    if (lost && !confirm(lost > 1 ? `${lost} tableaux blancs enlevés : ce qui est écrit dessus sera effacé. Enregistrer ?`
+      : 'Un tableau blanc enlevé : ce qui est écrit dessus sera effacé. Enregistrer ?')) return;
     saveBtn.disabled = true;
     const r = await api.boxLayout(box, layout).catch(() => null);
     saveBtn.disabled = false;

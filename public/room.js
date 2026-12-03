@@ -211,11 +211,13 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   marker.visible = false;
   scene.add(marker);
 
-  const boardCtxs = office.boards.map((b) => b.canvas.getContext('2d'));
   const board = createBoard({
+    // la page d'un tableau qui n'est pas (encore) posé n'est créée que s'il y a quelque chose dessus (office.boardPage)
     onChange(b, items) {
-      drawBoard(boardCtxs[b], items);
-      office.boards[b].texture.needsUpdate = true;
+      if (!items.length && !office.hasBoardPage(b)) return;
+      const page = office.boardPage(b);
+      drawBoard(page.canvas.getContext('2d'), items);
+      page.texture.needsUpdate = true;
     },
   });
   board.setAll([]);
@@ -371,17 +373,17 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     return raycaster.ray.intersectPlane(levelPlane, hitPoint) ? [hitPoint.x, hitPoint.z] : null;
   }
   /**
-   * Transmet un geste à l'éditeur, en mètres dans le repère du box. Un écran de télé est en hauteur : visé, on prend le
-   * point à sa hauteur (au sol, il tomberait derrière la cloison) ; l'éditeur garde cette hauteur pendant le glissé
+   * Transmet un geste à l'éditeur, en mètres dans le repère du box. Une télé ou un objet mural est en hauteur : visé, on
+   * prend le point sur sa face (au sol, il tomberait derrière la cloison) ; l'éditeur garde cette hauteur pendant le glissé
    * (edit.height), pour que l'objet suive le pointeur.
    */
   function toEditor(kind, e) {
     let h = edit.height?.() ?? 0, p;
     if (kind === 'down') {
       floorAt(e);
-      const hit = raycaster.intersectObjects([...office.shareScreens(edit.b), ...office.channelScreens(edit.b)])[0];
+      const hit = raycaster.intersectObjects(office.pickables(edit.b))[0]; // télés et objets muraux, par leur face
       h = hit?.point.y ?? 0;
-      p = hit && [hit.point.x, hit.point.z]; // le point touché sur l'écran
+      p = hit && [hit.point.x, hit.point.z]; // le point touché sur sa face
     }
     p ??= floorAt(e, h);
     if (p) edit[kind](...office.toBox(edit.b, p[0], p[1]), e, h);
@@ -428,9 +430,10 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     else pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
     const box = boxAt(me.x, me.y);
-    // tableau : celui du box où l'on est (même assis à la table), ou celui du hall si l'on est devant
-    const bi = box >= 0 ? box + 1 : office.boardNear(me.x, me.y)?.i;
-    if (bi !== undefined && raycaster.intersectObject(office.boards[bi].mesh).length) { releasePointer(); board.open(bi); return; }
+    // tableau : un de ceux du box où l'on est (même assis à la table), ou celui du hall si l'on est devant
+    const boardHit = box >= 0 ? raycaster.intersectObjects(office.boardMeshes(box))[0]
+      : office.boardNear(me.x, me.y)?.i === 0 && raycaster.intersectObject(office.hallBoard.mesh)[0];
+    if (boardHit) { releasePointer(); board.open(boardHit.object.userData.board ?? 0); return; }
     if (box >= 0 && raycaster.intersectObjects(office.shareScreens(box)).length) { releasePointer(); onTvClick(box); return; }
     const tvHit = box >= 0 && raycaster.intersectObjects(office.channelScreens(box))[0];
     if (tvHit) { releasePointer(); onChannelTvClick(box, tvHit.object.userData.n); return; }

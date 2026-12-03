@@ -66,7 +66,7 @@ export const BOX_SEAT_MAX = 40;    // places assises au plus dans un box
 export const LAYOUT_MAX_ITEMS = 80;
 export const TABLE_SIZES = [4, 6, 8, 10, 12]; // chaises autour d'une table de réunion (4 : table ronde)
 export const LAYOUT_GROUPS = [
-  ['work', 'Travail'], ['tv', 'Télés'], ['lounge', 'Salon'], ['storage', 'Rangement'], ['deco', 'Lumières et déco'], ['plants', 'Plantes'], ['rugs', 'Tapis'],
+  ['work', 'Travail'], ['tv', 'Télés'], ['walls', 'Aux murs'], ['lounge', 'Salon'], ['storage', 'Rangement'], ['deco', 'Lumières et déco'], ['plants', 'Plantes'], ['rugs', 'Tapis'],
 ];
 // seats : places d'un objet, dans son repère (x, z ; tourné vers +Z), pose assise (avatars.js) à la hauteur seatY.
 const sofa2 = { seats: [[-0.42, 0.08], [0.42, 0.08]], seatY: 0.45 }, sofa3 = { seats: [[-0.7, 0.08], [0, 0.08], [0.7, 0.08]], seatY: 0.45 };
@@ -95,6 +95,22 @@ export const LAYOUT_ITEMS = {
   tvWall: { label: 'Télé murale (chaînes)', group: 'tv', screen: 'channel', wall: true },
   shareTv: { label: 'Écran de partage sur pied', group: 'tv', screen: 'share' },
   shareTvWall: { label: 'Écran de partage mural', group: 'tv', screen: 'share', wall: true },
+  // Aux murs (furniture.js) : tableau blanc (board : chacun sa page, n = son emplacement, boxBoardId), cadres, affiches,
+  // néons et torche (light : ils éclairent devant eux).
+  whiteboard: { label: 'Tableau blanc', group: 'walls', wall: true, board: true },
+  painting: { label: 'Tableau', group: 'walls', wall: true },
+  paintingSmall: { label: 'Petit tableau', group: 'walls', wall: true },
+  frameA: { label: 'Cadre photo', group: 'walls', wall: true },
+  frameB: { label: 'Cadre photo (paysage)', group: 'walls', wall: true },
+  artWarm: { label: 'Toile abstraite (chaude)', group: 'walls', wall: true },
+  artCool: { label: 'Toile abstraite (froide)', group: 'walls', wall: true },
+  galaxy: { label: 'Affiche galaxie', group: 'walls', wall: true },
+  neonCafe: { label: 'Néon « CAFÉ »', group: 'walls', wall: true },
+  neonGame: { label: 'Néon « GAME ON »', group: 'walls', wall: true },
+  neonGG: { label: 'Néon « GG »', group: 'walls', wall: true },
+  bannerRed: { label: 'Bannière rouge', group: 'walls', wall: true },
+  bannerBlue: { label: 'Bannière bleue', group: 'walls', wall: true },
+  torch: { label: 'Torche murale', group: 'walls', wall: true },
   bookcase: { label: 'Bibliothèque', group: 'storage' },
   bookcaseWide: { label: 'Grande bibliothèque', group: 'storage' },
   bookshelf: { label: 'Étagère à livres', group: 'storage' },
@@ -137,15 +153,15 @@ export const DEFAULT_WALL_COLOR = '#d8d4cc';
 
 const eighth = (r) => (r * Math.PI) / 4;
 
-/** Épaisseur d'une télé murale (m) : son centre est à la moitié de la cloison. */
-export const WALL_TV_DEPTH = 0.08;
+/** Épaisseur d'un objet mural (télé, tableau, cadre ; m) : son centre est à cette moitié de la cloison. */
+export const WALL_DEPTH = 0.08;
 /**
- * Accroche une télé murale à la cloison la plus proche de (u, w), tournée vers la pièce (r : 0 mur de la télé d'origine,
+ * Accroche un objet mural à la cloison la plus proche de (u, w), tournée vers la pièce (r : 0 mur de la télé d'origine,
  * 2 cloison ouest, 4 l'autre bout, 6 cloison est). Modifie et renvoie l'objet.
  */
 export function wallMount(it) {
   const d = [it.w, BOX_W - it.u, BOX_D - it.w, it.u];
-  const i = d.indexOf(Math.min(...d)), half = WALL_TV_DEPTH / 2;
+  const i = d.indexOf(Math.min(...d)), half = WALL_DEPTH / 2;
   if (i === 0) { it.w = half; it.r = 0; } else if (i === 1) { it.u = BOX_W - half; it.r = 6; } else if (i === 2) { it.w = BOX_D - half; it.r = 4; } else { it.u = half; it.r = 2; }
   return it;
 }
@@ -188,13 +204,14 @@ export function layoutSeats(layout) {
   return out;
 }
 
-/** Aménagement d'origine : table de 10 et une chaise en bout, 9 postes, l'écran de partage au mur. side : BOXES[b].side. */
+/** Aménagement d'origine : table de 10 et une chaise en bout, 9 postes, l'écran de partage et le tableau blanc aux murs. side : BOXES[b].side. */
 export function defaultLayout(side) {
   const items = [{ k: 'table', u: 2.6, w: 3.4, r: 0, c: 10 }, { k: 'chair', u: 2.6, w: 5.95, r: 4 }];
   const islands = side < 0 ? [6.15, 2.35] : [2.2, 6.0]; // deux îlots de 4 postes face à face
   for (const iw of islands) for (const s of [1, -1]) for (const du of [-0.72, 0.72]) items.push({ k: 'desk', u: 7.2 + du, w: iw + s * 0.42, r: s > 0 ? 0 : 4 });
   items.push({ k: 'desk', u: 10.5, w: side < 0 ? 4.25 : 4.1, r: 6 }); // contre la cloison est, face au mur
-  items.push({ k: 'shareTvWall', u: 2.45, w: WALL_TV_DEPTH / 2, r: 0 }); // au bout de la table, face à elle
+  items.push({ k: 'shareTvWall', u: 2.45, w: WALL_DEPTH / 2, r: 0 }); // au bout de la table, face à elle
+  items.push({ k: 'whiteboard', u: WALL_DEPTH / 2, w: 3.4, r: 2, n: 0 }); // cloison ouest, le long de la table
   items.forEach((it, i) => { it.s = (i * 137) % 1000; });
   return { items, decor: true, walls: { m: 'glass' } };
 }
@@ -403,8 +420,14 @@ export const DEFAULT_LIGHTS = { mode: 'glow', color: LIGHT_COLORS[0], by: '' };
 // ---------- tableau blanc ----------
 // Coordonnées normalisées (0..1) ; épaisseurs et tailles de texte en millièmes de la largeur.
 
-// Tableaux blancs : 0 = celui du hall, 1 + b = celui du box b (office.js).
-export const BOARD_COUNT = 1 + BOXES.length;
+// Tableaux blancs : 0 = celui du hall, puis ceux des box, posés dans l'aménagement (LAYOUT_ITEMS whiteboard), chacun
+// à un emplacement n (0..BOARDS_PER_BOX-1) qui fixe son numéro : boxBoardId. L'emplacement 0 garde le numéro 1 + b de
+// l'ancien tableau fixe du box : son contenu (en base) reste à sa place.
+export const BOARDS_PER_BOX = 4;
+export const BOARD_COUNT = 1 + BOXES.length * BOARDS_PER_BOX;
+export const boxBoardId = (b, n) => 1 + b + n * BOXES.length;
+/** Emplacements des tableaux blancs d'un aménagement (Set des n). */
+export const boardSlots = (layout) => new Set((layout?.items ?? []).filter((it) => LAYOUT_ITEMS[it.k]?.board).map((it) => it.n));
 export const BOARD_W = 2048;
 export const BOARD_H = 922;
 export const BOARD_BG = '#fbfbf8';

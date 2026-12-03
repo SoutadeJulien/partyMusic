@@ -8,17 +8,17 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { propParts, propSize, RUG_Y, rugScaleY } from './props.js';
 import { shadowPart } from './shadows.js';
-import { buildTable, disposeTheme, TABLE_Y } from './themes.js';
+import { buildTable, disposeTheme, TABLE_Y, banner, neonSign, galaxy, painting } from './themes.js';
 import { createObstacles } from './obstacles.js';
 import { emitters, LAMP_PROPS } from './lighting.js';
 import {
-  BOX_W, BOX_D, BOX_SEAT_MAX, LAYOUT_ITEMS, DEFAULT_WALL_COLOR, WALL_TV_DEPTH, itemPoint, tableChairs, tableLength, layoutSeats, toUnits,
+  BOX_W, BOX_D, BOX_SEAT_MAX, LAYOUT_ITEMS, DEFAULT_WALL_COLOR, WALL_DEPTH, BOARD_W, BOARD_H, boxBoardId, itemPoint, tableChairs, tableLength, layoutSeats, toUnits,
 } from './shared.js';
 
 const GLOW = 0.3;       // clarté des objets (comme office.js et themes.js)
 const WALL_H = 2.6;     // hauteur des cloisons
 const SIDE_INSET = 0.04; // revêtement des cloisons vitrées : devant leur bande dépolie, derrière le tableau blanc
-const BACK_INSET = 0.012; // mur du fond : derrière les cadres du thème (posés à 3 cm)
+const BACK_INSET = 0.012; // mur du fond : derrière les objets muraux
 /**
  * Télés (LAYOUT_ITEMS screen) : écran 16:9 de w x h, centré à la hauteur y, tourné vers +Z ; sur pied (stand) ou
  * accrochée au mur (son dos contre la cloison, wallMount). L'écran de partage mural a la taille de l'ancienne télé fixe.
@@ -29,6 +29,34 @@ const TV_SPECS = {
   tvWall: { w: 2.0, h: 1.125, y: 1.55 },
   shareTvWall: { w: 3.2, h: 1.8, y: 1.5 },
 };
+/**
+ * Objets accrochés aux murs (LAYOUT_ITEMS du groupe « Aux murs »), tournés vers +Z, dos à la cloison : un modèle de
+ * props.js (prop, posé à la hauteur y), une image dessinée (draw : w x h centrée en y ; bright : clarté ; light : il
+ * éclaire devant lui), le tableau blanc (board) ou la torche.
+ */
+const WALL_SPECS = {
+  whiteboard: { board: true, w: 4, h: (4 * BOARD_H) / BOARD_W, y: 1.45 },
+  painting: { prop: 'painting', y: 1.55 },
+  paintingSmall: { prop: 'paintingSmall', y: 1.5 },
+  frameA: { prop: 'frameA', y: 1.2 },
+  frameB: { prop: 'frameB', y: 1.5 },
+  artWarm: { draw: painting(['#2b1d2f', '#c2557a', '#f2b880', '#7a5ea8'], 3), w: 1.3, h: 0.9, y: 1.65 },
+  artCool: { draw: painting(['#1d2a2f', '#e0a64a', '#5fa8a0', '#d8d0c0'], 11), w: 1.3, h: 0.9, y: 1.65 },
+  galaxy: { draw: galaxy, w: 2.4, h: 1.3, y: 1.6, bright: 1, light: '#7a6cff' },
+  neonCafe: { draw: neonSign('CAFÉ', '#ffb347'), w: 2.2, h: 0.8, y: 1.75, bright: 1, light: '#ffb347' },
+  neonGame: { draw: neonSign('GAME ON', '#d63cff'), w: 2.4, h: 0.8, y: 1.8, bright: 1, light: '#d63cff' },
+  neonGG: { draw: neonSign('GG', '#2ad4ff'), w: 1.0, h: 0.8, y: 1.8, bright: 1, light: '#2ad4ff' },
+  bannerRed: { draw: banner('#9d0208'), w: 0.7, h: 1.4, y: 1.7, bright: 0.85 },
+  bannerBlue: { draw: banner('#1d4ed8'), w: 0.7, h: 1.4, y: 1.7, bright: 0.85 },
+  torch: { torch: true, w: 0.3, h: 0.6, y: 1.7, light: '#ffb347' },
+};
+/** Taille d'un objet mural ou d'une télé, vu de face : { w, h, cy (hauteur de son centre) }, ou null. */
+function faceOf(k) {
+  const t = TV_SPECS[k] ?? WALL_SPECS[k];
+  if (!t) return null;
+  if (t.prop) { const s = propSize(t.prop); return { w: s.x, h: s.y, cy: t.y + s.y / 2 }; }
+  return { w: t.w, h: t.h, cy: t.y };
+}
 
 // ---------- empreintes (mètres, repère de l'objet) ----------
 
@@ -43,7 +71,10 @@ export function footprint(it) {
   if (it.k === 'chair') return [-0.28, 0.28, -0.28, 0.28];
   const tv = TV_SPECS[it.k];
   if (tv?.stand) return [-tv.w / 2 - 0.03, tv.w / 2 + 0.03, -0.3, 0.3];
-  if (tv) return [-tv.w / 2 - 0.05, tv.w / 2 + 0.05, -WALL_TV_DEPTH / 2, WALL_TV_DEPTH / 2 + 0.25]; // un peu devant : facile à attraper
+  if (LAYOUT_ITEMS[it.k]?.wall) { // un peu devant : facile à attraper (au sol, dans l'éditeur)
+    const { w } = faceOf(it.k);
+    return [-w / 2 - 0.05, w / 2 + 0.05, -WALL_DEPTH / 2, WALL_DEPTH / 2 + 0.25];
+  }
   const s = propSize(it.k);
   return [-s.x / 2, s.x / 2, -s.z / 2, s.z / 2];
 }
@@ -52,7 +83,8 @@ function solid(it) {
   if (LAYOUT_ITEMS[it.k].rug || it.k === 'chair' || it.k === 'highStool') return null;
   if (it.k === 'desk') return [-0.63, 0.63, -0.42, 0.32];
   if (it.k === 'table') return it.c === 4 ? [-0.62, 0.62, -0.62, 0.62] : [-0.6, 0.6, -tableLength(it.c) / 2, tableLength(it.c) / 2];
-  if (TV_SPECS[it.k]) return TV_SPECS[it.k].stand ? [-0.38, 0.38, -0.3, 0.3] : null; // le pied seul ; au mur : rien au sol
+  if (LAYOUT_ITEMS[it.k].wall) return null; // au mur : rien au sol
+  if (TV_SPECS[it.k]) return [-0.38, 0.38, -0.3, 0.3]; // télé sur pied : le pied seul
   return footprint(it);
 }
 /** Étendue d'un objet tourné dans le repère du box, autour de son centre : [du0, du1, dw0, dw1]. */
@@ -235,7 +267,14 @@ function codeScreen(chart) {
  * @param {{x0:number, wallZ:number, side:number}[]} o.frames  repère de chaque box (office.js)
  * @param {(color:string, k?:number, o?:object) => THREE.Material} o.lit  matériau du bureau (office.js)
  */
-export function createFurniture(scene, { frames, lit }) {
+/**
+ * @param {THREE.Scene} scene
+ * @param {object} o
+ * @param {object[]} o.frames  box (office.js) : { x0, wallZ, side }
+ * @param {Function} o.lit     matière éclairée (office.js)
+ * @param {(id: number) => THREE.Material} o.boardMaterial  matière d'un tableau blanc (son dessin, office.js)
+ */
+export function createFurniture(scene, { frames, lit, boardMaterial }) {
   const root = new THREE.Group();
   scene.add(root);
 
@@ -250,9 +289,12 @@ export function createFurniture(scene, { frames, lit }) {
     spine: [new THREE.BoxGeometry(1.44, 0.4, 0.03), lit('#56657a', 0.3, { roughness: 0.95 })],
     tvBase: [new THREE.BoxGeometry(0.76, 0.04, 0.6), lit('#2a2c31', 0.1, { roughness: 0.4, metalness: 0.5 })],
     tvPole: [new THREE.BoxGeometry(0.1, 1, 0.06), lit('#2a2c31', 0.1, { roughness: 0.4, metalness: 0.5 })],
+    torchStick: [new THREE.BoxGeometry(0.05, 0.4, 0.05), lit('#3b2a1a', 0.1)],
+    torchFlame: [new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb347').multiplyScalar(1.8) })],
+    torchTip: [new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff6a1a').multiplyScalar(1.8) })],
   };
   const tvBodyMat = lit('#111216', 0.02, { roughness: 0.3, metalness: 0.4 });
-  for (const [k, t] of Object.entries(TV_SPECS)) PARTS[`body:${k}`] = [new THREE.BoxGeometry(t.w + 0.08, t.h + 0.08, t.stand ? 0.05 : WALL_TV_DEPTH), tvBodyMat];
+  for (const [k, t] of Object.entries(TV_SPECS)) PARTS[`body:${k}`] = [new THREE.BoxGeometry(t.w + 0.08, t.h + 0.08, t.stand ? 0.05 : WALL_DEPTH), tvBodyMat];
   // Écrans des télés : un maillage par télé posée (pas d'instances : chacune peut avoir son image).
   //   - chaînes : une matière par télé (son rang dans le box), dont tv.js remplace l'image (chaîne, carton, écran noir) ;
   //   - partage : une matière par box, la même mosaïque sur tous ses écrans (screen.js, image d'attente sinon).
@@ -264,6 +306,41 @@ export function createFurniture(scene, { frames, lit }) {
   }
   const shareMats = frames.map(() => new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(TINT) }));
   const tvScreens = frames.map(() => []); // par box : { mesh, k, n (rang parmi les télés de chaînes) }
+
+  // ---------- objets muraux : images dessinées (une matière par sorte), tableaux blancs, zones de saisie ----------
+  const drawn = new Map(); // sorte -> { geometry, material }
+  function drawnOf(k) {
+    if (drawn.has(k)) return drawn.get(k);
+    const t = WALL_SPECS[k], c = document.createElement('canvas');
+    c.width = 256; c.height = Math.round((256 * t.h) / t.w);
+    t.draw(c.getContext('2d'), c.width, c.height);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const material = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+    material.color.setScalar(t.bright ?? 0.8);
+    const d = { geometry: new THREE.PlaneGeometry(t.w, t.h), material };
+    drawn.set(k, d);
+    return d;
+  }
+  const pictures = frames.map(() => []); // par box : maillages des images dessinées
+  // tableau blanc : cadre, rebord et feutres (un modèle, cloné), la page (matière du tableau, office.js) à part
+  const markerGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.14, 8);
+  const boardTemplate = (() => {
+    const { w, h } = WALL_SPECS.whiteboard, g = new THREE.Group();
+    const frameMat = lit('#8a8f99', 0.2, { metalness: 0.8, roughness: 0.3 });
+    const part = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+    part(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.04), frameMat, 0, 0, -0.025);
+    part(new THREE.BoxGeometry(w * 0.6, 0.04, 0.1), frameMat, 0, -h / 2 - 0.08, 0.05); // rebord à feutres
+    ['#111111', '#e63946', '#1d4ed8', '#15803d'].forEach((c, i) => { part(markerGeo, new THREE.MeshBasicMaterial({ color: c }), -0.6 + i * 0.2, -h / 2 - 0.05, 0.06).rotation.z = Math.PI / 2; });
+    return g;
+  })();
+  const boardGeo = new THREE.PlaneGeometry(WALL_SPECS.whiteboard.w, WALL_SPECS.whiteboard.h);
+  const boardObjs = frames.map(() => []); // par box : { group, mesh (la page, userData.board) }
+  // Zones de saisie : un rectangle invisible devant chaque objet mural et chaque télé, pour l'attraper dans l'éditeur
+  // par sa face (au sol, le point visé tomberait derrière la cloison) ; userData.i : son rang dans l'aménagement.
+  const pickMat = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
+  const pickGeos = new Map();
+  const picks = frames.map(() => []);
 
   // ---------- réserves d'instances : une par pièce, pour tous les box ----------
   const pools = new Map(); // clé -> { parts, meshes, cap, mats, n }
@@ -376,14 +453,20 @@ export function createFurniture(scene, { frames, lit }) {
   function placeBox(b) {
     const layout = previews[b] ?? layouts[b];
     const t = tables[b];
-    let nTables = 0, nTvs = 0, nChannels = 0;
+    let nTables = 0, nTvs = 0, nChannels = 0, nPictures = 0, nBoards = 0, nPicks = 0;
     const lights = []; // lampes posées : de vraies sources de lumière (lighting.js)
     if (layout) layout.items.forEach((it, i) => {
       const lamp = LAMP_PROPS[it.k];
       if (lamp) lights.push({ key: i, x: frames[b].x0 + it.u, y: propSize(it.k).y * lamp[0], z: frames[b].wallZ + it.w, color: lamp[1], intensity: lamp[2], range: lamp[3] });
+      const glow = WALL_SPECS[it.k]?.light; // néon, torche : ils éclairent devant eux
+      if (glow) {
+        const a = (it.r * Math.PI) / 4, torch = WALL_SPECS[it.k].torch;
+        lights.push({ key: i, x: frames[b].x0 + it.u + Math.sin(a) * 0.45, y: WALL_SPECS[it.k].y, z: frames[b].wallZ + it.w + Math.cos(a) * 0.45,
+          color: glow, intensity: torch ? 3.6 : 4, range: torch ? 5.7 : 6, near: 0.1 });
+      }
     });
     emitters.sync(`layout:${b}`, lights);
-    if (layout) for (const it of layout.items) {
+    if (layout) layout.items.forEach((it, i) => {
       const f = frames[b];
       itemM.compose(v.set(f.x0 + it.u, 0, f.wallZ + it.w), q.setFromAxisAngle(up, (it.r * Math.PI) / 4), one);
       let seed = 1 + (it.s ?? 0) * 7919;
@@ -392,17 +475,68 @@ export function createFurniture(scene, { frames, lit }) {
       else if (it.k === 'table') meetingTable(b, it, rnd, nTables++);
       else if (it.k === 'chair') put(prop(styles[b].chair, true), 0, 0, 0);
       else if (TV_SPECS[it.k]) television(b, it, nTvs++, LAYOUT_ITEMS[it.k].screen === 'channel' ? nChannels++ : -1);
+      else if (WALL_SPECS[it.k]?.board) whiteboard(b, it, nBoards++);
+      else if (WALL_SPECS[it.k]?.draw) picture(b, it, nPictures++);
+      else if (WALL_SPECS[it.k]?.torch) {
+        put('torchStick', 0, WALL_SPECS.torch.y - 0.2, 0.04);
+        put('torchFlame', 0, WALL_SPECS.torch.y + 0.06, 0.04);
+        put('torchTip', 0, WALL_SPECS.torch.y + 0.13, 0.04);
+      } else if (WALL_SPECS[it.k]?.prop) put(prop(WALL_SPECS[it.k].prop), 0, WALL_SPECS[it.k].y, -0.01);
       else if (LAYOUT_ITEMS[it.k].rug) put(prop(it.k), 0, RUG_Y, 0, 0, rugScaleY(it.k));
       else put(prop(it.k, true), 0, 0, 0);
-    }
+      if (faceOf(it.k)) pickZone(b, it, i, nPicks++);
+    });
     for (const obj of t.objs.splice(nTables)) obj.removeFromParent();
     for (const { mesh } of tvScreens[b].splice(nTvs)) mesh.removeFromParent();
+    for (const m of pictures[b].splice(nPictures)) m.removeFromParent();
+    for (const o of boardObjs[b].splice(nBoards)) o.group.removeFromParent();
+    for (const m of picks[b].splice(nPicks)) m.removeFromParent();
+  }
+
+  /** Pose un maillage à part dans le repère de l'objet it (x, y, z : point de l'objet ; tourné comme lui). */
+  function place3(o, b, it, x, y, z) {
+    const [u, w] = itemPoint(it, x, z), f = frames[b];
+    o.position.set(f.x0 + u, y, f.wallZ + w);
+    o.rotation.y = (it.r * Math.PI) / 4;
+  }
+  /** Image dessinée (toile, affiche, néon, bannière), contre la cloison. */
+  function picture(b, it, k) {
+    const d = drawnOf(it.k);
+    let m = pictures[b][k];
+    if (!m) { m = pictures[b][k] = new THREE.Mesh(); root.add(m); }
+    m.geometry = d.geometry;
+    m.material = d.material;
+    place3(m, b, it, 0, WALL_SPECS[it.k].y, -WALL_DEPTH / 2 + 0.012);
+  }
+  /** Tableau blanc : sa page est celle de son emplacement (it.n : boxBoardId). */
+  function whiteboard(b, it, k) {
+    let o = boardObjs[b][k];
+    if (!o) {
+      const group = boardTemplate.clone();
+      const mesh = new THREE.Mesh(boardGeo);
+      group.add(mesh);
+      root.add(group);
+      o = boardObjs[b][k] = { group, mesh };
+    }
+    const id = boxBoardId(b, it.n ?? 0);
+    if (o.mesh.userData.board !== id) { o.mesh.material = boardMaterial(id); o.mesh.userData = { board: id }; }
+    place3(o.group, b, it, 0, WALL_SPECS.whiteboard.y, -WALL_DEPTH / 2 + 0.07); // la page à 7 cm de la cloison
+  }
+  /** Zone de saisie invisible devant la face de l'objet i (télé, objet mural). */
+  function pickZone(b, it, i, k) {
+    const { w, h, cy } = faceOf(it.k), key = `${w}x${h}`;
+    if (!pickGeos.has(key)) pickGeos.set(key, new THREE.PlaneGeometry(w, h));
+    let m = picks[b][k];
+    if (!m) { m = picks[b][k] = new THREE.Mesh(pickGeos.get(key), pickMat); root.add(m); }
+    m.geometry = pickGeos.get(key);
+    m.userData = { i };
+    place3(m, b, it, 0, cy, TV_SPECS[it.k]?.stand ? 0 : WALL_DEPTH / 2 + 0.06);
   }
 
   /** Télé : pied (sur pied) et boîtier en instances, écran à part ; n : rang parmi les télés de chaînes (-1 : partage). */
   function television(b, it, k, n) {
     const t = TV_SPECS[it.k];
-    const front = t.stand ? -0.022 : WALL_TV_DEPTH / 2 + 0.003; // devant du boîtier
+    const front = t.stand ? -0.022 : WALL_DEPTH / 2 + 0.003; // devant du boîtier
     if (t.stand) {
       put('tvBase', 0, 0.02, 0);
       put('tvPole', 0, 0.54, -0.05);
@@ -502,6 +636,10 @@ export function createFurniture(scene, { frames, lit }) {
     },
     /** Écrans des télés de chaînes du box b (clic) : maillages, userData.n = rang. */
     channelScreens: (b) => tvScreens[b].filter((sc) => sc.n >= 0).map((sc) => sc.mesh),
+    /** Pages des tableaux blancs du box b (clic : écrire ; userData.board = numéro du tableau). */
+    boardMeshes: (b) => boardObjs[b].map((o) => o.mesh),
+    /** Zones de saisie des objets muraux et des télés du box b (éditeur). */
+    pickables: (b) => picks[b],
     /** Matière des écrans de partage du box b (screen.js change son image) et leurs maillages (clic). */
     shareMaterial: (b) => shareMats[b],
     shareScreens: (b) => tvScreens[b].filter((sc) => sc.n < 0).map((sc) => sc.mesh),

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeCode, cleanName, cleanTitle, validPos, validDance, validLights, validSeat, validBoardItem,
+  normalizeCode, cleanName, cleanTitle, validPos, validDance, validLights, validSeat, validBoardItem, validLayout,
 } from '../server/validate.js';
 import { BOUNDS, BOARD_BG, BOARD_ERASER_W, BOARD_LINE_MAX, BOARD_TEXT_MAX, SEAT_COUNT } from '../public/shared.js';
 
@@ -103,4 +103,14 @@ test('chat : message et opérations sur les salons', async () => {
   assert.equal(validChannelOp({ op: 'delete', id: -1 }), null);
   assert.equal(validChannelOp({ op: 'drop', id: 3 }), null);
   assert.equal(validChannelOp({ op: 'create', name: '' }), null);
+});
+
+test('aménagement : chaque tableau blanc a son emplacement (0 à 3), sans doublon', () => {
+  const board = (n) => ({ k: 'whiteboard', u: 0.04, w: 3, r: 2, n });
+  const layout = (...items) => ({ items, decor: true, walls: { m: 'glass' } });
+  assert.deepEqual(validLayout(layout(board(0), board(3))).items.map((it) => it.n), [0, 3]);
+  assert.equal(validLayout(layout(board(1), board(1))), null); // deux fois la même page
+  assert.equal(validLayout(layout(board(4))), null);           // emplacement inexistant
+  assert.equal(validLayout(layout({ k: 'whiteboard', u: 0.04, w: 3, r: 2 })), null); // sans emplacement
+  assert.equal(validLayout(layout({ k: 'neonGG', u: 5, w: 0.04, r: 0, n: 2 })).items[0].n, undefined); // n : tableaux seulement
 });
