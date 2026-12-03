@@ -10,14 +10,13 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import Hls from './vendor/hls/hls.light.min.js';
 import { el, setIcon, setModalOpen } from './common.js';
-import { TV_CHANNELS, TV_OFF } from './shared.js';
+import { TV_OFF } from './shared.js';
+import { loadChannels, channelCount, channelName, channelUrl, channelInfo, createGuide } from './tv-guide.js';
 
 const VOLUME_KEY = 'pm_tvVolume';
 const FRAME_GAP = 1000 / 30; // ms : image de la télé 3D recopiée 30 fois par seconde au plus (la vidéo n'en a pas plus)
 const CARD_W = 640, CARD_H = 360;
 
-/** Nom affiché d'une chaîne : « 3 · BFM2 ». */
-export const channelLabel = (c) => `${c + 1} · ${TV_CHANNELS[c][0]}`;
 
 /**
  * @param {object} o
@@ -84,12 +83,12 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
       p.state = 'error';
       p.hls?.destroy();
       p.hls = null;
-      notify(`${TV_CHANNELS[channel][0]} ne passe pas en ce moment : essaie une autre chaîne.`);
+      notify(`${channelName(channel)} ne passe pas en ce moment : essaie une autre chaîne.`);
       refresh();
     };
     video.addEventListener('playing', () => { if (players.get(channel) === p && p.state !== 'error') { p.state = 'playing'; refresh(); } });
     video.addEventListener('error', fail);
-    const url = TV_CHANNELS[channel][2];
+    const url = channelUrl(channel);
     if (Hls.isSupported()) {
       // Bon débit d'emblée : estimation de départ à 8 Mbit/s (au lieu de 0,5), pour commencer en haute définition plutôt
       // que de monter palier par palier ; la qualité ne dépend pas de la taille du <video> (minuscule hors vue en grand).
@@ -143,10 +142,10 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     g.textBaseline = 'middle';
     g.fillStyle = '#8b93a5';
     g.font = '600 34px system-ui, sans-serif';
-    g.fillText(String(channel + 1), CARD_W / 2, CARD_H * 0.28);
+    g.fillText(channelInfo(channel), CARD_W / 2, CARD_H * 0.28, CARD_W * 0.9);
     g.fillStyle = '#e8ebf2';
     g.font = '700 64px system-ui, sans-serif';
-    g.fillText(TV_CHANNELS[channel][0], CARD_W / 2, CARD_H * 0.5, CARD_W * 0.9);
+    g.fillText(channelName(channel), CARD_W / 2, CARD_H * 0.5, CARD_W * 0.9);
     g.fillStyle = '#8b93a5';
     g.font = '500 28px system-ui, sans-serif';
     g.fillText(line, CARD_W / 2, CARD_H * 0.72, CARD_W * 0.9);
@@ -182,6 +181,7 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
 
   /** Met chaque télé à jour (chaînes, box où l'on est) ; lance ou arrête nos lecteurs. */
   function refresh() {
+    if (!channelCount()) { loadChannels().then((n) => { if (n) refresh(); }); return; } // liste pas encore là
     const mine = myBox();
     const wanted = new Set(mine >= 0 ? tvsOf(mine).map((t) => t.channel).filter((c) => c !== TV_OFF) : []);
     for (const c of [...players.keys()]) if (!wanted.has(c)) stopPlayer(c);
@@ -189,7 +189,7 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     for (let b = 0; b < boxes; b++) {
       tvsOf(b).forEach(({ channel }, n) => {
         if (channel === TV_OFF) setImage(b, n, null);
-        else if (b !== mine) setImage(b, n, card(channel, TV_CHANNELS[channel][1]));
+        else if (b !== mine) setImage(b, n, card(channel, ''));
         else setImage(b, n, imageOf(channel));
       });
     }
@@ -203,9 +203,10 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
   const button = (name, title, onclick) => el('button', { type: 'button', className: 'icon-btn', title, onclick: (e) => { e.currentTarget.blur(); onclick(); } }, icon(name));
   const title = el('h2');
   const powerBtn = button('power', '', () => controls.power(shown));
-  const select = el('select', { ariaLabel: 'Chaîne de cette télé, pour tout le box' },
-    ...TV_CHANNELS.map(([name, genre], c) => el('option', { value: String(c), textContent: `${channelLabel(c)} (${genre})` })));
-  select.onchange = () => { select.blur(); controls.tune(shown, +select.value); };
+  // chaîne : un bouton qui ouvre le guide (des milliers de chaînes : recherche, pays, langue, thème)
+  const guide = createGuide({ onPick: (c) => controls.tune(shown, c) });
+  const select = el('button', { type: 'button', className: 'tv-pick', title: 'Choisir la chaîne de cette télé, pour tout le box',
+    onclick: (e) => { e.currentTarget.blur(); guide.open(tvsOf(myBox())[shown]?.channel ?? -1, `Chaînes · ${title.textContent}`); } });
   const pipBtn = button('picture-in-picture-2', 'Lecteur détaché : fenêtre flottante, au-dessus des autres applis', async () => {
     const video = screen.querySelector('video');
     try {
@@ -267,8 +268,7 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     title.textContent = tvs.length > 1 ? `${boxName()} · télé ${shown + 1}` : boxName();
     powerBtn.classList.toggle('on', on);
     powerBtn.title = on ? 'Éteindre cette télé, pour tout le box' : 'Allumer cette télé, pour tout le box';
-    if (on) select.value = String(c);
-    select.disabled = !on;
+    select.textContent = on ? channelName(c) : 'Choisir une chaîne';
     const p = on ? players.get(c) : null;
     for (const v of screen.querySelectorAll('video')) if (v !== p?.video) host.append(v);
     if (p && p.video.parentNode !== screen) screen.prepend(p.video);
@@ -276,8 +276,8 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     p?.video.classList.toggle('hidden', !playing);
     status.classList.toggle('hidden', playing);
     status.textContent = !on ? 'Cette télé est éteinte : allume-la avec le bouton marche (pour tout le box).'
-      : p?.state === 'error' ? `${TV_CHANNELS[c][0]} ne passe pas en ce moment : essaie une autre chaîne.`
-        : `Chargement de ${TV_CHANNELS[c][0]}…`;
+      : p?.state === 'error' ? `${channelName(c)} ne passe pas en ce moment : essaie une autre chaîne.`
+        : `Chargement de ${channelName(c)}…`;
   }
 
   return {

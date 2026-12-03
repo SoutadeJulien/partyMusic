@@ -7,7 +7,7 @@ import { el, setIcon, shortcutsBlocked } from './common.js';
 import { api } from './api.js';
 import {
   BOX_W, BOX_D, LAYOUT_ITEMS, LAYOUT_GROUPS, LAYOUT_MAX_ITEMS, BOX_SEAT_MAX, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR,
-  BOXES, BOARDS_PER_BOX, defaultLayout, layoutSeats, wallMount, boardSlots,
+  BOXES, BOARDS_PER_BOX, TV_SCALES, defaultLayout, layoutSeats, wallMount, boardSlots,
 } from './shared.js';
 import { extent, itemContains } from './furniture.js';
 
@@ -46,6 +46,10 @@ export function createBoxEditor({ room, notify }) {
   const lessBtn = button([icon('minus')], () => setChairs(-1), 'Moins de chaises (−)');
   const moreBtn = button([icon('plus')], () => setChairs(1), 'Plus de chaises (+)');
   const tableRow = el('div', { className: 'row' }, el('span', { textContent: 'Chaises' }), lessBtn, chairs, moreBtn);
+  const size = el('span', { className: 'muted' });
+  const smallerBtn = button([icon('minus')], () => setSize(-1), 'Plus petite (−)');
+  const biggerBtn = button([icon('plus')], () => setSize(1), 'Plus grande (+)');
+  const sizeRow = el('div', { className: 'row' }, el('span', { textContent: 'Taille' }), smallerBtn, size, biggerBtn);
   const selBox = el('div', { className: 'layout-selection' },
     selName,
     el('div', { className: 'row' },
@@ -55,6 +59,7 @@ export function createBoxEditor({ room, notify }) {
       button([icon('trash-2'), 'Enlever'], remove, 'Enlever (Suppr)'),
     ),
     tableRow,
+    sizeRow,
   );
 
   const wallMode = el('select', { ariaLabel: 'Revêtement des cloisons' }, ...WALL_MODES.map(([k, l]) => el('option', { value: k, textContent: l })));
@@ -77,7 +82,7 @@ export function createBoxEditor({ room, notify }) {
   const saveBtn = button(['Enregistrer'], save, 'Enregistrer pour tout le monde', 'primary');
   const panel = el('aside', { className: 'layout-editor card hidden' },
     title,
-    el('p', { className: 'note muted', textContent: 'Glisse les objets pour les déplacer. R : tourner · Suppr : enlever · flèches : ajuster.' }),
+    el('p', { className: 'note muted', textContent: 'Glisse les objets pour les déplacer. R : tourner · Suppr : enlever · flèches : ajuster · + / − : chaises d’une table, taille d’une télé.' }),
     selBox,
     el('h4', { textContent: 'Ajouter' }),
     catalogue,
@@ -112,6 +117,11 @@ export function createBoxEditor({ room, notify }) {
       chairs.textContent = it.c ?? '';
       lessBtn.disabled = it.c === TABLE_SIZES[0];
       moreBtn.disabled = it.c === TABLE_SIZES[TABLE_SIZES.length - 1];
+      const z = it.z ?? 1;
+      sizeRow.classList.toggle('hidden', !LAYOUT_ITEMS[it.k].screen);
+      size.textContent = `${Math.round(z * 100)} %`;
+      smallerBtn.disabled = z === TV_SCALES[0];
+      biggerBtn.disabled = z === TV_SCALES[TV_SCALES.length - 1];
     }
     const seats = layoutSeats(layout).length;
     count.textContent = `${layout.items.length} objet(s) · ${seats} place(s) assise(s)` + (seats > BOX_SEAT_MAX ? ` : ${BOX_SEAT_MAX} au plus !` : '');
@@ -176,6 +186,16 @@ export function createBoxEditor({ room, notify }) {
     place(it);
     changed();
   }
+  /** Télé : taille suivante (dir 1) ou précédente (-1) de TV_SCALES. */
+  function setSize(dir) {
+    const it = layout.items[sel];
+    if (!it || !LAYOUT_ITEMS[it.k].screen) return;
+    const i = TV_SCALES.indexOf(it.z ?? 1) + dir;
+    if (i < 0 || i >= TV_SCALES.length) return;
+    if (TV_SCALES[i] === 1) delete it.z; else it.z = TV_SCALES[i];
+    place(it);
+    changed();
+  }
   function remove() {
     if (sel < 0) return;
     layout.items.splice(sel, 1);
@@ -231,8 +251,8 @@ export function createBoxEditor({ room, notify }) {
     if (e.code === 'KeyR') rotate(e.shiftKey ? -1 : 1);
     else if (e.code === 'Delete' || e.code === 'Backspace') remove();
     else if (e.code === 'KeyD' && (e.ctrlKey || e.metaKey)) duplicate();
-    else if (e.key === '+' || e.code === 'NumpadAdd') setChairs(1);
-    else if (e.key === '-' || e.code === 'NumpadSubtract') setChairs(-1);
+    else if (e.key === '+' || e.code === 'NumpadAdd') { setChairs(1); setSize(1); } // chaises d'une table, taille d'une télé
+    else if (e.key === '-' || e.code === 'NumpadSubtract') { setChairs(-1); setSize(-1); }
     else if (e.code === 'ArrowLeft') nudge(-step, 0);
     else if (e.code === 'ArrowRight') nudge(step, 0);
     else if (e.code === 'ArrowUp') nudge(0, -step);

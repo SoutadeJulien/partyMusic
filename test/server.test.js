@@ -394,7 +394,7 @@ test('box : chaque télé posée a sa chaîne, choisie de l’intérieur pour to
     const tvs = [{ k: 'tv', u: 5, w: 4, r: 0 }, { k: 'sofa', u: 2, w: 6, r: 0 }, { k: 'tvWall', u: 5, w: 0.04, r: 0 }];
     assert.equal((await a.post('/api/boxlayout', { box: 3, layout: { items: tvs, decor: true, walls: { m: 'glass' } } })).status, 204);
     await b.next('boxtv', (d) => d.box === 3 && d.channels.length === 2); // deux télés, éteintes
-    for (const body of [{ tv: 0, channel: -2 }, { tv: 0, channel: 1.5 }, { tv: -1, channel: 2 }, { tv: 0, channel: 999 }]) {
+    for (const body of [{ tv: 0, channel: -2 }, { tv: 0, channel: 1.5 }, { tv: -1, channel: 2 }, { tv: 0, channel: 1e7 }]) {
       assert.equal((await a.post('/api/boxtv', { box: 3, ...body })).status, 400);
     }
     assert.equal((await a.post('/api/boxtv', { box: 3, tv: 2, channel: 2 })).status, 403); // pas de troisième télé

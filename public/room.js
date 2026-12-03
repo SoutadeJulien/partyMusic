@@ -96,7 +96,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   const boxNames = [...BOX_NAMES];
   const boxThemes = [...DEFAULT_BOX_THEMES];
   const boxDnd = BOX_NAMES.map(() => false); // « ne pas déranger »
-  const boxTv = BOX_NAMES.map(() => []); // chaîne de chaque télé de chaînes du box (TV_CHANNELS ; -1 : éteinte)
+  const boxTv = BOX_NAMES.map(() => []); // chaîne de chaque télé de chaînes du box (rang dans tv-channels.json ; -1 : éteinte)
   const looks = new Map(); // id -> allure choisie (« Mon personnage »), absente : tirée du prénom
   let myName = '';
   let boxMusic = 0; // volume de la musique du club dans les box (réglage de chacun)
@@ -658,9 +658,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       boxDnd[b] = !!on;
       office.setBoxDnd(b, !!on);
     },
-    /** Chaîne de la télé sur pied d'un box (TV_CHANNELS ; -1 : éteinte), commune à tout le box. */
     /**
-     * Télés de chaînes d'un box, dans l'ordre (rang = numéro) : { channel (TV_CHANNELS ; -1 : éteinte), u, w } (u, w :
+     * Télés de chaînes d'un box, dans l'ordre (rang = numéro) : { channel (rang dans tv-channels.json ; -1 : éteinte), u, w } (u, w :
      * place dans le repère du box). Une télé que le serveur ne connaît pas encore est éteinte.
      */
     channelTvs: (b) => (b < 0 ? [] : channelTvs(office.boxLayout(b)).map((it, n) => ({ channel: boxTv[b]?.[n] ?? -1, u: it.u, w: it.w }))),

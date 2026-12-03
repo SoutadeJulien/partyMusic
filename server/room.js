@@ -71,7 +71,7 @@ export function createRoom({ store }) {
     }
   }
   const boxDnd = BOXES.map(() => false); // « ne pas déranger » : lampe rouge à la porte ; s'éteint quand le box se vide
-  // Chaîne de chaque télé de chaînes d'un box (TV_CHANNELS ; rang = channelTvs de son aménagement) ; tout s'éteint
+  // Chaîne de chaque télé de chaînes d'un box (rang dans tv-channels.json ; la télé : rang dans channelTvs de son aménagement) ; tout s'éteint
   // quand le box se vide. Le tableau suit le nombre de télés de l'aménagement (fitTvs).
   const boxTv = BOXES.map((_, b) => channelTvs(layoutOf(b)).map(() => TV_OFF));
   const tvOn = (box) => boxTv[box].some((c) => c !== TV_OFF);

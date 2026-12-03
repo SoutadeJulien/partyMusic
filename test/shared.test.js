@@ -139,15 +139,19 @@ test('sameSeat : la place au même endroit et dans le même sens, sinon -1', () 
   assert.equal(sameSeat(before, [], 5), -1);
 });
 
-test('télé : chaînes nommées, en HTTPS (page en HTTPS, CSP connect-src https:), sans doublon ; télés de l’aménagement d’origine, accroche au mur', async () => {
-  const { TV_CHANNELS } = await import('../public/shared.js');
-  assert.ok(TV_CHANNELS.length > 5);
-  for (const [name, genre, url] of TV_CHANNELS) {
-    assert.ok(name && genre, name);
-    assert.match(url, /^https:\/\/[^\s]+\.m3u8$/, name);
+test('télé : chaînes (tv-channels.json) nommées, en HTTPS (page en HTTPS), sans flux en double ; télés de l’aménagement d’origine, accroche au mur', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { channels } = JSON.parse(readFileSync(new URL('../public/tv-channels.json', import.meta.url), 'utf8'));
+  assert.ok(channels.length > 100);
+  for (const ch of channels) {
+    assert.equal(ch.length, 5);
+    const [name, country, langs, cats, url] = ch;
+    assert.ok(name, url);
+    assert.ok([country, langs, cats].every((v) => typeof v === 'string'), name);
+    assert.match(url, /^https:\/\/\S+$/, name);
   }
-  assert.equal(new Set(TV_CHANNELS.map(([n]) => n)).size, TV_CHANNELS.length);
-  assert.equal(new Set(TV_CHANNELS.map(([, , u]) => u)).size, TV_CHANNELS.length);
+  assert.equal(new Set(channels.map((ch) => ch[4])).size, channels.length);
+  assert.ok(channels.some(([n]) => n === 'France 24')); // chaîne mise à l'allumage (tv-guide.js : defaultChannel)
   for (const side of [-1, 1]) {
     const l = defaultLayout(side);
     assert.equal(l.items.filter((it) => LAYOUT_ITEMS[it.k].screen === 'channel').length, 0); // à ajouter soi-même

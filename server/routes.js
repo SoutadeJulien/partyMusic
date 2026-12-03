@@ -18,7 +18,7 @@
 //   POST /api/boxlayout   { box, layout|null } aménagement du box où l'on est (shared.js ; null : d'origine) -> 403 sinon
 //   POST /api/boxdnd      { box, on }          « ne pas déranger » du box où l'on est (s'éteint quand il se vide) -> 403 sinon
 //   POST /api/boxtv       { box, tv, channel } chaîne de la télé tv (rang parmi les télés de chaînes de l'aménagement) du box où l'on est
-//                         (TV_CHANNELS, -1 : éteinte ; tout s'éteint quand il se vide) -> 403 sinon ou télé inconnue (événement boxtv : { box, channels, … })
+//                         (rang dans tv-channels.json, -1 : éteinte ; tout s'éteint quand il se vide) -> 403 sinon ou télé inconnue (événement boxtv : { box, channels, … })
 //   POST /api/screen      { on, quality? }     partager son écran dans son box (qualité : SCREEN_QUALITIES) -> 409 { error: 'box' | 'full' }
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
 //   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide

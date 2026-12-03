@@ -58,7 +58,8 @@ export const sameBox = (a, b) => { const k = boxAt(a.x, a.y); return k >= 0 && k
 // ---------- aménagement des box (éditeur : box-editor.js ; 3D : furniture.js ; serveur : validBoxLayout) ----------
 // Repère d'un box, en mètres : u de la cloison ouest (0) vers l'est (BOX_W), w du mur de la télé (0) vers l'autre
 // bout (BOX_D) ; le même pour les box du nord et du sud. Un aménagement : { items, decor, walls } où
-//   items : objets posés { k (clé de LAYOUT_ITEMS), u, w, r (huitièmes de tour), c (chaises d'une table), s (graine du désordre) }
+//   items : objets posés { k (clé de LAYOUT_ITEMS), u, w, r (huitièmes de tour), c (chaises d'une table), s (graine du désordre),
+//           n (emplacement d'un tableau blanc), z (taille d'une télé : TV_SCALES) }
 //   decor : garder les meubles et les objets du thème (sinon : seulement son sol et son style de table et de chaises)
 //   walls : { m (WALL_MODES), c (couleur #rrggbb), p (WALLPAPERS) } : revêtement intérieur des cloisons, façade exceptée
 export const BOX_W = 11, BOX_D = 8.35;
@@ -153,6 +154,8 @@ export const DEFAULT_WALL_COLOR = '#d8d4cc';
 
 const eighth = (r) => (r * Math.PI) / 4;
 
+/** Tailles d'une télé (z, facteur de sa taille d'origine ; absent : 1), réglées dans l'éditeur. */
+export const TV_SCALES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 /** Épaisseur d'un objet mural (télé, tableau, cadre ; m) : son centre est à cette moitié de la cloison. */
 export const WALL_DEPTH = 0.08;
 /**
@@ -343,34 +346,10 @@ export const screenBytes = (quality) => {
 };
 
 // ---------- télé des box (tv.js) ----------
-// Chaînes gratuites diffusées par leurs éditeurs (sites, Samsung TV Plus, Rakuten TV), lisibles depuis une page web
-// (en-têtes CORS) : chaque navigateur lit le flux HLS lui-même, le serveur ne garde que le numéro de la chaîne du box.
-// Les flux changent parfois d'adresse : une chaîne qui ne marche plus s'affiche « indisponible », on la remplace ici.
-// [nom, thème, adresse du flux]
-export const TV_CHANNELS = [
-  ['France 24', 'Infos', 'https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master_5000.m3u8'],
-  ['Euronews', 'Infos', 'https://2f6c5bf4.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmxheHhUVi1ldV9FdXJvbmV3c0ZyYW5jYWlzX0hMUw/playlist.m3u8'],
-  ['BFM2', 'Infos', 'https://d1ib1gsg71oarf.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-scp7wda722jph/BFM2_FR.m3u8'],
-  ['Africa 24', 'Infos', 'https://africa24.vedge.infomaniak.com/livecast/ik:africa24/manifest.m3u8'],
-  ['Arte', 'Culture', 'https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8'],
-  ['TV Monaco', 'Généraliste', 'https://production-fast-mcrtv.content.okast.tv/channels/2116dc08-1959-465d-857f-3619daefb66b/b702b2b9-aebd-436c-be69-2118f56f3d86/master.m3u8'],
-  ["L'Équipe", 'Sport', 'https://dq37unyetkpcz.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-m04j89j7k5gtp/LEquipe_FR.m3u8'],
-  ['RMC Découverte', 'Documentaires', 'https://d16zzycxcd0m0r.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-hixvx5kymecr9/RMC_Decouverte_FR.m3u8'],
-  ['RMC Story', 'Documentaires', 'https://d15aro46bnpfm8.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-fqkqiax1078up/RMC_Story_FR.m3u8'],
-  ['RMC Life', 'Divertissement', 'https://d3dcdjv6dx07iz.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-eaaww2dyp3iih/RMC_Life_FR.m3u8'],
-  ['NatureTime', 'Documentaires', 'https://bamusa-naturetime-emea-fra-rakuten.amagi.tv/playlist.m3u8'],
-  ['Into Crime', 'Enquêtes', 'https://amg00711-zylo-amg00711c10-rakuten-fr-6731.playouts.now.amagi.tv/playlist.m3u8'],
-  ['Ciné Nanar', 'Films', 'https://zylo-cinenanar-rakuten.amagi.tv/playlist.m3u8'],
-  ['Ciné Western', 'Films', 'https://amg00711-zylo-amg00711c8-rakuten-uk-2686.playouts.now.amagi.tv/playlist/amg00711-zylofast-cinewestern-rakutenuk/playlist.m3u8'],
-  ["Émotion'L", 'Films', 'https://rakutenaa-zylo-emotional-rakuten-r1zkm.amagi.tv/playlist/rakutenAA-zylo-emotional-rakuten/playlist.m3u8'],
-  ['ScreamIN', 'Films', 'https://rakutenaa-zylo-screamin-rakuten-p11ej.amagi.tv/playlist/rakutenAA-zylo-screamin-rakuten/playlist.m3u8'],
-  ['Fréquence Novelas', 'Séries', 'https://d20oth1416y9a1.cloudfront.net/playlist/amg00711-zylofast-frequencenovelas-rakutenus/playlist.m3u8'],
-  ['Mr Bean', 'Jeunesse', 'https://amg00627-amg00627c31-rakuten-fr-3991.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanfrcc-rakutenfr/playlist.m3u8'],
-  ['Trace Urban', 'Musique', 'https://channels.trace.plus/Traceprod/URBAN_FR_hd/index.m3u8'],
-  ['Trace Latina', 'Musique', 'https://channels.trace.plus/Traceprod/LATINA_hd/index.m3u8'],
-  ['FashionTV', 'Mode', 'https://edge-fast3.evrideo.tv/bfdbb576-83f7-11f0-9f89-0200170e3e04_1000028043_HLS/manifest.m3u8'],
-];
-export const TV_OFF = -1; // télé éteinte (sinon : rang dans TV_CHANNELS)
+// Les chaînes (plusieurs milliers, du monde entier) sont dans public/tv-channels.json, généré et testé par
+// scripts/build-channels.js (npm run channels) : [nom, pays, langues, thèmes, adresse du flux HLS]. Chaque navigateur
+// lit le flux lui-même ; le serveur ne garde que le numéro de la chaîne de chaque télé (son rang dans le fichier).
+export const TV_OFF = -1; // télé éteinte (sinon : rang dans tv-channels.json)
 
 // ---------- personnages ----------
 // Pièces et couleurs des personnages (humans.js), et choix possibles dans « Mon personnage ».
