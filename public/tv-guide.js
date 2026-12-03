@@ -125,6 +125,9 @@ export function createGuide({ onPick }) {
   async function open(cur, label) {
     current = cur;
     title.textContent = label;
+    // en plein écran, le navigateur n'affiche que l'élément en plein écran et ce qu'il contient : le guide s'y place
+    const host = document.fullscreenElement ?? document.body;
+    if (overlay.parentNode !== host) host.append(overlay);
     overlay.classList.remove('hidden');
     count.textContent = 'Chargement des chaînes…';
     await loadChannels();

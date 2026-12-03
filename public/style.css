@@ -180,7 +180,7 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 .pod-body .row button, .pod-body > button { padding: 4px 9px; font-size: 12px; }
 .tv-row .tv-pick { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .tv-controls .tv-pick { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tv-guide { z-index: 60; }
+.screen-overlay.tv-guide { z-index: 60; } /* au-dessus de la vue en grand (même règle .screen-overlay, plus précise) */
 .tv-guide .screen-panel { width: min(760px, 100%); }
 .tv-guide-filters { gap: 6px; }
 .tv-guide-filters input { flex: 1; min-width: 180px; }
