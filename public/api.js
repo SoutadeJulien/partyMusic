@@ -38,6 +38,8 @@ export const api = {
   boxTheme: (box, theme) => post('/api/boxtheme', { box, theme }),
   boxLayout: (box, layout) => post('/api/boxlayout', { box, layout }),
   boxDnd: (box, on) => post('/api/boxdnd', { box, on }),
+  /** Chaîne de la télé tv du box (TV_OFF : éteinte). Résout avec la réponse : 403 hors du box, télé inconnue ou trop vite. */
+  boxTv: (box, tv, channel) => post('/api/boxtv', { box, tv, channel }),
   /** Résout avec la réponse : 409 { error: 'box' | 'full' } si refusé. Rappelé pour changer de qualité. */
   screen: (on, quality) => post('/api/screen', quality ? { on, quality } : { on }),
   /** Micro ouvert, son coupé : montrés aux autres au-dessus de la tête. */

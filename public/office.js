@@ -246,8 +246,6 @@ export function buildOffice(scene, env) {
   const boards = [whiteboard(BOARD)];
   rect(BOARD.x - 2.2, -10, BOARD.x + 2.2, -9.75);
 
-  // 16:9 ; un peu à l'ouest de la table : côté sud, la télé est sur la façade et doit laisser la place à la porte
-  const TV = { w: 3.2, h: 1.8, y: 1.5, u: 2.45 };
   // Voyant « ne pas déranger » : un rouge franc (trop lumineux, le rendu des tons le tirerait vers l'orange) et un halo
   // rouge dessiné autour, qui ne dépend pas du réglage « halo des lumières » ; éteint : verre rouge sombre.
   const lampGeo = new THREE.CircleGeometry(0.09, 28);
@@ -309,18 +307,12 @@ export function buildOffice(scene, env) {
     }
     lamps[b].light = emitters.add({ x: doorX + 0.88, y: 2.35, z: front - side * 0.3, color: '#ff2a1a', intensity: 1.2, range: 3, near: 0.1, on: false }, 'office');
 
-    // Télé murale, toujours tournée vers +Z (face à la caméra par défaut) : au mur du fond pour les box
-    // du nord, contre la façade vitrée pour ceux du sud. La table part de la télé vers +Z.
+    // Mur de la télé (w = 0 du repère du box) : le mur du fond pour les box du nord, la façade vitrée pour ceux du
+    // sud ; tout le box regarde vers +Z. Les écrans eux-mêmes sont des objets de l'aménagement (furniture.js) ; leur
+    // image d'attente (nom du box) est dessinée ici.
     const wallZ = side < 0 ? -BOX_BACK : CORRIDOR;
-    const TX = x0 + TV.u;
-    box(TV.w + 0.1, TV.h + 0.1, 0.06, tvBody, TX, TV.y, wallZ + 0.05);
     const standby = canvasTexture(1024, 576);
     drawStandby(standby.g, BOX_NAMES[b]);
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(TV.w, TV.h), new THREE.MeshBasicMaterial({ map: standby.tex }));
-    screen.material.color.setScalar(0.85); // lumineux, mais sous le seuil du halo : l'image reste lisible
-    screen.position.set(TX, TV.y, wallZ + 0.085);
-    scene.add(screen);
-    rect(TX - TV.w / 2 - 0.05, wallZ - 0.06, TX + TV.w / 2 + 0.05, wallZ + 0.15);
 
     // tableau blanc, sur la cloison ouest, tourné vers l'est (vers la table)
     const bz = wallZ + BOX_BOARD.w;
@@ -328,7 +320,7 @@ export function buildOffice(scene, env) {
     rect(x0, bz - BOX_BOARD.width / 2 - 0.1, x0 + 0.2, bz + BOX_BOARD.width / 2 + 0.1);
 
     const islands = [side * 3.8, side * 7.6]; // îlots de postes d'origine (le thème « Bureau » y pose ses tapis)
-    boxes.push({ x0, side, wallZ, islands, plate, standby, screen, boardZ: bz });
+    boxes.push({ x0, side, wallZ, islands, plate, standby, boardZ: bz });
   });
 
   // ---------- plantes, coin d'attente, tableaux ----------
@@ -374,6 +366,7 @@ export function buildOffice(scene, env) {
   // ---------- box : thème (themes.js : sol, style, meubles du thème) et aménagement (furniture.js) ----------
   // Leurs obstacles sont à part : ils changent avec le thème et l'aménagement (room.js refait la grille des chemins).
   const furniture = createFurniture(scene, { frames: boxes, lit });
+  boxes.forEach((o, b) => { furniture.shareMaterial(b).map = o.standby.tex; });
   const themes = BOXES.map(() => ({ key: '', decor: true, group: null, obstacles: [] }));
   function buildBoxTheme(b, key, decor) {
     const t = themes[b];
@@ -467,8 +460,15 @@ export function buildOffice(scene, env) {
     seats,
     /** Tableaux blancs : 0 = hall, 1 + b = box b ; { mesh, canvas, texture }. */
     boards,
-    /** Écrans des télés, par box (clic : voir les partages en grand ; texture remplacée pendant un partage). */
-    tvs: boxes.map(({ screen, standby }) => ({ mesh: screen, standby: standby.tex })),
+    /**
+     * Écrans de partage, par box : leur matière commune (screen.js y met la mosaïque des partages, ou l'image d'attente
+     * standby) ; shareScreens : leurs maillages (clic : voir les partages en grand).
+     */
+    tvs: boxes.map(({ standby }, b) => ({ material: furniture.shareMaterial(b), standby: standby.tex })),
+    shareScreens: (b) => furniture.shareScreens(b),
+    /** Télés de chaînes d'un box (tv.js) : image de la télé n, et leurs écrans (clic ; userData.n = rang). */
+    setChannelImage: (b, n, tex) => furniture.setChannelImage(b, n, tex),
+    channelScreens: (b) => furniture.channelScreens(b),
     /** Voyants « ne pas déranger » d'un box : rouges (on) ou éteints. */
     setBoxDnd(b, on) {
       for (const { lamp, halo } of lamps[b] ?? []) { lamp.material = on ? lampOn : lampOff; halo.visible = on; }

@@ -1,0 +1,272 @@
+// Télés de chaînes des box (objets de l'aménagement : LAYOUT_ITEMS tv et tvWall) : chaque télé a sa chaîne, la même
+// pour tous ceux qui sont dans le box (le serveur ne garde que les numéros, événement « boxtv »). Chaque navigateur lit
+// lui-même les flux HLS (hls.js, ou le lecteur du navigateur s'il sait lire le HLS), seulement ceux des télés allumées
+// du box où il se trouve, un lecteur par chaîne (deux télés sur la même chaîne : un seul flux). Les télés des autres
+// box, vues à travers les vitres, montrent un carton avec le nom de la chaîne.
+// Son : à part (son propre volume, coupé par défaut), celui d'une seule télé à la fois pour ne pas tout mélanger : la
+// plus proche de nous, ou celle qu'on regarde en grand.
+// Vue en grand (clic sur une télé, ou bouton du panneau) : la vidéo elle-même, avec la chaîne et le zapping de cette
+// télé, en plein écran ou en lecteur détaché, comme la fenêtre « Écrans » des partages (screen.js).
+import * as THREE from './vendor/three/three.module.min.js';
+import Hls from './vendor/hls/hls.light.min.js';
+import { el, setIcon, setModalOpen } from './common.js';
+import { TV_CHANNELS, TV_OFF } from './shared.js';
+
+const VOLUME_KEY = 'pm_tvVolume';
+const CARD_W = 640, CARD_H = 360;
+
+/** Nom affiché d'une chaîne : « 3 · BFM2 ». */
+export const channelLabel = (c) => `${c + 1} · ${TV_CHANNELS[c][0]}`;
+
+/**
+ * @param {object} o
+ * @param {AudioContext} o.ctx
+ * @param {AudioNode} o.output             sortie du son (le volume général)
+ * @param {number} o.boxes                 nombre de box
+ * @param {() => number} o.myBox           box où l'on est (-1 : ailleurs)
+ * @param {(b: number) => {channel: number, u: number, w: number}[]} o.tvsOf  télés de chaînes du box b, dans l'ordre
+ * @param {(b: number) => number[]} o.myPoint  notre place [u, w] dans le repère du box b
+ * @param {(b: number, n: number, tex: THREE.Texture|null) => void} o.setImage  image de la télé n du box b (null : écran noir)
+ * @param {(msg: string) => void} o.notify
+ * @param {() => string} o.boxName         nom du box où l'on est (titre de la vue en grand)
+ * @param {{ power: (n: number) => void, zap: (n: number, d: number) => void, tune: (n: number, c: number) => void }} o.controls
+ *   commandes de la télé n, pour tout le box (boxes.js)
+ */
+export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, notify, boxName, controls }) {
+  let volume = Math.min(1, Math.max(0, +(localStorage.getItem(VOLUME_KEY) ?? 0) || 0));
+  let heard = TV_OFF; // chaîne dont on entend le son
+
+  // ---------- lecteurs : un par chaîne regardée dans notre box ----------
+  /** @type {Map<number, {video: HTMLVideoElement, tex: THREE.VideoTexture, hls: any, gain: GainNode, source: AudioNode, state: string}>} */
+  const players = new Map();
+
+  function startPlayer(channel) {
+    const video = document.createElement('video');
+    video.playsInline = true;
+    video.crossOrigin = 'anonymous'; // image et son lisibles par WebGL et Web Audio
+    video.className = 'tv-video';
+    const tex = new THREE.VideoTexture(video);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(output);
+    const source = ctx.createMediaElementSource(video); // le son du <video> ne passe plus que par Web Audio
+    source.connect(gain);
+    const p = { video, tex, hls: null, gain, source, state: 'loading' };
+    players.set(channel, p);
+    const fail = () => {
+      if (players.get(channel) !== p || p.state === 'error') return;
+      p.state = 'error';
+      p.hls?.destroy();
+      p.hls = null;
+      notify(`${TV_CHANNELS[channel][0]} ne passe pas en ce moment : essaie une autre chaîne.`);
+      refresh();
+    };
+    video.addEventListener('playing', () => { if (players.get(channel) === p && p.state !== 'error') { p.state = 'playing'; refresh(); } });
+    video.addEventListener('error', fail);
+    const url = TV_CHANNELS[channel][2];
+    if (Hls.isSupported()) {
+      const hls = p.hls = new Hls({ enableWorker: false, lowLatencyMode: false, maxMaxBufferLength: 30 });
+      // une coupure réseau passagère : hls.js relance seul ; une erreur fatale : on tente une fois de repartir
+      let retried = false;
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (!data.fatal) return;
+        if (!retried && data.type === Hls.ErrorTypes.MEDIA_ERROR) { retried = true; hls.recoverMediaError(); return; }
+        if (!retried && data.type === Hls.ErrorTypes.NETWORK_ERROR && data.details !== Hls.ErrorDetails.MANIFEST_LOAD_ERROR) { retried = true; hls.startLoad(); return; }
+        fail();
+      });
+      hls.loadSource(url);
+      hls.attachMedia(video);
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) video.src = url; // Safari
+    else { queueMicrotask(fail); return p; }
+    video.play().catch(() => {}); // lecture refusée (onglet sans geste) : « playing » ne viendra pas, le carton reste
+    return p;
+  }
+  function stopPlayer(channel) {
+    const p = players.get(channel);
+    if (!p) return;
+    players.delete(channel);
+    if (document.pictureInPictureElement === p.video) document.exitPictureInPicture().catch(() => {});
+    p.hls?.destroy();
+    p.video.pause();
+    p.video.removeAttribute('src');
+    p.video.load();
+    p.video.remove();
+    p.source.disconnect();
+    p.gain.disconnect();
+    p.tex.dispose();
+  }
+
+  // ---------- cartons (télés des autres box, chargement, panne) : un par texte, partagé ----------
+  const cards = new Map();
+  function card(channel, line) {
+    const key = `${channel}|${line}`;
+    if (cards.has(key)) return cards.get(key);
+    const c = document.createElement('canvas');
+    c.width = CARD_W; c.height = CARD_H;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, CARD_W, CARD_H);
+    grad.addColorStop(0, '#10131a');
+    grad.addColorStop(1, '#1d2433');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, CARD_W, CARD_H);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#8b93a5';
+    g.font = '600 34px system-ui, sans-serif';
+    g.fillText(String(channel + 1), CARD_W / 2, CARD_H * 0.28);
+    g.fillStyle = '#e8ebf2';
+    g.font = '700 64px system-ui, sans-serif';
+    g.fillText(TV_CHANNELS[channel][0], CARD_W / 2, CARD_H * 0.5, CARD_W * 0.9);
+    g.fillStyle = '#8b93a5';
+    g.font = '500 28px system-ui, sans-serif';
+    g.fillText(line, CARD_W / 2, CARD_H * 0.72, CARD_W * 0.9);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    cards.set(key, tex);
+    return tex;
+  }
+  /** Image d'une télé allumée de notre box : la vidéo, ou un carton (chargement, panne). */
+  function imageOf(channel) {
+    const p = players.get(channel);
+    if (p?.state === 'playing') return p.tex;
+    return card(channel, p?.state === 'error' ? 'Chaîne indisponible' : 'Chargement…');
+  }
+
+  // ---------- son : une seule télé entendue ----------
+  function updateSound() {
+    const mine = myBox();
+    let best = TV_OFF;
+    if (mine >= 0) {
+      const tvs = tvsOf(mine);
+      if (isOpen() && tvs[shown]?.channel >= 0) best = tvs[shown].channel;
+      else {
+        const [u, w] = myPoint(mine);
+        let d = Infinity;
+        for (const t of tvs) if (t.channel !== TV_OFF && Math.hypot(t.u - u, t.w - w) < d) { d = Math.hypot(t.u - u, t.w - w); best = t.channel; }
+      }
+    }
+    heard = best;
+    for (const [c, p] of players) p.gain.gain.setTargetAtTime(c === heard ? volume : 0, ctx.currentTime, 0.15);
+  }
+  setInterval(updateSound, 500); // on se déplace : la télé la plus proche change
+
+  /** Met chaque télé à jour (chaînes, box où l'on est) ; lance ou arrête nos lecteurs. */
+  function refresh() {
+    const mine = myBox();
+    const wanted = new Set(mine >= 0 ? tvsOf(mine).map((t) => t.channel).filter((c) => c !== TV_OFF) : []);
+    for (const c of [...players.keys()]) if (!wanted.has(c)) stopPlayer(c);
+    for (const c of wanted) if (!players.has(c)) startPlayer(c);
+    for (let b = 0; b < boxes; b++) {
+      tvsOf(b).forEach(({ channel }, n) => {
+        if (channel === TV_OFF) setImage(b, n, null);
+        else if (b !== mine) setImage(b, n, card(channel, TV_CHANNELS[channel][1]));
+        else setImage(b, n, imageOf(channel));
+      });
+    }
+    updateSound();
+    renderBig();
+  }
+
+  // ---------- vue en grand (d'une télé : shown, son rang dans le box) ----------
+  let shown = 0;
+  const icon = (name) => { const sp = el('span'); setIcon(sp, name); return sp; };
+  const button = (name, title, onclick) => el('button', { type: 'button', className: 'icon-btn', title, onclick: (e) => { e.currentTarget.blur(); onclick(); } }, icon(name));
+  const title = el('h2');
+  const powerBtn = button('power', '', () => controls.power(shown));
+  const select = el('select', { ariaLabel: 'Chaîne de cette télé, pour tout le box' },
+    ...TV_CHANNELS.map(([name, genre], c) => el('option', { value: String(c), textContent: `${channelLabel(c)} (${genre})` })));
+  select.onchange = () => { select.blur(); controls.tune(shown, +select.value); };
+  const pipBtn = button('picture-in-picture-2', 'Lecteur détaché : fenêtre flottante, au-dessus des autres applis', async () => {
+    const video = screen.querySelector('video');
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else if (video) await video.requestPictureInPicture();
+    } catch { notify('Lecteur détaché impossible ici (Chrome, Edge ou l’appli de bureau).'); }
+  });
+  pipBtn.hidden = !document.pictureInPictureEnabled;
+  const fullBtn = button('maximize', '', () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else overlay.requestFullscreen?.().catch(() => {});
+  });
+  const closeBtn = button('x', 'Fermer (Échap)', () => close());
+  const status = el('p', { className: 'tv-status muted' });
+  const screen = el('figure', { className: 'screen-tile tv-screen', title: 'Double-clic : plein écran' }, status);
+  const overlay = el('div', { className: 'screen-overlay hidden' },
+    el('div', { className: 'screen-panel' },
+      el('div', { className: 'row screen-head' }, title,
+        el('div', { className: 'row tv-controls' }, powerBtn,
+          button('chevron-left', 'Chaîne précédente, pour tout le box', () => controls.zap(shown, -1)), select,
+          button('chevron-right', 'Chaîne suivante, pour tout le box', () => controls.zap(shown, 1))),
+        pipBtn, fullBtn, closeBtn),
+      screen));
+  document.body.append(overlay);
+  const renderFull = () => {
+    const on = document.fullscreenElement === overlay;
+    setIcon(fullBtn.firstChild, on ? 'minimize' : 'maximize');
+    fullBtn.title = on ? 'Quitter le plein écran (Échap)' : 'Plein écran (ou double-clic sur l’image)';
+  };
+  document.addEventListener('fullscreenchange', renderFull);
+  renderFull();
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen() && !document.fullscreenElement) close(); });
+  screen.addEventListener('dblclick', () => fullBtn.click());
+
+  const isOpen = () => !overlay.classList.contains('hidden');
+  /** Vue en grand de la télé n du box où l'on est. */
+  function open(n) {
+    if (myBox() < 0) return;
+    shown = n;
+    overlay.classList.remove('hidden');
+    setModalOpen(true);
+    renderBig();
+    updateSound();
+  }
+  function close() {
+    if (!isOpen()) return;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    overlay.classList.add('hidden');
+    setModalOpen(false);
+    for (const v of screen.querySelectorAll('video')) v.remove(); // hors de la page : la télé 3D continue de l'afficher
+    updateSound();
+  }
+  /** Vue en grand : titre, boutons et image (ou ce qui l'empêche) à jour. */
+  function renderBig() {
+    if (!isOpen()) return;
+    const box = myBox(), tvs = box >= 0 ? tvsOf(box) : [];
+    if (shown >= tvs.length) { close(); return; } // sorti du box, ou cette télé enlevée
+    const c = tvs[shown].channel, on = c !== TV_OFF;
+    title.textContent = tvs.length > 1 ? `${boxName()} · télé ${shown + 1}` : boxName();
+    powerBtn.classList.toggle('on', on);
+    powerBtn.title = on ? 'Éteindre cette télé, pour tout le box' : 'Allumer cette télé, pour tout le box';
+    if (on) select.value = String(c);
+    select.disabled = !on;
+    const p = on ? players.get(c) : null;
+    for (const v of screen.querySelectorAll('video')) if (v !== p?.video) v.remove();
+    if (p && !p.video.isConnected) screen.prepend(p.video);
+    const playing = p?.state === 'playing';
+    p?.video.classList.toggle('hidden', !playing);
+    status.classList.toggle('hidden', playing);
+    status.textContent = !on ? 'Cette télé est éteinte : allume-la avec le bouton marche (pour tout le box).'
+      : p?.state === 'error' ? `${TV_CHANNELS[c][0]} ne passe pas en ce moment : essaie une autre chaîne.`
+        : `Chargement de ${TV_CHANNELS[c][0]}…`;
+  }
+
+  return {
+    refresh,
+    open,
+    close,
+    /** Volume du son de la télé (0..1), gardé pour la prochaine fois. */
+    volume: () => volume,
+    setVolume(v) {
+      volume = v;
+      localStorage.setItem(VOLUME_KEY, String(v));
+      updateSound();
+    },
+    /** Arrête tout (sortie de la salle). */
+    stop() {
+      close();
+      for (const c of [...players.keys()]) stopPlayer(c);
+      for (let b = 0; b < boxes; b++) tvsOf(b).forEach((_, n) => setImage(b, n, null));
+    },
+  };
+}

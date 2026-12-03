@@ -66,7 +66,7 @@ export const BOX_SEAT_MAX = 40;    // places assises au plus dans un box
 export const LAYOUT_MAX_ITEMS = 80;
 export const TABLE_SIZES = [4, 6, 8, 10, 12]; // chaises autour d'une table de réunion (4 : table ronde)
 export const LAYOUT_GROUPS = [
-  ['work', 'Travail'], ['lounge', 'Salon'], ['storage', 'Rangement'], ['deco', 'Lumières et déco'], ['plants', 'Plantes'], ['rugs', 'Tapis'],
+  ['work', 'Travail'], ['tv', 'Télés'], ['lounge', 'Salon'], ['storage', 'Rangement'], ['deco', 'Lumières et déco'], ['plants', 'Plantes'], ['rugs', 'Tapis'],
 ];
 // seats : places d'un objet, dans son repère (x, z ; tourné vers +Z), pose assise (avatars.js) à la hauteur seatY.
 const sofa2 = { seats: [[-0.42, 0.08], [0.42, 0.08]], seatY: 0.45 }, sofa3 = { seats: [[-0.7, 0.08], [0, 0.08], [0.7, 0.08]], seatY: 0.45 };
@@ -89,6 +89,12 @@ export const LAYOUT_ITEMS = {
   tableCoffeeWood: { label: 'Table basse bois', group: 'lounge' },
   tableCoffeeGlass: { label: 'Table basse verre', group: 'lounge' },
   sideTable: { label: 'Bout de canapé', group: 'lounge' },
+  // Télés (furniture.js) : screen 'channel' = chaînes de télé (tv.js, une chaîne par télé), 'share' = partages d'écran
+  // du box (screen.js, la même mosaïque sur toutes) ; wall : accrochée à la cloison la plus proche (wallMount).
+  tv: { label: 'Télé sur pied (chaînes)', group: 'tv', screen: 'channel' },
+  tvWall: { label: 'Télé murale (chaînes)', group: 'tv', screen: 'channel', wall: true },
+  shareTv: { label: 'Écran de partage sur pied', group: 'tv', screen: 'share' },
+  shareTvWall: { label: 'Écran de partage mural', group: 'tv', screen: 'share', wall: true },
   bookcase: { label: 'Bibliothèque', group: 'storage' },
   bookcaseWide: { label: 'Grande bibliothèque', group: 'storage' },
   bookshelf: { label: 'Étagère à livres', group: 'storage' },
@@ -130,6 +136,21 @@ export const WALLPAPERS = [
 export const DEFAULT_WALL_COLOR = '#d8d4cc';
 
 const eighth = (r) => (r * Math.PI) / 4;
+
+/** Épaisseur d'une télé murale (m) : son centre est à la moitié de la cloison. */
+export const WALL_TV_DEPTH = 0.08;
+/**
+ * Accroche une télé murale à la cloison la plus proche de (u, w), tournée vers la pièce (r : 0 mur de la télé d'origine,
+ * 2 cloison ouest, 4 l'autre bout, 6 cloison est). Modifie et renvoie l'objet.
+ */
+export function wallMount(it) {
+  const d = [it.w, BOX_W - it.u, BOX_D - it.w, it.u];
+  const i = d.indexOf(Math.min(...d)), half = WALL_TV_DEPTH / 2;
+  if (i === 0) { it.w = half; it.r = 0; } else if (i === 1) { it.u = BOX_W - half; it.r = 6; } else if (i === 2) { it.w = BOX_D - half; it.r = 4; } else { it.u = half; it.r = 2; }
+  return it;
+}
+/** Télés de chaînes d'un aménagement, dans l'ordre : leur rang est leur numéro (chaîne propre à chacune, tv.js). */
+export const channelTvs = (layout) => (layout?.items ?? []).filter((it) => LAYOUT_ITEMS[it.k]?.screen === 'channel');
 /** Point (x, z) du repère d'un objet, dans le repère du box : [u, w]. */
 export function itemPoint(it, x, z) {
   const a = eighth(it.r);
@@ -167,12 +188,13 @@ export function layoutSeats(layout) {
   return out;
 }
 
-/** Aménagement d'origine (celui d'avant l'éditeur) : table de 10 et une chaise en bout, 9 postes. side : BOXES[b].side. */
+/** Aménagement d'origine : table de 10 et une chaise en bout, 9 postes, l'écran de partage au mur. side : BOXES[b].side. */
 export function defaultLayout(side) {
   const items = [{ k: 'table', u: 2.6, w: 3.4, r: 0, c: 10 }, { k: 'chair', u: 2.6, w: 5.95, r: 4 }];
   const islands = side < 0 ? [6.15, 2.35] : [2.2, 6.0]; // deux îlots de 4 postes face à face
   for (const iw of islands) for (const s of [1, -1]) for (const du of [-0.72, 0.72]) items.push({ k: 'desk', u: 7.2 + du, w: iw + s * 0.42, r: s > 0 ? 0 : 4 });
   items.push({ k: 'desk', u: 10.5, w: side < 0 ? 4.25 : 4.1, r: 6 }); // contre la cloison est, face au mur
+  items.push({ k: 'shareTvWall', u: 2.45, w: WALL_TV_DEPTH / 2, r: 0 }); // au bout de la table, face à elle
   items.forEach((it, i) => { it.s = (i * 137) % 1000; });
   return { items, decor: true, walls: { m: 'glass' } };
 }
@@ -302,6 +324,36 @@ export const screenBytes = (quality) => {
   const q = (SCREEN_QUALITIES.find(([k]) => k === quality) ?? SCREEN_QUALITIES[1])[2];
   return { rate: Math.max(1.5e6, (q.bitrate / 8) * 2.5), burst: Math.max(4e6, (q.bitrate / 8) * 6) };
 };
+
+// ---------- télé des box (tv.js) ----------
+// Chaînes gratuites diffusées par leurs éditeurs (sites, Samsung TV Plus, Rakuten TV), lisibles depuis une page web
+// (en-têtes CORS) : chaque navigateur lit le flux HLS lui-même, le serveur ne garde que le numéro de la chaîne du box.
+// Les flux changent parfois d'adresse : une chaîne qui ne marche plus s'affiche « indisponible », on la remplace ici.
+// [nom, thème, adresse du flux]
+export const TV_CHANNELS = [
+  ['France 24', 'Infos', 'https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master_5000.m3u8'],
+  ['Euronews', 'Infos', 'https://2f6c5bf4.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/UmxheHhUVi1ldV9FdXJvbmV3c0ZyYW5jYWlzX0hMUw/playlist.m3u8'],
+  ['BFM2', 'Infos', 'https://d1ib1gsg71oarf.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-scp7wda722jph/BFM2_FR.m3u8'],
+  ['Africa 24', 'Infos', 'https://africa24.vedge.infomaniak.com/livecast/ik:africa24/manifest.m3u8'],
+  ['Arte', 'Culture', 'https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8'],
+  ['TV Monaco', 'Généraliste', 'https://production-fast-mcrtv.content.okast.tv/channels/2116dc08-1959-465d-857f-3619daefb66b/b702b2b9-aebd-436c-be69-2118f56f3d86/master.m3u8'],
+  ["L'Équipe", 'Sport', 'https://dq37unyetkpcz.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-m04j89j7k5gtp/LEquipe_FR.m3u8'],
+  ['RMC Découverte', 'Documentaires', 'https://d16zzycxcd0m0r.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-hixvx5kymecr9/RMC_Decouverte_FR.m3u8'],
+  ['RMC Story', 'Documentaires', 'https://d15aro46bnpfm8.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-fqkqiax1078up/RMC_Story_FR.m3u8'],
+  ['RMC Life', 'Divertissement', 'https://d3dcdjv6dx07iz.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-eaaww2dyp3iih/RMC_Life_FR.m3u8'],
+  ['NatureTime', 'Documentaires', 'https://bamusa-naturetime-emea-fra-rakuten.amagi.tv/playlist.m3u8'],
+  ['Into Crime', 'Enquêtes', 'https://amg00711-zylo-amg00711c10-rakuten-fr-6731.playouts.now.amagi.tv/playlist.m3u8'],
+  ['Ciné Nanar', 'Films', 'https://zylo-cinenanar-rakuten.amagi.tv/playlist.m3u8'],
+  ['Ciné Western', 'Films', 'https://amg00711-zylo-amg00711c8-rakuten-uk-2686.playouts.now.amagi.tv/playlist/amg00711-zylofast-cinewestern-rakutenuk/playlist.m3u8'],
+  ["Émotion'L", 'Films', 'https://rakutenaa-zylo-emotional-rakuten-r1zkm.amagi.tv/playlist/rakutenAA-zylo-emotional-rakuten/playlist.m3u8'],
+  ['ScreamIN', 'Films', 'https://rakutenaa-zylo-screamin-rakuten-p11ej.amagi.tv/playlist/rakutenAA-zylo-screamin-rakuten/playlist.m3u8'],
+  ['Fréquence Novelas', 'Séries', 'https://d20oth1416y9a1.cloudfront.net/playlist/amg00711-zylofast-frequencenovelas-rakutenus/playlist.m3u8'],
+  ['Mr Bean', 'Jeunesse', 'https://amg00627-amg00627c31-rakuten-fr-3991.playouts.now.amagi.tv/playlist/amg00627-banijayfast-mrbeanfrcc-rakutenfr/playlist.m3u8'],
+  ['Trace Urban', 'Musique', 'https://channels.trace.plus/Traceprod/URBAN_FR_hd/index.m3u8'],
+  ['Trace Latina', 'Musique', 'https://channels.trace.plus/Traceprod/LATINA_hd/index.m3u8'],
+  ['FashionTV', 'Mode', 'https://edge-fast3.evrideo.tv/bfdbb576-83f7-11f0-9f89-0200170e3e04_1000028043_HLS/manifest.m3u8'],
+];
+export const TV_OFF = -1; // télé éteinte (sinon : rang dans TV_CHANNELS)
 
 // ---------- personnages ----------
 // Pièces et couleurs des personnages (humans.js), et choix possibles dans « Mon personnage ».

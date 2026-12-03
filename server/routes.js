@@ -4,7 +4,7 @@
 //   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 409 prénom déjà présent | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, boxlayout, boxdnd, look, chat, channels,
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, boxlayout, boxdnd, boxtv, look, chat, channels,
 //                         presence ({ op: 'join' | 'leave', id, name } : arrivée ou départ, pas pour une simple reconnexion)
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
@@ -17,6 +17,8 @@
 //   POST /api/boxtheme    { box, theme }       décoration du box où l'on est (BOX_THEMES) -> 403 sinon
 //   POST /api/boxlayout   { box, layout|null } aménagement du box où l'on est (shared.js ; null : d'origine) -> 403 sinon
 //   POST /api/boxdnd      { box, on }          « ne pas déranger » du box où l'on est (s'éteint quand il se vide) -> 403 sinon
+//   POST /api/boxtv       { box, tv, channel } chaîne de la télé tv (rang parmi les télés de chaînes de l'aménagement) du box où l'on est
+//                         (TV_CHANNELS, -1 : éteinte ; tout s'éteint quand il se vide) -> 403 sinon ou télé inconnue (événement boxtv : { box, channels, … })
 //   POST /api/screen      { on, quality? }     partager son écran dans son box (qualité : SCREEN_QUALITIES) -> 409 { error: 'box' | 'full' }
 //   POST /api/look        { look | null }      son personnage (null : celui tiré du prénom) -> 429 si trop rapide
 //   POST /api/voicestate  { mic, deaf }        micro ouvert, son coupé (affichés au-dessus de la tête) -> 429 si trop rapide
@@ -109,6 +111,14 @@ const ACTIONS = {
       const d = v.validBoxDnd(body);
       if (!d) return 400;
       if (!room.setBoxDnd(me, d)) return 403;
+    },
+  },
+  '/api/boxtv': {
+    limit: SMALL,
+    run(room, me, body) {
+      const t = v.validBoxTv(body);
+      if (!t) return 400;
+      if (!room.setBoxTv(me, t)) return 403;
     },
   },
   '/api/boxlayout': {

@@ -9,12 +9,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BOXES, BOX_THEMES, CHAT_KEEP, CHAT_DEFAULT_CHANNEL, BOARD_COUNT } from '../public/shared.js';
+import { BOXES, BOX_THEMES, CHAT_KEEP, CHAT_DEFAULT_CHANNEL, BOARD_COUNT, LAYOUT_MAX_ITEMS, defaultLayout } from '../public/shared.js';
 import { validLook, validLayout, validBoardItem } from './validate.js';
 
 const sqlite = await import('node:sqlite').catch(() => null);
 
-/** Évolutions du schéma, appliquées dans l'ordre (PRAGMA user_version = nombre déjà appliqué). */
+/** Évolutions du schéma, appliquées dans l'ordre (PRAGMA user_version = nombre déjà appliqué) : SQL, ou fonction (db). */
 const MIGRATIONS = [
   `CREATE TABLE box_names (
      box INTEGER PRIMARY KEY,     -- numéro du box (BOXES, shared.js)
@@ -80,6 +80,21 @@ const MIGRATIONS = [
      item TEXT NOT NULL           -- JSON, voir validBoardItem
    );
    CREATE INDEX board_items_board ON board_items (board, id)`,
+  // (étape gardée vide : elle posait une télé de chaînes dans les box réaménagés, avant qu'elles deviennent à la carte ;
+  // une base qui l'a déjà passée ne doit pas sauter l'étape suivante)
+  () => {},
+  // L'écran de partage, fixé au mur jusque-là, est devenu un objet de l'aménagement (celui d'origine l'a) : les box
+  // déjà réaménagés le reçoivent, à la même place, une seule fois. Un aménagement plein ou illisible reste tel quel.
+  (db) => {
+    const save = db.prepare('UPDATE box_layouts SET layout = ? WHERE box = ?');
+    for (const { box, layout } of db.prepare('SELECT box, layout FROM box_layouts').all()) {
+      let l;
+      try { l = JSON.parse(layout); } catch { continue; }
+      if (!Array.isArray(l?.items) || l.items.length >= LAYOUT_MAX_ITEMS || l.items.some((it) => it?.k === 'shareTv' || it?.k === 'shareTvWall')) continue;
+      l.items.push({ ...defaultLayout(BOXES[box]?.side ?? -1).items.find((it) => it.k === 'shareTvWall') });
+      save.run(JSON.stringify(l), box);
+    }
+  },
 ];
 
 const THEME_KEYS = new Set(BOX_THEMES.map(([k]) => k));
@@ -100,7 +115,8 @@ function migrate(db) {
   for (let v = done; v < MIGRATIONS.length; v++) {
     db.exec('BEGIN');
     try {
-      db.exec(MIGRATIONS[v]);
+      if (typeof MIGRATIONS[v] === 'function') MIGRATIONS[v](db);
+      else db.exec(MIGRATIONS[v]);
       db.exec(`PRAGMA user_version = ${v + 1}`);
       db.exec('COMMIT');
     } catch (err) {

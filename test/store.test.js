@@ -100,6 +100,34 @@ test('l’aménagement d’un box survit à un redémarrage ; un aménagement de
   }
 });
 
+test('migration : les box réaménagés avant l’écran de partage à la carte le reçoivent, une seule fois', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-store-'));
+  try {
+    let store = createStore(dir);
+    const layout = { items: [{ k: 'sofa', u: 2, w: 3, r: 1, s: 0 }], decor: true, walls: { m: 'glass' } };
+    store.setBoxLayout(0, layout, 'Alice');
+    store.setBoxLayout(1, { ...layout, items: [...layout.items, { k: 'shareTv', u: 5, w: 5, r: 2, s: 0 }] }, 'Bob');
+    store.close();
+    // base d'avant les télés à la carte : on rejoue les deux dernières étapes
+    const db = new DatabaseSync(path.join(dir, 'partymusic.db'));
+    const v = db.prepare('PRAGMA user_version').get().user_version;
+    db.exec(`PRAGMA user_version = ${v - 2}`);
+    db.close();
+    store = createStore(dir);
+    const screens = (b) => store.boxLayouts().get(b).layout.items.filter((it) => it.k.startsWith('shareTv'));
+    assert.deepEqual(screens(0).map(({ k, u, r }) => [k, u, r]), [['shareTvWall', 2.45, 0]]); // à la place de l'ancienne télé fixe
+    assert.deepEqual(screens(1).map(({ k }) => k), ['shareTv']);                            // déjà un écran : rien de plus
+    store.setBoxLayout(0, layout, 'Alice'); // enlevé ensuite
+    store.close();
+    store = createStore(dir);
+    assert.equal(screens(0).length, 0); // il ne revient pas
+    store.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('onglet fermé depuis longtemps : on quitte la salle, mais on revient sans le code (arrivée annoncée)', () => {
   const store = createStore(':memory:');
   const room = createRoom({ store });

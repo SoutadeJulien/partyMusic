@@ -52,6 +52,7 @@ const room = createRoom({
   },
   ui: { hintSlot: $('#hintSlot'), lights: $('#lightsSlot'), dance: $('#danceSlot'), danceLabel: $('#danceLabel') },
   onTvClick: () => boxPanel?.openScreens(),
+  onChannelTvClick: (box, tv) => boxPanel?.openTv(tv),
 });
 const lastAudio = { vol: -1, pan: 0, shown: '' }; // derniers volume, placement et texte appliqués (voir onFrame)
 // Qualité graphique (Réglages)
@@ -232,6 +233,7 @@ function enterRoom() {
     (w.boxThemes || []).forEach((theme, b) => room.setBoxTheme(b, theme));
     (w.boxLayouts || []).forEach((layout, b) => room.setBoxLayout(b, layout));
     (w.boxDnd || []).forEach((on, b) => room.setBoxDnd(b, on));
+    (w.boxTv || []).forEach((channels, b) => room.setBoxTv(b, channels));
     room.setSeat(w.seat); // après les aménagements : les places des box en dépendent
     chat.setAll(w.chat);
     nowPlaying = w.nowPlaying || '';
@@ -259,6 +261,11 @@ function enterRoom() {
     const { box, on, by, byId } = JSON.parse(e.data);
     room.setBoxDnd(box, on);
     boxPanel.dnd(box, on, by, byId);
+  });
+  es.addEventListener('boxtv', (e) => {
+    const { box, channels, tv, channel, by, byId } = JSON.parse(e.data);
+    room.setBoxTv(box, channels);
+    boxPanel.tuned(box, tv, channel, by, byId);
   });
   es.addEventListener('boxlayout', (e) => {
     const { box, layout, by, byId } = JSON.parse(e.data);

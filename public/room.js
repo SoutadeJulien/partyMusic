@@ -11,7 +11,7 @@ import { api } from './api.js';
 import { shortcutsBlocked } from './common.js';
 import {
   WORLD, METERS_PER_UNIT, BOUNDS, SPAWN, SPEAKER, MUSIC_FULL, DEFAULT_DANCE, DEFAULT_LIGHTS, DANCES, BOX_NAMES, DEFAULT_BOX_THEMES,
-  BOXES, BOX_SEAT_MAX, sameSeat, SAME_SEAT, musicVolumeAt, toMeters, toUnits, boxAt, defaultLayout,
+  BOXES, BOX_SEAT_MAX, sameSeat, SAME_SEAT, musicVolumeAt, toMeters, toUnits, boxAt, defaultLayout, channelTvs,
 } from './shared.js';
 import { buildClub } from './club.js';
 import { buildOffice } from './office.js';
@@ -80,8 +80,9 @@ const MOVE = {
  * @param {{lights: HTMLElement, dance: HTMLElement, danceLabel: HTMLElement, hintSlot?: HTMLElement}} o.ui  emplacements des panneaux
  *        (hintSlot : où se range l'indication tant qu'on est assis, au-dessus du chat)
  * @param {(box: number) => void} [o.onTvClick]  clic sur la télé du box où l'on est
+ * @param {(box: number, tv: number) => void} [o.onChannelTvClick]  clic sur une télé de chaînes (tv : son rang) du box où l'on est
  */
-export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => null, onFrame, ui, onTvClick = () => {} }) {
+export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => null, onFrame, ui, onTvClick = () => {}, onChannelTvClick = () => {} }) {
   const stage = canvas.parentElement;
   const me = { id: '', x: SPAWN.x, y: SPAWN.y, dance: { ...DEFAULT_DANCE }, seat: null };
   const others = new Map(); // id -> { name, x, y (reçues), dx, dy (affichées), dance, seat, avatar }
@@ -95,6 +96,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   const boxNames = [...BOX_NAMES];
   const boxThemes = [...DEFAULT_BOX_THEMES];
   const boxDnd = BOX_NAMES.map(() => false); // « ne pas déranger »
+  const boxTv = BOX_NAMES.map(() => []); // chaîne de chaque télé de chaînes du box (TV_CHANNELS ; -1 : éteinte)
   const looks = new Map(); // id -> allure choisie (« Mon personnage »), absente : tirée du prénom
   let myName = '';
   let boxMusic = 0; // volume de la musique du club dans les box (réglage de chacun)
@@ -359,16 +361,30 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
   }
 
   /** Point du sol sous le pointeur, en mètres : [x, z], ou null. */
-  function floorAt(e) {
+  const levelPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  /** Point visé à la hauteur h (0 : le sol), en mètres : [x, z]. */
+  function floorAt(e, h = 0) {
     const r = canvas.getBoundingClientRect();
     pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    return raycaster.ray.intersectPlane(floorPlane, hitPoint) ? [hitPoint.x, hitPoint.z] : null;
+    levelPlane.constant = -h;
+    return raycaster.ray.intersectPlane(levelPlane, hitPoint) ? [hitPoint.x, hitPoint.z] : null;
   }
-  /** Transmet un geste à l'éditeur, en mètres dans le repère du box. */
+  /**
+   * Transmet un geste à l'éditeur, en mètres dans le repère du box. Un écran de télé est en hauteur : visé, on prend le
+   * point à sa hauteur (au sol, il tomberait derrière la cloison) ; l'éditeur garde cette hauteur pendant le glissé
+   * (edit.height), pour que l'objet suive le pointeur.
+   */
   function toEditor(kind, e) {
-    const p = floorAt(e);
-    if (p) edit[kind](...office.toBox(edit.b, p[0], p[1]), e);
+    let h = edit.height?.() ?? 0, p;
+    if (kind === 'down') {
+      floorAt(e);
+      const hit = raycaster.intersectObjects([...office.shareScreens(edit.b), ...office.channelScreens(edit.b)])[0];
+      h = hit?.point.y ?? 0;
+      p = hit && [hit.point.x, hit.point.z]; // le point touché sur l'écran
+    }
+    p ??= floorAt(e, h);
+    if (p) edit[kind](...office.toBox(edit.b, p[0], p[1]), e, h);
   }
 
   let orbit = null; // glissé en cours (clic droit)
@@ -415,7 +431,9 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     // tableau : celui du box où l'on est (même assis à la table), ou celui du hall si l'on est devant
     const bi = box >= 0 ? box + 1 : office.boardNear(me.x, me.y)?.i;
     if (bi !== undefined && raycaster.intersectObject(office.boards[bi].mesh).length) { releasePointer(); board.open(bi); return; }
-    if (box >= 0 && raycaster.intersectObject(office.tvs[box].mesh).length) { releasePointer(); onTvClick(box); return; }
+    if (box >= 0 && raycaster.intersectObjects(office.shareScreens(box)).length) { releasePointer(); onTvClick(box); return; }
+    const tvHit = box >= 0 && raycaster.intersectObjects(office.channelScreens(box))[0];
+    if (tvHit) { releasePointer(); onChannelTvClick(box, tvHit.object.userData.n); return; }
     // clic au sol : on y va, sauf en POV (la souris sert à regarder) et assis (on ne se relève qu'avec E)
     if (!pov && me.seat === null && raycaster.ray.intersectPlane(floorPlane, hitPoint)) goTo(toUnits(hitPoint.x), toUnits(hitPoint.z));
     canvas.focus();
@@ -637,6 +655,15 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       boxDnd[b] = !!on;
       office.setBoxDnd(b, !!on);
     },
+    /** Chaîne de la télé sur pied d'un box (TV_CHANNELS ; -1 : éteinte), commune à tout le box. */
+    /**
+     * Télés de chaînes d'un box, dans l'ordre (rang = numéro) : { channel (TV_CHANNELS ; -1 : éteinte), u, w } (u, w :
+     * place dans le repère du box). Une télé que le serveur ne connaît pas encore est éteinte.
+     */
+    channelTvs: (b) => (b < 0 ? [] : channelTvs(office.boxLayout(b)).map((it, n) => ({ channel: boxTv[b]?.[n] ?? -1, u: it.u, w: it.w }))),
+    setBoxTv(b, channels) { if (b >= 0 && b < boxTv.length && Array.isArray(channels)) boxTv[b] = channels; },
+    /** Notre place dans le repère du box b : [u, w] (mètres). */
+    myBoxPoint: (b) => office.toBox(b, toMeters(me.x), toMeters(me.y)),
     /** Thème de décoration d'un box (BOX_THEMES) ; ses fauteuils et canapés sont des places (themeSeats). */
     boxTheme: (b) => boxThemes[b] ?? '',
     setBoxTheme(b, key) {
@@ -681,6 +708,8 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     highlight: (b, it) => office.highlight(b, it),
     /** Télés des box (texture remplacée par screen.js pendant un partage). */
     tvs: office.tvs,
+    /** Télés sur pied (chaînes, tv.js) : image du box b (texture, ou null : écran noir). */
+    setChannelImage: (b, n, tex) => office.setChannelImage(b, n, tex),
     /** Allure d'un participant (nous compris) : null pour revenir au personnage tiré du prénom. */
     setPeerLook(id, look) {
       if (look) looks.set(id, look); else looks.delete(id);
