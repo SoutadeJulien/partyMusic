@@ -13,6 +13,7 @@ import { el, setIcon, setModalOpen } from './common.js';
 import { TV_CHANNELS, TV_OFF } from './shared.js';
 
 const VOLUME_KEY = 'pm_tvVolume';
+const FRAME_GAP = 1000 / 30; // ms : image de la télé 3D recopiée 30 fois par seconde au plus (la vidéo n'en a pas plus)
 const CARD_W = 640, CARD_H = 360;
 
 /** Nom affiché d'une chaîne : « 3 · BFM2 ». */
@@ -37,22 +38,46 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
   let heard = TV_OFF; // chaîne dont on entend le son
 
   // ---------- lecteurs : un par chaîne regardée dans notre box ----------
-  /** @type {Map<number, {video: HTMLVideoElement, tex: THREE.VideoTexture, hls: any, gain: GainNode, source: AudioNode, state: string}>} */
+  /** @type {Map<number, {video: HTMLVideoElement, tex: THREE.VideoTexture, hls: any, gain: GainNode, source: AudioNode, state: string, shown: number}>} */
   const players = new Map();
+  // Les vidéos restent dans la page, en tout petit (hors de la vue en grand) : une vidéo détachée de la page peut ne
+  // plus être décodée ni affichée par le navigateur, et la télé 3D resterait figée.
+  const host = el('div', { className: 'tv-host', ariaHidden: 'true' });
+  document.body.append(host);
+  // Image de la télé 3D : recopiée de la vidéo par nous, à chaque image nouvelle (au plus FRAME_GAP). Seule,
+  // THREE.VideoTexture attend que le navigateur affiche la vidéo (requestVideoFrameCallback), ce qu'il ne fait pas pour
+  // une vidéo invisible : la télé ne bougeait qu'en la regardant en grand.
+  let lastCopy = 0;
+  function copyFrames(now) {
+    requestAnimationFrame(copyFrames);
+    if (now - lastCopy < FRAME_GAP) return;
+    lastCopy = now;
+    for (const p of players.values()) {
+      const v = p.video;
+      if (p.state !== 'playing' || v.readyState < 2 || v.currentTime === p.shown) continue;
+      p.shown = v.currentTime;
+      p.tex.needsUpdate = true;
+    }
+  }
+  requestAnimationFrame(copyFrames);
 
   function startPlayer(channel) {
     const video = document.createElement('video');
     video.playsInline = true;
     video.crossOrigin = 'anonymous'; // image et son lisibles par WebGL et Web Audio
     video.className = 'tv-video';
+    // texture vidéo de three.js (lui seul sait téléverser une vidéo), mais recopiée quand nous le décidons (copyFrames)
     const tex = new THREE.VideoTexture(video);
+    tex.update = () => {};
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4; // nette même vue de biais, depuis un poste
+    host.append(video);
     const gain = ctx.createGain();
     gain.gain.value = 0;
     gain.connect(output);
     const source = ctx.createMediaElementSource(video); // le son du <video> ne passe plus que par Web Audio
     source.connect(gain);
-    const p = { video, tex, hls: null, gain, source, state: 'loading' };
+    const p = { video, tex, hls: null, gain, source, state: 'loading', shown: -1 };
     players.set(channel, p);
     const fail = () => {
       if (players.get(channel) !== p || p.state === 'error') return;
@@ -66,7 +91,11 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     video.addEventListener('error', fail);
     const url = TV_CHANNELS[channel][2];
     if (Hls.isSupported()) {
-      const hls = p.hls = new Hls({ enableWorker: false, lowLatencyMode: false, maxMaxBufferLength: 30 });
+      // Bon débit d'emblée : estimation de départ à 8 Mbit/s (au lieu de 0,5), pour commencer en haute définition plutôt
+      // que de monter palier par palier ; la qualité ne dépend pas de la taille du <video> (minuscule hors vue en grand).
+      const hls = p.hls = new Hls({ enableWorker: false, lowLatencyMode: false, maxMaxBufferLength: 30, abrEwmaDefaultEstimate: 8_000_000, capLevelToPlayerSize: false,
+        // ni sous-titres ni pistes de métadonnées (inutiles ici, et leur piste data: est refusée par la CSP)
+        enableCEA708Captions: false, enableWebVTT: false, enableID3MetadataCues: false, enableDateRangeMetadataCues: false });
       // une coupure réseau passagère : hls.js relance seul ; une erreur fatale : on tente une fois de repartir
       let retried = false;
       hls.on(Hls.Events.ERROR, (_, data) => {
@@ -226,7 +255,7 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     overlay.classList.add('hidden');
     setModalOpen(false);
-    for (const v of screen.querySelectorAll('video')) v.remove(); // hors de la page : la télé 3D continue de l'afficher
+    for (const v of screen.querySelectorAll('video')) host.append(v); // en petit : la télé 3D continue de l'afficher
     updateSound();
   }
   /** Vue en grand : titre, boutons et image (ou ce qui l'empêche) à jour. */
@@ -241,8 +270,8 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     if (on) select.value = String(c);
     select.disabled = !on;
     const p = on ? players.get(c) : null;
-    for (const v of screen.querySelectorAll('video')) if (v !== p?.video) v.remove();
-    if (p && !p.video.isConnected) screen.prepend(p.video);
+    for (const v of screen.querySelectorAll('video')) if (v !== p?.video) host.append(v);
+    if (p && p.video.parentNode !== screen) screen.prepend(p.video);
     const playing = p?.state === 'playing';
     p?.video.classList.toggle('hidden', !playing);
     status.classList.toggle('hidden', playing);

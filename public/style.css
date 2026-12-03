@@ -234,6 +234,9 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 .screen-tile .pip-btn { position: absolute; top: 8px; right: 8px; opacity: 0; transition: opacity .15s; background: rgba(0, 0, 0, .6); color: #fff; }
 .screen-tile:hover .pip-btn, .screen-tile .pip-btn:focus-visible { opacity: 1; }
 .screen-tile.detached .pip-btn { opacity: 1; background: var(--accent, #e0592a); }
+/* lecteurs de la télé hors vue en grand : dans la page (sinon le navigateur peut cesser de les décoder), invisibles */
+.tv-host { position: fixed; left: 0; bottom: 0; width: 2px; height: 2px; overflow: hidden; opacity: 0.01; pointer-events: none; }
+.tv-host video { width: 2px; height: 2px; }
 .tv-screen { flex: 1; cursor: default; display: grid; place-items: center; }
 .tv-screen .tv-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .tv-status { margin: 0; padding: 0 16px; text-align: center; }
