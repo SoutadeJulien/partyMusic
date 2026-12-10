@@ -191,6 +191,8 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 #tvList { display: flex; flex-direction: column; gap: 4px; }
 .tv-num { min-width: 12px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 #tvList.one .tv-num { display: none; }
+.tv-vol { padding-left: 20px; color: var(--muted); } /* sous la chaîne, aligné après le numéro */
+#tvList.one .tv-vol { padding-left: 0; }
 .pod-body button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .pod-body .swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
 .pod-body .swatch.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--panel) inset; }

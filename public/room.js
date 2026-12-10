@@ -678,8 +678,6 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
      */
     channelTvs: (b) => (b < 0 ? [] : channelTvs(office.boxLayout(b)).map((it, n) => ({ channel: boxTv[b]?.[n] ?? -1, u: it.u, w: it.w }))),
     setBoxTv(b, channels) { if (b >= 0 && b < boxTv.length && Array.isArray(channels)) boxTv[b] = channels; },
-    /** Notre place dans le repère du box b : [u, w] (mètres). */
-    myBoxPoint: (b) => office.toBox(b, toMeters(me.x), toMeters(me.y)),
     /** Thème de décoration d'un box (BOX_THEMES) ; ses fauteuils et canapés sont des places (themeSeats). */
     boxTheme: (b) => boxThemes[b] ?? '',
     setBoxTheme(b, key) {
