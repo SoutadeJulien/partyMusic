@@ -199,8 +199,6 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 #podMusic { max-width: 100%; }
 #podMusic .pod-body { min-width: 240px; }
 #hudVol { font-variant-numeric: tabular-nums; }
-#podDance .pod-body { width: min(440px, calc(100vw - 24px)); }
-#podLights .pod-body { width: min(300px, calc(100vw - 24px)); }
 #podBox { max-width: 100%; }
 #podBox .pod-body { width: min(320px, calc(100vw - 24px)); }
 #podBox form input { flex: 1; min-width: 0; padding: 4px 8px; font-size: 13px; }
@@ -302,6 +300,51 @@ button:has(> [data-icon]) { display: inline-flex; align-items: center; justify-c
 .help h2 { margin: 4px 0 0; }
 .help ul { margin: 0; padding-left: 18px; width: min(340px, calc(100vw - 48px)); }
 .help li { margin: 3px 0; }
+
+/* ----- roue des gestes (wheel.js) : danses, émotes, lumières ----- */
+.wheel-btn {
+  display: flex; align-items: center; gap: 6px; border-radius: 18px; padding: 6px 12px; font-size: 13px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+.wheel-open .wheel-btn { color: var(--accent); border-color: var(--accent); }
+.wheel {
+  position: absolute; inset: 0; z-index: 20; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+}
+.wheel > * { pointer-events: auto; }
+.wheel-ring {
+  --size: 372px;
+  position: relative; width: var(--size); height: var(--size); border-radius: 50%;
+  background: radial-gradient(circle, transparent 58px, color-mix(in srgb, var(--panel) 78%, transparent) 59px);
+  backdrop-filter: blur(6px); box-shadow: 0 6px 30px rgba(0, 0, 0, 0.35);
+  animation: wheel-in .12s ease-out;
+}
+@keyframes wheel-in { from { transform: scale(.88); opacity: 0; } }
+.wheel-hub {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 112px; height: 112px; border-radius: 50%;
+  display: grid; place-items: center; text-align: center; padding: 8px; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--line); font-weight: 700; font-size: 14px; line-height: 1.2;
+}
+.wheel-item {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  padding: 7px 12px; border-radius: 999px; font-size: 13px; transition: background .08s, scale .08s;
+}
+.wheel-item .key { font-size: 10px; }
+.wheel-item.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.wheel-item.aimed { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); scale: 1.12; }
+.wheel-item.aimed .key { color: inherit; border-color: currentColor; }
+.wheel-item.swatch { width: 40px; height: 40px; padding: 0; background: var(--swatch); border: 3px solid var(--line); }
+.wheel-item.swatch.on { border-color: var(--ink); }
+.wheel-item.swatch.aimed { background: var(--swatch); border-color: var(--accent); scale: 1.25; }
+.wheel-tabs, .wheel-extra {
+  display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px; font-size: 12px;
+}
+.wheel-extra:empty { display: none; }
+.wheel-tabs button, .wheel-extra button { border: 0; border-radius: 999px; padding: 4px 12px; background: none; }
+.wheel-tabs button.on, .wheel-extra button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.wheel-extra .muted { padding: 0 8px; font-size: 11px; }
 
 /* indication au-dessus du personnage (« E : s'installer ») */
 /* viseur de la vue à la première personne (room.js) */

@@ -207,6 +207,7 @@ export function createRoom({ store }) {
         offlineSince: Date.now(),
         limits: {
           lights: createRateLimiter(3, 3),
+          emote: createRateLimiter(1, 3),       // émotes : diffusées à tous
           board: createRateLimiter(25, 50),
           audio: createRateLimiter(150, 300),
           screen: createRateLimiter(150, 300), // jusqu'à 60 images + 50 paquets de son par seconde
@@ -283,6 +284,12 @@ export function createRoom({ store }) {
       peersDirty = true;
     },
     setDance(l, dance) { l.dance = dance; peersDirty = true; },
+    /** Joue une émote (EMOTES), vue de tous. false si trop rapide. */
+    emote(l, emote) {
+      if (!l.limits.emote()) return false;
+      broadcast('emote', { id: l.id, emote });
+      return true;
+    },
 
     /** Un poste ne peut être occupé que par une personne connectée à la fois. false si déjà pris. */
     takeSeat(l, seat) {

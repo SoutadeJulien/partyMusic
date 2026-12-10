@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ICONS = [
-  'music', 'users', 'mic', 'mic-off', 'person-standing', 'lightbulb', 'settings', 'radio', 'log-out', 'x',
+  'music', 'users', 'mic', 'mic-off', 'person-standing', 'smile', 'lightbulb', 'settings', 'radio', 'log-out', 'x',
   'skip-back', 'play', 'skip-forward', 'square',
   'presentation', 'screen-share', 'screen-share-off', 'maximize', 'pencil', 'shirt', 'shuffle', 'rotate-ccw', 'headphones', 'headphone-off',
   'minimize', 'picture-in-picture-2', 'message-square', 'plus', 'trash-2', 'send', 'hash', 'volume-2', 'gamepad-2', 'monitor', 'keyboard', 'check',

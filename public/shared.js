@@ -388,6 +388,14 @@ export const DANCES = [
 export const DANCE_POWERS = [[0, 'Doucement'], [1, 'Normal'], [2, 'À fond']];
 export const DEFAULT_DANCE = { style: 'bounce', power: 1 };
 
+// ---------- émotes (roue, touche F) ----------
+// Gestes brefs, vus de tous : joués une fois, puis le personnage reprend ce qu'il faisait.
+export const EMOTES = [
+  ['wave', 'Saluer'], ['clap', 'Applaudir'], ['flex', 'Muscles'], ['laugh', 'Rire'],
+  ['cheer', 'Victoire'], ['shrug', 'Bof'], ['facepalm', 'Désespoir'], ['bow', 'Révérence'],
+];
+export const EMOTE_SECONDS = 2.6;
+
 // ---------- lumières ----------
 
 export const LIGHT_MODES = [

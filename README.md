@@ -10,7 +10,8 @@ Dans le club :
 - **4 scènes de pole dance** ;
 - des **lumières partagées** que tout le monde peut changer (Ambiance, Disco, Lasers, Arc-en-ciel, 8 couleurs) ;
 - **ton personnage** : tiré au hasard de ton prénom, ou réglé dans **Réglages → Mon personnage** (homme ou femme, 21 tenues, tête, peau, cheveux, couleurs du haut et du bas, taille), avec un aperçu 3D ; gardé pour ton prénom, tu le retrouves depuis n'importe quel PC ;
-- **ta propre danse** : 8 styles (Rebond, Balancement, Bras en l'air, Robot, Poulet, Disco, Hélico…) et 3 intensités, visibles par les autres. Toutes les danses suivent le **tempo de la musique**, détecté en direct.
+- des **émotes** (saluer, applaudir, rire…), partout, vues de tous ;
+- **ta propre danse** : 8 styles (Rebond, Balancement, Bras en l'air, Robot, Poulet, Disco, Hélico…) et 3 intensités, visibles par les autres, choisies dans la **roue des gestes** (touche F maintenue). Toutes les danses suivent le **tempo de la musique**, détecté en direct.
 
 À côté du club, derrière une cloison vitrée avec une porte, l'**open space Gear Productions** (41 × 20 m), avec une cafétéria au sud du hall et un grand jardin tout autour :
 - un hall d’accueil, puis **6 box vitrés de 11 × 8 m** (Atlas, Boréal, Cobalt…) de part et d'autre d'un couloir, comme des salons Discord :
@@ -107,8 +108,11 @@ Une appli **partyMusic** (Electron, dossier `electron/`) ouvre la salle dans sa 
    - **Fichiers…** : une playlist de fichiers audio.
 
    Si quelqu'un diffuse déjà, tu prends sa place (il est prévenu).
-4. Dans le club, choisir sa danse avec les **touches 1 à 8**, ou dans le panneau **Danse** en bas à gauche (avec son intensité). Danse et lumières ne s'affichent que dans le club.
-5. Changer les lumières (pour tout le monde) : panneau **Lumières**, à côté de la danse, ou **touche L**.
+4. **Roue des gestes** : maintenir la **touche F** (ou cliquer le bouton en bas à gauche), viser un choix à la souris, relâcher F (ou cliquer). Relâcher au centre ne fait rien ; la **molette** ou les onglets changent de page. Trois pages :
+   - **Danses** (dans le club) : les 8 danses (aussi aux **touches 1 à 8**), et leur intensité sous la roue ;
+   - **Émotes** (partout) : Saluer, Applaudir, Muscles, Rire, Victoire, Bof, Désespoir, Révérence ; un geste de quelques secondes, vu de tous, debout ou assis ; marcher l'interrompt ;
+   - **Lumières** (dans le club, pour tout le monde) : 8 couleurs sur la roue, l'effet (Ambiance, Disco, Lasers…) dessous.
+   En vue à la première personne, la souris capturée vise directement (un clic prend le choix visé).
 6. **Chat écrit** : panneau **Chat** en bas à droite (**touche T**, Entrée pour envoyer, Maj+Entrée pour aller à la ligne). Messages par **salons** : *+* pour en créer un, crayon pour le renommer, corbeille pour le supprimer avec ses messages (pour tout le monde ; « général » reste). Les messages sont gardés sur le serveur (les 1 000 derniers par salon) ; en arrivant, on retrouve les 100 derniers de chaque salon. Une pastille compte les messages non lus. **Mentions** : tape `@` pour choisir un présent (flèches puis Entrée ou Tab), ou `@tous` pour toute la salle ; la personne mentionnée voit le message surligné, reçoit une notification et un petit son (sauf son coupé), et sa pastille passe au rouge (« @1 »). Quand quelqu'un **arrive ou part**, un petit son (montant, ou descendant) et un message bref le signalent ; pas pour une simple reconnexion (nouvel onglet, PC sorti de veille). À couper dans *Réglages → Son*.
 7. Parler : bouton **micro** en haut à droite ou **touche M** (barré = coupé). Couper tout le son : bouton **casque** à côté, ou **touche H** (le micro se coupe aussi, et se rouvre quand on remet le son). Le panneau **Présents** (**touche P**) liste les présents ; le volume des voix et l'anti-bruit sont dans **Réglages → Son**. Un **casque** est conseillé, sinon les autres risquent de s'entendre en écho.
 8. Écrire au tableau : devant le tableau du hall de l'open space, **touche E** ou clic sur le tableau. Échap pour fermer.
@@ -192,9 +196,9 @@ public/
   shadows.js           ombres douces au sol (personnages, meubles)
   particles.js         particules du club (three.quarks) : canons à CO2 et confettis sur les montées, cierge magique
   avatars.js           avatars des participants (anneau, étiquette, animation)
-  humans.js            personnages (assemblés tête/buste/jambes/pieds) et animations : clips marche/course/attente, poses calculées (danses, assis, DJ, barman, pole)
+  humans.js            personnages (assemblés tête/buste/jambes/pieds) et animations : clips marche/course/attente, poses calculées (danses, émotes, assis, DJ, barman, pole)
   panels.js            panneaux repliables des coins (fermés par défaut, état mémorisé)
-  hud.js               contenu des panneaux « lumières » et « ma danse »
+  wheel.js             roue des gestes (touche F maintenue) : danses et lumières dans le club, émotes partout
   settings.js          panneau Réglages : onglets Son, Affichage, Contrôles, Accès, Aide
   access.js            Réglages → Accès : appareils rattachés, liens d'invitation
   chat.js              chat écrit par salons (créer, renommer, supprimer)

@@ -4,10 +4,11 @@
 //   POST /api/join        { name, code }       -> 200 { id, name } + cookie   | 401 code faux | 409 prénom déjà présent | 429 bloqué | 503 salle pleine
 //   POST /api/leave       {}                   -> 200, cookie effacé
 //   GET  /api/me                               -> 200 { id, name, x, y }      | 401 sans session
-//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, board, boxname, boxtheme, boxlayout, boxdnd, boxtv, look, chat, channels,
+//   GET  /api/events      flux SSE : welcome (tout l'état), peers, dj, nowplaying, lights, emote, board, boxname, boxtheme, boxlayout, boxdnd, boxtv, look, chat, channels,
 //                         presence ({ op: 'join' | 'leave', id, name } : arrivée ou départ, pas pour une simple reconnexion)
 //   POST /api/pos         { x, y }             position en unités salle
 //   POST /api/dance       { style, power }
+//   POST /api/emote       { emote }            geste bref vu de tous (EMOTES ; événement emote : { id, emote }) -> 429 si trop rapide
 //   POST /api/lights      { mode, color }      pour tout le monde
 //   POST /api/seat        { seat | null }      -> 409 si le poste est pris
 //   POST /api/board       { op: 'add', b, item } | { op: 'clear', b } (b : tableau, 0 = hall)  -> 429 si trop rapide
@@ -51,6 +52,7 @@ const SMALL = 256; // octets : la plupart des messages tiennent largement
 const ACTIONS = {
   '/api/pos': { limit: SMALL, run: (room, me, body) => { const p = v.validPos(body); if (!p) return 400; room.move(me, p); } },
   '/api/dance': { limit: SMALL, run: (room, me, body) => { const d = v.validDance(body); if (!d) return 400; room.setDance(me, d); } },
+  '/api/emote': { limit: SMALL, run: (room, me, body) => { const k = v.validEmote(body); if (!k) return 400; if (!room.emote(me, k)) return 429; } },
   '/api/lights': { limit: SMALL, run: (room, me, body) => { const l = v.validLights(body); if (!l) return 400; room.setLights(me, l); } },
   '/api/seat': {
     limit: SMALL,
