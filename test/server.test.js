@@ -288,7 +288,7 @@ test('émotes : vues de tous, clé validée, débit limité', async () => {
   const codes = [];
   for (let i = 0; i < 4; i++) codes.push((await a.post('/api/emote', { emote: 'clap' })).status);
   assert.ok(codes.includes(429), `rafale d'émotes : ${codes}`);
-  a.close(); b.close();
+  for (const c of [a, b]) { await c.post('/api/leave', {}); c.close(); } // la salle a 50 places pour toute la suite
 });
 
 test('micro et son coupé : montrés à tous dans la liste des présents', async () => {
