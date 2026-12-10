@@ -1,7 +1,7 @@
 // Validation des données reçues des navigateurs : tout ce qui entre passe par ici.
 // Chaque fonction renvoie une valeur propre, ou null si la donnée est invalide.
 import {
-  BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, CHAT_TEXT_MAX, CHAT_CHANNEL_MAX, BOX_THEMES, SKINS, HAIRS, CLOTHES, OUTFITS, SCALE_RANGE, DANCES, DANCE_POWERS, LIGHT_MODES,
+  BOUNDS, NAME_MAX, SEAT_COUNT, BOXES, BOX_NAME_MAX, CHAT_TEXT_MAX, CHAT_CHANNEL_MAX, BOX_THEMES, SKINS, HAIRS, CLOTHES, OUTFITS, SCALE_RANGE, DANCES, DANCE_POWERS, EMOTES, LIGHT_MODES,
   BOARD_BG, BOARD_COLORS, BOARD_PEN_SIZES, BOARD_ERASER_W, BOARD_TEXT_SIZES, BOARD_TEXT_MAX, BOARD_LINE_MAX,
   BOX_W, BOX_D, BOX_SEAT_MAX, TV_OFF, TV_SCALES, BOARDS_PER_BOX, LAYOUT_MAX_ITEMS, LAYOUT_ITEMS, TABLE_SIZES, WALL_MODES, WALLPAPERS, DEFAULT_WALL_COLOR, layoutSeats,
 } from '../public/shared.js';
@@ -11,6 +11,7 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
 const DANCE_STYLES = DANCES.map(([k]) => k);
 const POWER_LEVELS = DANCE_POWERS.map(([k]) => k);
 const LIGHT_KEYS = LIGHT_MODES.map(([k]) => k);
+const EMOTE_KEYS = EMOTES.map(([k]) => k);
 const INK = [...BOARD_COLORS, BOARD_BG]; // la gomme trace dans la couleur du fond
 const LINE_WIDTHS = [...BOARD_PEN_SIZES.map(([, w]) => w), BOARD_ERASER_W];
 const TEXT_SIZES = Object.values(BOARD_TEXT_SIZES);
@@ -91,6 +92,11 @@ export function validPos(body) {
 export function validDance(body) {
   if (!DANCE_STYLES.includes(body?.style) || !POWER_LEVELS.includes(body?.power)) return null;
   return { style: body.style, power: body.power };
+}
+
+/** Émote jouée (EMOTES) : sa clé, ou null. */
+export function validEmote(body) {
+  return EMOTE_KEYS.includes(body?.emote) ? body.emote : null;
 }
 
 export function validLights(body) {

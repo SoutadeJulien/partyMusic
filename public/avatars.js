@@ -1,7 +1,7 @@
 // Avatars des participants : personnage (avec son ombre), anneau de couleur au sol et étiquette du prénom.
 import * as THREE from './vendor/three/three.module.min.js';
 import { makeHuman, animate, disposeHuman, seeded } from './humans.js';
-import { musicVolumeAt, toMeters, SPEAKER } from './shared.js';
+import { musicVolumeAt, toMeters, SPEAKER, EMOTE_SECONDS } from './shared.js';
 import { ICONS } from './icons.js';
 
 export const AVATAR_COLORS = { me: 0xff7a45, peer: 0x7aa5e8, dj: 0x4fc183, speaking: 0x5cff9d };
@@ -116,6 +116,18 @@ export function paintSpeaking(av, on) {
   av.ring.scale.setScalar(on ? 1.25 : 1);
 }
 
+/** Joue une émote (EMOTES) : elle part à la prochaine image, et s'arrête au bout d'EMOTE_SECONDS ou dès qu'il marche. */
+export function playEmote(av, emote) { av.emote = { k: emote, t0: null }; }
+
+/** Émote en cours : { emote, emoteT } pour animate (rien si aucune, finie, ou s'il marche). */
+function emoteAt(av, t, walking) {
+  const e = av.emote;
+  if (!e) return {};
+  e.t0 ??= t;
+  if (walking || t - e.t0 >= EMOTE_SECONDS) { av.emote = null; return {}; }
+  return { emote: e.k, emoteT: t - e.t0 };
+}
+
 /**
  * Place et anime un avatar pour l'image courante.
  * @param {object} av
@@ -127,7 +139,7 @@ export function updateAvatar(av, { x, y, moving, dance, seat, lvl, t, dt, beat }
     av.group.position.set(toMeters(seat.x), 0, toMeters(seat.y));
     av.heading = seat.heading;
     av.h.root.rotation.y = seat.heading;
-    animate(av.h, seat.pose ?? 'work', { t, beat, lvl, seatY: seat.seatY ?? 0.52 });
+    animate(av.h, seat.pose ?? 'work', { t, beat, lvl, seatY: seat.seatY ?? 0.52, ...emoteAt(av, t, false) });
     return;
   }
   // vitesse mesurée sur le déplacement (lissée) : règle la cadence des pas, et la course
@@ -143,5 +155,5 @@ export function updateAvatar(av, { x, y, moving, dance, seat, lvl, t, dt, beat }
   // un arrêt de quelques images (collision, à-coup du réseau) ne fait pas repasser à l'arrêt
   av.still = moving ? 0 : (av.still ?? 1) + dt;
   const mode = av.still < 0.12 ? 'walk' : heard > 0.03 ? 'dance' : 'idle';
-  animate(av.h, mode, { t, beat, lvl: heard, style: dance?.style, power: dance?.power ?? 1, speed: av.speed });
+  animate(av.h, mode, { t, beat, lvl: heard, style: dance?.style, power: dance?.power ?? 1, speed: av.speed, ...emoteAt(av, t, mode === 'walk') });
 }

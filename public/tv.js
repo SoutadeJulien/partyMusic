@@ -3,8 +3,8 @@
 // lui-même les flux HLS (hls.js, ou le lecteur du navigateur s'il sait lire le HLS), seulement ceux des télés allumées
 // du box où il se trouve, un lecteur par chaîne (deux télés sur la même chaîne : un seul flux). Les télés des autres
 // box, vues à travers les vitres, montrent un carton avec le nom de la chaîne.
-// Son : à part (son propre volume, coupé par défaut), celui d'une seule télé à la fois pour ne pas tout mélanger : la
-// plus proche de nous, ou celle qu'on regarde en grand.
+// Son : à part, un volume par télé (gardé dans ce navigateur, par box et par rang de télé ; coupé par défaut), chaque
+// télé entendue à son volume. Celle qu'on regarde en grand : seule entendue.
 // Vue en grand (clic sur une télé, ou bouton du panneau) : la vidéo elle-même, avec la chaîne et le zapping de cette
 // télé, en plein écran ou en lecteur détaché, comme la fenêtre « Écrans » des partages (screen.js).
 import * as THREE from './vendor/three/three.module.min.js';
@@ -13,7 +13,8 @@ import { el, setIcon, setModalOpen } from './common.js';
 import { TV_OFF } from './shared.js';
 import { loadChannels, channelCount, channelName, channelUrl, channelInfo, createGuide } from './tv-guide.js';
 
-const VOLUME_KEY = 'pm_tvVolume';
+const VOLUMES_KEY = 'pm_tvVolumes'; // { 'box:télé': volume }
+const OLD_VOLUME_KEY = 'pm_tvVolume'; // l'ancien volume unique : celui des télés pas encore réglées
 const FRAME_GAP = 1000 / 30; // ms : image de la télé 3D recopiée 30 fois par seconde au plus (la vidéo n'en a pas plus)
 const CARD_W = 640, CARD_H = 360;
 
@@ -25,16 +26,18 @@ const CARD_W = 640, CARD_H = 360;
  * @param {number} o.boxes                 nombre de box
  * @param {() => number} o.myBox           box où l'on est (-1 : ailleurs)
  * @param {(b: number) => {channel: number, u: number, w: number}[]} o.tvsOf  télés de chaînes du box b, dans l'ordre
- * @param {(b: number) => number[]} o.myPoint  notre place [u, w] dans le repère du box b
  * @param {(b: number, n: number, tex: THREE.Texture|null) => void} o.setImage  image de la télé n du box b (null : écran noir)
  * @param {(msg: string) => void} o.notify
  * @param {() => string} o.boxName         nom du box où l'on est (titre de la vue en grand)
  * @param {{ power: (n: number) => void, zap: (n: number, d: number) => void, tune: (n: number, c: number) => void }} o.controls
  *   commandes de la télé n, pour tout le box (boxes.js)
  */
-export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, notify, boxName, controls }) {
-  let volume = Math.min(1, Math.max(0, +(localStorage.getItem(VOLUME_KEY) ?? 0) || 0));
-  let heard = TV_OFF; // chaîne dont on entend le son
+export function createTv({ ctx, output, boxes, myBox, tvsOf, setImage, notify, boxName, controls }) {
+  const clamp = (v) => Math.min(1, Math.max(0, +v || 0));
+  const defaultVolume = clamp(localStorage.getItem(OLD_VOLUME_KEY));
+  let volumes = {};
+  try { volumes = JSON.parse(localStorage.getItem(VOLUMES_KEY)) || {}; } catch { /* illisible : tout au défaut */ }
+  const volumeOf = (b, n) => clamp(volumes[`${b}:${n}`] ?? defaultVolume);
 
   // ---------- lecteurs : un par chaîne regardée dans notre box ----------
   /** @type {Map<number, {video: HTMLVideoElement, tex: THREE.VideoTexture, hls: any, gain: GainNode, source: AudioNode, state: string, shown: number}>} */
@@ -171,23 +174,17 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     return card(channel, p?.state === 'error' ? 'Chaîne indisponible' : 'Chargement…');
   }
 
-  // ---------- son : une seule télé entendue ----------
+  // ---------- son : chaque télé à son volume ----------
   function updateSound() {
-    const mine = myBox();
-    let best = TV_OFF;
+    const mine = myBox(), level = new Map(); // chaîne -> volume (deux télés sur la même chaîne : la plus forte)
     if (mine >= 0) {
-      const tvs = tvsOf(mine);
-      if (isOpen() && tvs[shown]?.channel >= 0) best = tvs[shown].channel;
-      else {
-        const [u, w] = myPoint(mine);
-        let d = Infinity;
-        for (const t of tvs) if (t.channel !== TV_OFF && Math.hypot(t.u - u, t.w - w) < d) { d = Math.hypot(t.u - u, t.w - w); best = t.channel; }
-      }
+      tvsOf(mine).forEach((t, n) => {
+        if (t.channel === TV_OFF || (isOpen() && n !== shown)) return; // en grand : celle-là seule
+        level.set(t.channel, Math.max(level.get(t.channel) ?? 0, volumeOf(mine, n)));
+      });
     }
-    heard = best;
-    for (const [c, p] of players) p.gain.gain.setTargetAtTime(c === heard ? volume : 0, ctx.currentTime, 0.15);
+    for (const [c, p] of players) p.gain.gain.setTargetAtTime(level.get(c) ?? 0, ctx.currentTime, 0.15);
   }
-  setInterval(updateSound, 500); // on se déplace : la télé la plus proche change
 
   /** Met chaque télé à jour (chaînes, box où l'on est) ; lance ou arrête nos lecteurs. */
   function refresh() {
@@ -294,11 +291,13 @@ export function createTv({ ctx, output, boxes, myBox, tvsOf, myPoint, setImage, 
     refresh,
     open,
     close,
-    /** Volume du son de la télé (0..1), gardé pour la prochaine fois. */
-    volume: () => volume,
-    setVolume(v) {
-      volume = v;
-      localStorage.setItem(VOLUME_KEY, String(v));
+    /** Volume (0..1) de la télé n du box où l'on est, gardé pour la prochaine fois. */
+    volume: (n) => volumeOf(myBox(), n),
+    setVolume(n, v) {
+      const b = myBox();
+      if (b < 0) return;
+      volumes[`${b}:${n}`] = clamp(v);
+      localStorage.setItem(VOLUMES_KEY, JSON.stringify(volumes));
       updateSound();
     },
     /** Arrête tout (sortie de la salle). */

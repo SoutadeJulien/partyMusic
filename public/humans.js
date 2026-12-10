@@ -12,7 +12,7 @@ import * as THREE from './vendor/three/three.module.min.js';
 import { GLTFLoader } from './vendor/three/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from './vendor/three/utils/SkeletonUtils.js';
 import { blobShadow } from './shadows.js';
-import { SKINS, HAIRS, OUTFITS, FREE_HEADS } from './shared.js';
+import { SKINS, HAIRS, OUTFITS, FREE_HEADS, EMOTE_SECONDS } from './shared.js';
 
 // Amplitude des mouvements selon l'intensité choisie (DANCE_POWERS de shared.js : 0, 1, 2).
 const POWER_K = [0.45, 1, 1.75];
@@ -319,17 +319,29 @@ const smoothstep = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); retu
  * @param {object} h      personnage (makeHuman)
  * @param {string} mode   'dance' | 'walk' | 'sit' (verre à la main) | 'rest' (adossé) | 'table' (accoudé) | 'work' (clavier)
  *                        | 'pole' | 'dj' | 'bartender' | 'idle'
- * @param {object} o      { t, beat, lvl, style, power, seatY, speed } — beat : position en temps de la musique,
- *                        speed : vitesse de déplacement en m/s (cadence des pas, part de course)
+ * @param {object} o      { t, beat, lvl, style, power, seatY, speed, emote, emoteT } — beat : position en temps de la musique,
+ *                        speed : vitesse de déplacement en m/s (cadence des pas, part de course),
+ *                        emote : geste en cours (EMOTES) joué depuis emoteT secondes, debout ou assis (pas en marchant)
  */
-export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power = 1, seatY = 0.5, speed = 1 }) {
+export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power = 1, seatY = 0.5, speed = 1, emote = null, emoteT = 0 }) {
   const dt = h.lastT === null ? 0 : clamp(t - h.lastT, 0, 0.1);
   h.lastT = t;
   if (mode === 'dance' && style === 'none') mode = 'idle';
-  const key = mode === 'walk' ? 'move' : mode === 'dance' ? `dance:${style}` : mode;
+  const standing = mode === 'idle' || mode === 'dance';
+  if (!EMOTE_BASES.has(mode)) emote = null;
+  const base = mode === 'walk' ? 'move' : mode === 'dance' ? `dance:${style}` : mode;
+  const key = emote ? `${standing ? 'stand' : base}+${emote}` : base; // l'émote remplace la danse ; assis, elle garde les jambes
   const switched = setMode(h, key);
   h.blendT = Math.min(1, h.blendT + dt / BLEND);
   resetPose(h);
+
+  if (emote) {
+    if (!standing) pose(h, mode, { t, beat, lvl, style, power, seatY });
+    emotePose(h, emote, emoteT, standing);
+    applyPose(h);
+    blend(h);
+    return;
+  }
 
   if (key === 'move') {
     // Marche et course jouées ensemble, au même point du cycle, mélangées selon la vitesse : pas de saut
@@ -360,6 +372,90 @@ export function animate(h, mode, { t, beat = t * 2, lvl, style = 'bounce', power
   pose(h, mode, { t, beat, lvl, style, power, seatY });
   applyPose(h);
   blend(h);
+}
+
+const EMOTE_BASES = new Set(['idle', 'dance', 'work', 'rest', 'table']);
+
+/**
+ * Émote : bras et tête (debout, tout le corps). et : secondes depuis le début du geste.
+ * Repères des pivots (voir pose) : arm.z < 0 lève le bras gauche sur le côté (> 0 le droit), arm.x < 0 le porte en avant,
+ * fore.x < 0 plie le coude vers l'avant, fore.z prolonge (même signe que arm.z) ou replie le geste du bras.
+ */
+function emotePose(h, emote, et, standing) {
+  const { fig } = h;
+  const { head, armL, armR, foreL, foreR, legL, legR } = h.pose;
+  for (const p of [head, armL, armR, foreL, foreR]) p.rotation.set(0, 0, 0);
+  const ramp = smoothstep(0, 0.35, et) * (1 - smoothstep(EMOTE_SECONDS - 0.45, EMOTE_SECONDS, et)); // 0 -> 1 -> 0
+  switch (emote) {
+    case 'wave': // la main droite levée, l'avant-bras qui va et vient
+      armR.rotation.z = 1.25;
+      foreR.rotation.z = 1.15 + Math.sin(et * 11) * 0.45;
+      armL.rotation.z = -0.08;
+      head.rotation.z = -0.08;
+      break;
+    case 'clap': { // bras en avant, les mains se rejoignent
+      const open = 0.5 + 0.5 * Math.cos(et * 15);
+      armL.rotation.x = armR.rotation.x = -0.95;
+      armL.rotation.z = 0.32 - 0.28 * open;
+      armR.rotation.z = -(0.32 - 0.28 * open);
+      foreL.rotation.x = foreR.rotation.x = -0.9;
+      head.rotation.x = -0.05;
+      break;
+    }
+    case 'flex': // les deux biceps
+      armL.rotation.z = -1.45;
+      armR.rotation.z = 1.45;
+      foreL.rotation.z = -(1.55 + Math.sin(et * 6) * 0.12);
+      foreR.rotation.z = 1.55 + Math.sin(et * 6) * 0.12;
+      head.rotation.x = -0.12;
+      break;
+    case 'laugh': { // les mains sur le ventre, secoué de rire
+      const shake = Math.sin(et * 19);
+      armL.rotation.x = armR.rotation.x = -0.3;
+      armL.rotation.z = 0.18; armR.rotation.z = -0.18;
+      foreL.rotation.x = foreR.rotation.x = -1.35;
+      head.rotation.x = -0.32 + shake * 0.07;
+      if (standing) fig.rotation.x = (-0.07 + shake * 0.025) * ramp;
+      break;
+    }
+    case 'cheer': { // les deux poings en l'air, en rythme
+      const pump = Math.abs(Math.sin(et * 5.5));
+      armL.rotation.z = -(2.35 + pump * 0.3);
+      armR.rotation.z = 2.35 + pump * 0.3;
+      foreL.rotation.z = -0.25; foreR.rotation.z = 0.25;
+      head.rotation.x = -0.25;
+      if (standing) fig.position.y = pump * 0.05;
+      break;
+    }
+    case 'shrug': // avant-bras en avant, paumes au ciel, la tête penchée
+      armL.rotation.z = -0.45; armR.rotation.z = 0.45;
+      armL.rotation.x = armR.rotation.x = -0.25;
+      foreL.rotation.x = foreR.rotation.x = -1.5;
+      foreL.rotation.z = -0.7; foreR.rotation.z = 0.7;
+      head.rotation.z = 0.22;
+      head.rotation.x = -0.08;
+      break;
+    case 'facepalm': // la main droite sur le visage, la tête basse qui dit non
+      armR.rotation.x = -1.15;
+      armR.rotation.z = -0.38;
+      foreR.rotation.x = -2.05;
+      head.rotation.x = 0.35;
+      head.rotation.y = Math.sin(et * 3.2) * 0.14;
+      break;
+    case 'bow': { // révérence : une main sur le ventre, le buste penché depuis les pieds, jambes recalées à la verticale
+      armR.rotation.x = -0.3; armR.rotation.z = -0.2;
+      foreR.rotation.x = -1.4;
+      armL.rotation.z = -0.35;
+      head.rotation.x = 0.2 * ramp;
+      if (!standing) break;
+      const a = 0.5 * ramp, hip = h.hipY * h.scale;
+      fig.rotation.x = a;
+      legL.rotation.x = legR.rotation.x = -a;
+      fig.position.z = -hip * Math.sin(a);
+      fig.position.y = hip * (1 - Math.cos(a));
+      break;
+    }
+  }
 }
 
 /** Poses calculées : rotations des pivots virtuels (repère du corps, bras et jambes pendants au repos). */

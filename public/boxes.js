@@ -1,7 +1,7 @@
 // Panneau du box (en haut à gauche, touche B), visible seulement dans un box de l'open space :
 // renommer le box, choisir sa décoration et l'aménager (pour tout le monde, box-editor.js), partager son écran sur la
 // télé, voir les écrans en grand, régler le son des écrans et celui de la musique du club dans le box ; allumer la
-// télés de chaînes posées dans l'aménagement et changer leur chaîne (pour tout le box, tv.js), régler leur son.
+// télés de chaînes posées dans l'aménagement et changer leur chaîne (pour tout le box, tv.js), régler le son de chacune.
 import { $, el, setIcon } from './common.js';
 import { api } from './api.js';
 import { createScreens, screenSupported } from './screen.js';
@@ -48,14 +48,11 @@ export function createBoxPanel({ ctx, room, notify, output }) {
     boxes: BOXES.length,
     myBox: () => room.myBox(),
     tvsOf: (b) => room.channelTvs(b),
-    myPoint: (b) => room.myBoxPoint(b),
     setImage: (b, n, tex) => room.setChannelImage(b, n, tex),
     boxName: () => room.boxName(box),
     controls: { power: (n) => power(n), zap: (n, d) => zap(n, d), tune: (n, c) => tune(n, c) },
   });
-  const tvList = $('#tvList'), tvNone = $('#tvNone'), tvVol = $('#tvVol');
-  tvVol.value = String(tv.volume());
-  tvVol.oninput = () => tv.setVolume(+tvVol.value);
+  const tvList = $('#tvList'), tvNone = $('#tvNone');
   const lastChannels = []; // par télé : chaîne remise à l'allumage (la dernière regardée)
   let muteHint = false; // « le son de la télé est coupé » : dit une fois
   const channelOf = (n) => room.channelTvs(box)[n]?.channel ?? TV_OFF;
@@ -75,7 +72,7 @@ export function createBoxPanel({ ctx, room, notify, output }) {
     setIcon(span, name);
     return el('button', { type: 'button', title, onclick: (e) => { e.currentTarget.blur(); onclick(); } }, span);
   };
-  /** Ligne d'une télé du panneau : marche, ‹ chaîne (le guide) ›, en grand. */
+  /** Ligne d'une télé du panneau : marche, ‹ chaîne (le guide) ›, en grand ; dessous, son volume (pour soi seul). */
   function tvRow(n) {
     const powerBtn = iconBtn('power', '', () => power(n));
     const select = el('button', { type: 'button', className: 'tv-pick', title: 'Choisir la chaîne (recherche, pays, langue, thème), pour tout le box',
@@ -84,14 +81,18 @@ export function createBoxPanel({ ctx, room, notify, output }) {
         guideFor = n;
         guide.open(channelOf(n), room.channelTvs(box).length > 1 ? `Chaînes · télé ${n + 1}` : 'Chaînes');
       } });
-    const row = el('div', { className: 'row tv-row' },
+    const vol = el('input', { type: 'range', min: '0', max: '1', step: '0.01', oninput: () => tv.setVolume(n, +vol.value) });
+    const sound = el('span');
+    setIcon(sound, 'volume-2');
+    const row = el('div', { className: 'tv-item' }, el('div', { className: 'row tv-row' },
       el('span', { className: 'tv-num muted', textContent: String(n + 1), title: `Télé ${n + 1} (ordre de l'aménagement)` }),
       powerBtn,
       iconBtn('chevron-left', 'Chaîne précédente, pour tout le box', () => zap(n, -1)),
       select,
       iconBtn('chevron-right', 'Chaîne suivante, pour tout le box', () => zap(n, 1)),
-      iconBtn('maximize', 'Voir cette télé en grand (ou clic sur la télé)', () => tv.open(n)));
-    return { row, powerBtn, select };
+      iconBtn('maximize', 'Voir cette télé en grand (ou clic sur la télé)', () => tv.open(n))),
+      el('label', { className: 'slider tv-vol', title: 'Son de cette télé, pour toi seul' }, sound, vol));
+    return { row, powerBtn, select, vol };
   }
   let rows = [];
   function renderTv() {
@@ -103,16 +104,18 @@ export function createBoxPanel({ ctx, room, notify, output }) {
     tvList.classList.toggle('one', tvs.length === 1); // une seule télé : pas de numéro
     tvNone.classList.toggle('hidden', tvs.length > 0);
     tvs.forEach(({ channel }, n) => {
-      const on = channel !== TV_OFF, { powerBtn, select } = rows[n];
+      const on = channel !== TV_OFF, { powerBtn, select, vol } = rows[n];
+      vol.value = String(tv.volume(n));
+      vol.setAttribute('aria-label', tvs.length > 1 ? `Son de la télé ${n + 1}` : 'Son de la télé');
       if (on) lastChannels[n] = channel;
       powerBtn.classList.toggle('on', on);
       powerBtn.setAttribute('aria-pressed', String(on));
-      powerBtn.title = on ? 'Éteindre cette télé, pour tout le box' : 'Allumer cette télé, pour tout le box (le son se règle juste dessous)';
+      powerBtn.title = on ? 'Éteindre cette télé, pour tout le box' : 'Allumer cette télé, pour tout le box (son volume se règle juste dessous)';
       select.textContent = on ? channelName(channel) : 'Choisir une chaîne';
     });
-    if (!muteHint && tv.volume() === 0 && tvs.some((t) => t.channel !== TV_OFF)) {
+    if (!muteHint && tvs.some((t) => t.channel !== TV_OFF) && tvs.every((t, n) => t.channel === TV_OFF || tv.volume(n) === 0)) {
       muteHint = true;
-      notify('Le son de la télé est coupé : monte « Son de la télé » dans le panneau du box (B).');
+      notify('Le son de la télé est coupé : monte son curseur dans le panneau du box (B).');
     }
     tv.refresh();
   }

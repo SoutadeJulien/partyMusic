@@ -278,6 +278,19 @@ test('personnage : choisi par l’un, vu par les autres, retrouvé en revenant a
   again.close(); b.close(); c.close();
 });
 
+test('émotes : vues de tous, clé validée, débit limité', async () => {
+  const a = await client('Alice'), b = await client('Bob');
+  await a.openEvents();
+  await b.openEvents();
+  assert.equal((await a.post('/api/emote', { emote: 'wave' })).status, 204);
+  assert.deepEqual(await b.next('emote'), { id: a.id, emote: 'wave' });
+  assert.equal((await a.post('/api/emote', { emote: 'dab' })).status, 400);
+  const codes = [];
+  for (let i = 0; i < 4; i++) codes.push((await a.post('/api/emote', { emote: 'clap' })).status);
+  assert.ok(codes.includes(429), `rafale d'émotes : ${codes}`);
+  a.close(); b.close();
+});
+
 test('micro et son coupé : montrés à tous dans la liste des présents', async () => {
   const a = await client('Alice'), b = await client('Bob');
   await a.openEvents();

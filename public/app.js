@@ -50,7 +50,7 @@ const room = createRoom({
     const shown = `${Math.round(vol * 100)} %`;
     if (shown !== lastAudio.shown) $('#hudVol').textContent = lastAudio.shown = shown;
   },
-  ui: { hintSlot: $('#hintSlot'), lights: $('#lightsSlot'), dance: $('#danceSlot'), danceLabel: $('#danceLabel') },
+  ui: { hintSlot: $('#hintSlot'), wheel: $('#wheelBtn') },
   onTvClick: () => boxPanel?.openScreens(),
   onChannelTvClick: (box, tv) => boxPanel?.openTv(tv),
 });
@@ -140,12 +140,11 @@ if (location.hash === '#stats') {
   }, 1000);
 }
 
-// Danse, lumières et panneau Musique ne servent que dans le club (au-delà de sa cloison vitrée, x = WORLD) : masqués ailleurs.
-// Masquées, danse et lumières ont leurs raccourcis (1 à 8, L) ignorés aussi (hud.js, panels.js).
-// Le panneau Musique reste visible pour qui diffuse : de l'open space, on doit pouvoir arrêter.
+// Le panneau Musique ne sert que dans le club (au-delà de sa cloison vitrée, x = WORLD) : masqué ailleurs
+// (danses et lumières : la roue ne les propose que dans le club, wheel.js).
+// Il reste visible pour qui diffuse : de l'open space, on doit pouvoir arrêter.
 setInterval(() => {
   const outside = room.me.x > WORLD;
-  $('#clubControls').classList.toggle('hidden', outside);
   $('#podMusic').classList.toggle('hidden', outside && !dj?.isLive());
 }, 250);
 
@@ -287,6 +286,7 @@ function enterRoom() {
   });
   es.addEventListener('channels', (e) => chat.setChannels(JSON.parse(e.data)));
   es.addEventListener('lights', (e) => room.setLights(JSON.parse(e.data)));
+  es.addEventListener('emote', (e) => { const { id, emote } = JSON.parse(e.data); room.emote(id, emote); });
   es.addEventListener('dj', (e) => setDj(JSON.parse(e.data)));
   es.addEventListener('nowplaying', (e) => { nowPlaying = JSON.parse(e.data).title || ''; renderMusic(); });
   es.onerror = async () => {

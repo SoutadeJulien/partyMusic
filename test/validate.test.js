@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeCode, cleanName, cleanTitle, validPos, validDance, validLights, validSeat, validBoardItem, validLayout,
+  normalizeCode, cleanName, cleanTitle, validPos, validDance, validEmote, validLights, validSeat, validBoardItem, validLayout,
 } from '../server/validate.js';
 import { BOUNDS, BOARD_BG, BOARD_ERASER_W, BOARD_LINE_MAX, BOARD_TEXT_MAX, SEAT_COUNT } from '../public/shared.js';
 
@@ -33,6 +33,13 @@ test('danse : style et intensité connus seulement', () => {
   assert.deepEqual(validDance({ style: 'robot', power: 2, extra: 1 }), { style: 'robot', power: 2 });
   assert.equal(validDance({ style: 'moonwalk', power: 1 }), null);
   assert.equal(validDance({ style: 'robot', power: '1' }), null);
+});
+
+test('émote : clé connue seulement', () => {
+  assert.equal(validEmote({ emote: 'wave' }), 'wave');
+  assert.equal(validEmote({ emote: 'dab' }), null);
+  assert.equal(validEmote({ emote: ['wave'] }), null);
+  assert.equal(validEmote(null), null);
 });
 
 test('lumières : mode connu et couleur hexadécimale', () => {

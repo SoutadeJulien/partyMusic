@@ -26,6 +26,7 @@ export const api = {
 
   pos: (x, y) => send('/api/pos', { x: Math.round(x), y: Math.round(y) }),
   dance: (d) => send('/api/dance', d),
+  emote: (emote) => send('/api/emote', { emote }),
   lights: (mode, color) => send('/api/lights', { mode, color }),
   /** Résout avec la réponse : 409 si le poste est déjà pris. */
   seat: (seat) => post('/api/seat', { seat }),

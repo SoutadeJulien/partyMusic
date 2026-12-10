@@ -22,8 +22,8 @@ import { createLightPool, patchAmbient } from './lighting.js';
 import { createDaylight } from './daylight.js';
 import { pushOut } from './obstacles.js';
 import { createLightShow } from './lightshow.js';
-import { createLightBar, createDanceBar } from './hud.js';
-import { AVATAR_COLORS, createAvatar, disposeAvatar, paintDj, paintSpeaking, setLook, setStatus, updateAvatar } from './avatars.js';
+import { createWheel } from './wheel.js';
+import { AVATAR_COLORS, createAvatar, disposeAvatar, paintDj, paintSpeaking, playEmote, setLook, setStatus, updateAvatar } from './avatars.js';
 
 const SPEED = 260;      // unités salle par seconde
 const ME_RADIUS = 16;   // encombrement du joueur pour les collisions
@@ -77,8 +77,8 @@ const MOVE = {
  * @param {() => number} o.getLevel  niveau de la musique 0..1
  * @param {() => AnalyserNode|null} o.getAnalyser  analyse du son, pour suivre le tempo
  * @param {(vol: number, pan: number) => void} o.onFrame  volume et panoramique de la musique à appliquer
- * @param {{lights: HTMLElement, dance: HTMLElement, danceLabel: HTMLElement, hintSlot?: HTMLElement}} o.ui  emplacements des panneaux
- *        (hintSlot : où se range l'indication tant qu'on est assis, au-dessus du chat)
+ * @param {{wheel: HTMLButtonElement, hintSlot?: HTMLElement}} o.ui  bouton de la roue (danses, émotes, lumières : wheel.js),
+ *        hintSlot : où se range l'indication tant qu'on est assis, au-dessus du chat
  * @param {(box: number) => void} [o.onTvClick]  clic sur la télé du box où l'on est
  * @param {(box: number, tv: number) => void} [o.onChannelTvClick]  clic sur une télé de chaînes (tv : son rang) du box où l'on est
  */
@@ -105,17 +105,28 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   // ---------- panneaux ----------
 
-  const lightBar = createLightBar(ui.lights, (next) => {
-    applyLights({ ...lights, ...next, by: '' });
-    api.lights(lights.mode, lights.color);
+  // Roue (touche F) : danses et lumières dans le club, émotes partout.
+  const inClub = () => me.x <= WORLD;
+  const wheel = createWheel(stage, ui.wheel, {
+    isActive: () => isActive() && !edit,
+    inClub,
+    state: () => ({ dance: me.dance, lights }),
+    onDance(next) {
+      Object.assign(me.dance, next);
+      wheel.update();
+      api.dance(me.dance);
+      if (next.style) flash(`Danse : ${DANCES.find(([k]) => k === me.dance.style)[1]}`); // roue refermée : on confirme
+    },
+    onEmote(k) {
+      playEmote(meAvatar, k); // tout de suite chez soi ; les autres le reçoivent du serveur (événement emote)
+      api.emote(k);
+    },
+    onLights(next) {
+      applyLights({ ...lights, ...next, by: '' });
+      api.lights(lights.mode, lights.color);
+    },
   });
-  const danceBar = createDanceBar(ui.dance, ui.danceLabel, (next, viaKey) => {
-    Object.assign(me.dance, next);
-    danceBar.update(me.dance);
-    api.dance(me.dance);
-    if (viaKey) flash(`Danse : ${DANCES.find(([k]) => k === me.dance.style)[1]}`); // panneau replié : on confirme
-  });
-  danceBar.update(me.dance);
+  let wasInClub = null;
 
   // Indication au-dessus du personnage (« E : s'installer »…), ou message bref (flash).
   const hint = document.createElement('div');
@@ -261,7 +272,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
 
   function applyLights(l) {
     lights = l;
-    lightBar.update(l);
+    wheel.update();
     lightShow.color.set(l.color);
   }
   function repaintDj() {
@@ -396,7 +407,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
     lookPitch = Math.min(POV_PITCH_MAX, Math.max(-POV_PITCH_MAX, lookPitch - my * POV_LOOK * povSens));
   };
   canvas.addEventListener('pointermove', (e) => {
-    if (pov && locked()) { look(e.movementX, e.movementY); return; }
+    if (pov && locked()) { if (!wheel.isOpen()) look(e.movementX, e.movementY); return; } // roue ouverte : la souris vise un choix
     if (!orbit) { if (edit) toEditor('move', e); return; }
     if (pov) look((e.clientX - orbit.x) * 2.4, (e.clientY - orbit.y) * 2.4); // clic droit glissé, sans capture
     else {
@@ -560,6 +571,7 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       updateAvatar(p.avatar, { x: nx, y: ny, moving: moving && p.seat === null, dance: p.dance, seat: seats[p.seat] ?? null, lvl, t, dt, beat });
     }
     updateHint();
+    if (inClub() !== wasInClub) { wasInClub = inClub(); wheel.update(); } // bouton de la roue : danse en cours, ou émotes
     if (!target) marker.visible = false;
     marker.scale.setScalar(1 + 0.15 * Math.sin(t * 6));
 
@@ -632,7 +644,9 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
       povSens = Math.min(3, Math.max(0.2, +v || 1));
       localStorage.setItem(POV_SENS_KEY, String(povSens));
     },
-    setDance(d) { if (d) { Object.assign(me.dance, d); danceBar.update(me.dance); } },
+    setDance(d) { if (d) { Object.assign(me.dance, d); wheel.update(); } },
+    /** Émote jouée par quelqu'un (événement emote) ; la sienne est déjà partie au clic. */
+    emote(id, k) { if (id !== me.id) { const o = others.get(id); if (o) playEmote(o.avatar, k); } },
     /** Poste occupé au retour d'une reconnexion. */
     setSeat(id) {
       const st = seats[id];
@@ -664,8 +678,6 @@ export function createRoom({ canvas, isActive, getLevel, getAnalyser = () => nul
      */
     channelTvs: (b) => (b < 0 ? [] : channelTvs(office.boxLayout(b)).map((it, n) => ({ channel: boxTv[b]?.[n] ?? -1, u: it.u, w: it.w }))),
     setBoxTv(b, channels) { if (b >= 0 && b < boxTv.length && Array.isArray(channels)) boxTv[b] = channels; },
-    /** Notre place dans le repère du box b : [u, w] (mètres). */
-    myBoxPoint: (b) => office.toBox(b, toMeters(me.x), toMeters(me.y)),
     /** Thème de décoration d'un box (BOX_THEMES) ; ses fauteuils et canapés sont des places (themeSeats). */
     boxTheme: (b) => boxThemes[b] ?? '',
     setBoxTheme(b, key) {
