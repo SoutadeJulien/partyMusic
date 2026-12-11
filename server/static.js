@@ -15,7 +15,7 @@ const TYPES = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.glb': 'model/gltf-binary',
-  '.wasm': 'application/wasm', // réduction de bruit du micro (RNNoise, GTCRN)
+  '.wasm': 'application/wasm', // réduction de bruit du micro (noiseCanceller)
   '.json': 'application/json; charset=utf-8', // chaînes de la télé (tv-channels.json)
 };
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.glb', '.wasm', '.json']);
