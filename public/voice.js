@@ -6,11 +6,13 @@
 // Ensuite, se couper ne fait qu'arrêter l'envoi : le micro reste ouvert jusqu'à la sortie de la salle,
 // comme sur Discord. Le relâcher ferait basculer un casque Bluetooth en mode « mains libres » et retour,
 // et le son se coupait quelques secondes à chaque fois.
-// Réduction de bruit au choix (noise.js) : RNNoise par défaut.
+// Réduction de bruit (noise.js) : noiseCanceller par défaut (DeepFilterNet3 + VoiceGuard, ~70 ms de latence).
+// Le micro a son propre contexte audio : la création du filtre bloque son thread audio ~0,5 s, ce qui
+// ferait sauter la musique si elle partageait le même (mesuré : 509 ms de trou, contre 19 ms à part).
 // Les voix reçues passent par un compresseur puis un gain, comme sur Discord : une voix faible
 // (micro lointain, peu sensible) remonte, une voix forte est contenue, et le tout n'écrête pas.
 import { el, shortcutsBlocked, setIcon } from './common.js';
-import { AUDIO, voiceVolumeBetween, sameBox } from './shared.js';
+import { AUDIO, SAMPLE_RATE, voiceVolumeBetween, sameBox } from './shared.js';
 import { createEncoder, createPlayer } from './opus.js';
 import { NOISE_MODES, savedNoiseMode, saveNoiseMode, usesWorklet, createNoiseFilter } from './noise.js';
 import { deviceMenu, savedDevice, outputSelectable } from './devices.js';
@@ -53,8 +55,8 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   const makeup = new GainNode(ctx, { gain: 3 }); // ~ +9,5 dB : une voix normale ressort au niveau de Discord
   const limiter = new DynamicsCompressorNode(ctx, { threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.1 });
   master.connect(comp).connect(makeup).connect(limiter).connect(output);
-  const micAnalyser = ctx.createAnalyser();
-  micAnalyser.fftSize = 2048; // ~43 ms : niveau plus stable qu'un seul paquet, le bruit de fond fluctue moins
+  let micCtx = null; // contexte audio du micro (voir en tête), créé à la première ouverture
+  let micAnalyser = null; // niveau envoyé, après l'anti-bruit
   let gateDb = Math.min(GATE_MAX, Math.max(GATE_MIN, +(localStorage.getItem(GATE_KEY) ?? GATE_DEFAULT) || GATE_DEFAULT));
   let openUntil = 0, preroll = [], lastDb = -Infinity;
   // niveau tenu sur 2 paquets, pour chacun des derniers paquets (la durée du maintien) : la barre en montre
@@ -145,9 +147,9 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     el('label', { className: 'slider', title: 'Le micro utilisé pour parler' }, 'Micro', micSelect),
     ...(outputSelectable() ? [el('label', { className: 'slider', title: 'Casque ou haut-parleurs : musique, voix et écrans' }, 'Sortie', outSelect)] : []),
     el('label', { className: 'slider' }, 'Voix', vol),
-    el('label', { className: 'slider', title: 'Monte-le si ton micro capte le bruit de fond. La barre montre ton niveau ; elle passe au vert quand elle atteint le trait : ton micro envoie' }, 'Seuil',
+    el('label', { className: 'slider', title: 'Niveau minimal de ta voix pour envoyer (avec l\'anti-bruit, les bruits sont déjà coupés). La barre montre ton niveau ; elle passe au vert quand elle atteint le trait : ton micro envoie' }, 'Seuil',
       el('span', { className: 'mic-gate' }, gate, el('span', { className: 'mic-level' }, levelBar, gateMark))),
-    el('label', { className: 'slider', title: 'Filtre les bruits de fond de ton micro (clavier, ventilateur…)' }, 'Anti-bruit', noise),
+    el('label', { className: 'slider', title: 'Ne laisse passer que la voix : ventilateur, clavier, aspirateur, tasse, chien… sont coupés (IA, ~70 ms de retard)' }, 'Anti-bruit', noise),
     peersBox,
   );
   const render = () => {
@@ -196,17 +198,28 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     setSending(was);
   });
 
+  /** Contexte audio du micro, sans sortie quand le navigateur le permet (rien à jouer). */
+  async function micContext() {
+    if (!micCtx) {
+      const opts = { sampleRate: SAMPLE_RATE, latencyHint: 'interactive' };
+      try { micCtx = new AudioContext({ ...opts, sinkId: { type: 'none' } }); } catch { micCtx = new AudioContext(opts); }
+    }
+    await micCtx.resume();
+    return micCtx;
+  }
+
   async function openMic() {
+    const mc = await micContext();
     // le filtre d'abord : s'il ne peut pas tourner, on garde la réduction de bruit du navigateur
     const wanted = noiseMode;
     try {
-      filter = await createNoiseFilter(ctx, wanted);
+      filter = await createNoiseFilter(mc, wanted);
     } catch (e) {
       console.warn('réduction de bruit', e);
       notify('Réduction de bruit indisponible ici : celle du navigateur prend le relais.');
       filter = null;
     }
-    const browserNs = wanted === 'browser' || (usesWorklet(wanted) && !filter);
+    const browserNs = usesWorklet(wanted) && !filter; // filtre indisponible : celui du navigateur
     const audio = { echoCancellation: true, noiseSuppression: browserNs, autoGainControl: true, channelCount: 1 };
     const device = savedDevice('audioinput');
     try {
@@ -225,13 +238,14 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
       notify('Micro refusé : autorise-le dans le navigateur (icône du cadenas).');
       return;
     }
-    await ctx.resume();
-    micSource = ctx.createMediaStreamSource(micStream);
+    micSource = mc.createMediaStreamSource(micStream);
     const out = filter ? micSource.connect(filter.node) : micSource;
-    // le seuil se règle sur le son brut : après l'anti-bruit, le bruit de fond est déjà quasi nul
-    // et le curseur ne changeait presque rien (voix vers -35 à -15 dB, le reste sous -70)
-    micSource.connect(micAnalyser);
-    encoder = await createEncoder(ctx, out, { channels: 1, bitrate: 32000, onPacket: sendGated });
+    // le seuil se règle sur ce qui part : avec l'anti-bruit, tout ce qui n'est pas de la voix est déjà
+    // à zéro (VoiceGuard), donc rien ne part pendant un bruit, même fort (tasse, porte, aspirateur) ;
+    // le curseur sert alors à ignorer une voix trop lointaine ou trop faible
+    micAnalyser = new AnalyserNode(mc, { fftSize: 2048 }); // ~43 ms : niveau plus stable qu'un seul paquet
+    out.connect(micAnalyser);
+    encoder = await createEncoder(mc, out, { channels: 1, bitrate: 32000, onPacket: sendGated });
     micStream.getAudioTracks()[0].onended = () => release(); // micro débranché
   }
 
@@ -242,12 +256,13 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     micSource.disconnect();
     filter?.destroy();
     micStream.getTracks().forEach((t) => t.stop()); // le voyant micro du navigateur s'éteint
-    micStream = micSource = filter = null;
+    micStream = micSource = filter = micAnalyser = null;
+    micCtx.suspend(); // plus rien à calculer jusqu'à la prochaine ouverture
   }
 
   // Paquet du micro : envoyé si le niveau dépasse le seuil (ou vient de le dépasser), gardé en réserve sinon.
   function sendGated(bytes) {
-    if (!sending) return; // micro coupé : ouvert, mais rien ne part
+    if (!sending || !micAnalyser) return; // micro coupé (ou en train de se fermer) : rien ne part
     const now = performance.now();
     const db = toDb(rms(micAnalyser));
     const sustained = Math.min(db, lastDb); // dépassé sur ce paquet ET le précédent
