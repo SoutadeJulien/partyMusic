@@ -7,13 +7,14 @@
 // comme sur Discord. Le relâcher ferait basculer un casque Bluetooth en mode « mains libres » et retour,
 // et le son se coupait quelques secondes à chaque fois.
 // Réduction de bruit au choix (noise.js) : RNNoise par défaut.
+// Un micro déjà traité par un logiciel (noiseCanceller…) est reconnu à son nom et envoyé tel quel.
 // Les voix reçues passent par un compresseur puis un gain, comme sur Discord : une voix faible
 // (micro lointain, peu sensible) remonte, une voix forte est contenue, et le tout n'écrête pas.
 import { el, shortcutsBlocked, setIcon } from './common.js';
 import { AUDIO, voiceVolumeBetween, sameBox } from './shared.js';
 import { createEncoder, createPlayer } from './opus.js';
 import { NOISE_MODES, savedNoiseMode, saveNoiseMode, usesWorklet, createNoiseFilter } from './noise.js';
-import { deviceMenu, savedDevice, outputSelectable } from './devices.js';
+import { deviceMenu, savedDevice, outputSelectable, isProcessedMic } from './devices.js';
 
 const SPEAKING_RMS = 0.02; // au-dessus de ce niveau, quelqu'un parle (anneau vert)
 // Seuil du micro (comme la sensibilité d'entrée de Discord) : sous ce niveau, rien n'est envoyé.
@@ -49,7 +50,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
   let noiseMode = savedNoiseMode();
   // voix reçues : volume (curseur) -> compresseur -> gain de rattrapage -> limiteur -> sortie
   const master = ctx.createGain();
-  const comp = new DynamicsCompressorNode(ctx, { threshold: -30, knee: 10, ratio: 6, attack: 0.004, release: 0.25 });
+  const comp = new DynamicsCompressorNode(ctx, { threshold: -24, knee: 12, ratio: 3, attack: 0.005, release: 0.25 });
   const makeup = new GainNode(ctx, { gain: 3 }); // ~ +9,5 dB : une voix normale ressort au niveau de Discord
   const limiter = new DynamicsCompressorNode(ctx, { threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.1 });
   master.connect(comp).connect(makeup).connect(limiter).connect(output);
@@ -77,6 +78,15 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     noise.blur();
     reopen(); // appliqué tout de suite
   };
+  // Au casque, rien ne revient dans le micro : sans annulation d'écho, la musique de la salle n'abîme plus la voix.
+  const HEADSET_KEY = 'pm_headset';
+  const headset = el('input', { type: 'checkbox', checked: localStorage.getItem(HEADSET_KEY) === '1' });
+  headset.onchange = () => {
+    localStorage.setItem(HEADSET_KEY, headset.checked ? '1' : '0');
+    headset.blur();
+    reopen(); // appliqué tout de suite
+  };
+  const rawNote = el('p', { className: 'note muted', hidden: true }, 'Micro déjà traité par un logiciel : envoyé tel quel, sans anti-bruit ni annulation d’écho.');
   const gate = el('input', { type: 'range', min: String(GATE_MIN), max: String(GATE_MAX), step: '1', value: String(gateDb) });
   gate.setAttribute('aria-label', 'Seuil de détection de mon micro');
   const levelBar = el('div');
@@ -148,6 +158,8 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     el('label', { className: 'slider', title: 'Monte-le si ton micro capte le bruit de fond. La barre montre ton niveau ; elle passe au vert quand elle atteint le trait : ton micro envoie' }, 'Seuil',
       el('span', { className: 'mic-gate' }, gate, el('span', { className: 'mic-level' }, levelBar, gateMark))),
     el('label', { className: 'slider', title: 'Filtre les bruits de fond de ton micro (clavier, ventilateur…)' }, 'Anti-bruit', noise),
+    el('label', { className: 'check', title: "Coupe l'annulation d'écho, qui abîme ta voix quand la musique joue. Sur haut-parleurs, laisse décoché : les autres s'entendraient en écho" }, headset, ' Je suis au casque (voix plus nette)'),
+    rawNote,
     peersBox,
   );
   const render = () => {
@@ -207,8 +219,10 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
       filter = null;
     }
     const browserNs = wanted === 'browser' || (usesWorklet(wanted) && !filter);
-    const audio = { echoCancellation: true, noiseSuppression: browserNs, autoGainControl: true, channelCount: 1 };
+    const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
+    const audio = wanted === 'raw' ? raw : { echoCancellation: !headset.checked, noiseSuppression: browserNs, autoGainControl: true, channelCount: 1 };
     const device = savedDevice('audioinput');
+    rawNote.hidden = true;
     try {
       try {
         micStream = await navigator.mediaDevices.getUserMedia({ audio: device ? { ...audio, deviceId: { exact: device } } : audio });
@@ -217,6 +231,18 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
         // micro choisi débranché : celui du système
         micStream = await navigator.mediaDevices.getUserMedia({ audio });
         notify('Micro choisi introuvable : celui du système prend le relais.');
+      }
+      // le nom du micro n'est sûr qu'une fois ouvert : déjà traité, on le rouvre sans aucun traitement
+      const [track] = micStream.getAudioTracks();
+      if (isProcessedMic(track.label)) {
+        if (wanted !== 'raw') {
+          const { deviceId } = track.getSettings();
+          track.stop();
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: { ...raw, deviceId: { exact: deviceId } } });
+        }
+        filter?.destroy();
+        filter = null;
+        rawNote.hidden = false;
       }
       mics.refresh(); // micro autorisé : les vrais noms des appareils sont maintenant connus
     } catch {
@@ -231,7 +257,7 @@ export function createVoice({ ctx, stream, button: btn, volumeSlot, notify, myId
     // le seuil se règle sur le son brut : après l'anti-bruit, le bruit de fond est déjà quasi nul
     // et le curseur ne changeait presque rien (voix vers -35 à -15 dB, le reste sous -70)
     micSource.connect(micAnalyser);
-    encoder = await createEncoder(ctx, out, { channels: 1, bitrate: 32000, onPacket: sendGated });
+    encoder = await createEncoder(ctx, out, { channels: 1, bitrate: 64000, onPacket: sendGated });
     micStream.getAudioTracks()[0].onended = () => release(); // micro débranché
   }
 

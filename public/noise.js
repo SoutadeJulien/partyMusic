@@ -3,7 +3,8 @@
 //     compilés en WebAssembly et exécutés dans un AudioWorklet (@sapphi-red/web-noise-suppressor, MIT,
 //     copié dans vendor/noise-suppressor/) ;
 //   - celle du navigateur (noiseSuppression de getUserMedia, comme avant) ;
-//   - aucune.
+//   - aucune (l'annulation d'écho et le gain automatique du navigateur restent) ;
+//   - micro brut : plus aucun traitement, pour un micro qui passe déjà par un logiciel (isProcessedMic, devices.js).
 // Les deux modèles travaillent en 48 kHz, la fréquence du contexte audio de la page (SAMPLE_RATE).
 import { RnnoiseWorkletNode, GtcrnWorkletNode, loadRnnoise, loadGtcrn } from './vendor/noise-suppressor/index.js';
 
@@ -16,6 +17,7 @@ export const NOISE_MODES = [
   ['gtcrn', 'GTCRN (IA, plus fine)'],
   ['browser', 'Celle du navigateur'],
   ['off', 'Aucune'],
+  ['raw', 'Micro brut (déjà traité)'],
 ];
 
 export const savedNoiseMode = () => {
