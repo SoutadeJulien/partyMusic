@@ -10,6 +10,14 @@ export const saveDevice = (kind, id) => (id ? localStorage.setItem(KEYS[kind], i
 /** Le navigateur sait-il changer la sortie du son ? */
 export const outputSelectable = () => typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
 
+/**
+ * Micro virtuel d'un logiciel qui traite déjà la voix (noiseCanceller et tout ce qui passe par VB-CABLE,
+ * Voicemeeter, NVIDIA Broadcast, Krisp) ? Il est alors envoyé tel quel, quel que soit le mode choisi :
+ * l'annulation d'écho du navigateur prend pour référence la musique de la salle, qui n'est pas dans ce
+ * micro, et coupe des morceaux de mots (mesuré : ~10 % de la parole perdue).
+ */
+export const isProcessedMic = (label) => /\bcable\b|vb-audio|voicemeeter|nvidia broadcast|krisp/i.test(label);
+
 /** Appareils d'un type : [{ id, label }] (sans « default » / « communications », doublons du système). */
 export async function listDevices(kind) {
   const all = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];

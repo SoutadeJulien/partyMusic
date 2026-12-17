@@ -150,6 +150,8 @@ Le son passe en clair **par le serveur** (chiffré pendant le transport, mais le
   - *Panneau de configuration → Son → onglet Communications* : choisir **Ne rien faire**. Sinon Windows baisse le navigateur de 50 à 80 % dès qu'une appli de communication (Discord, Teams, ou le micro de partyMusic) est active ;
   - *Son → (sortie) → Propriétés → Améliorations / Spatial audio* : une « égalisation de volume » ou un son spatial du pilote peut écraser le navigateur ; essayer sans.
 - **Les autres entendent mon clavier ou mon ventilateur** : panneau Présents, **Réglages → Son → Anti-bruit** sur *RNNoise* (par défaut) ou *GTCRN* (plus fin, un peu plus gourmand).
+- **Ma voix est hachée quand la musique joue** : au casque, cocher **Réglages → Son → Je suis au casque**. L'annulation d'écho du navigateur est alors coupée (elle ne sert que sur haut-parleurs).
+- **Mon micro passe déjà par un logiciel** (noiseCanceller, Voicemeeter, NVIDIA Broadcast, Krisp) : choisir sa sortie (ex. *CABLE Output*) dans **Réglages → Son → Micro**. Il est reconnu et envoyé tel quel : l'annulation d'écho du navigateur, qui se cale sur la musique de la salle, hacherait la voix. Pour un autre logiciel, mettre **Anti-bruit** sur *Micro brut (déjà traité)*.
 - **Écho** : mettre un casque. Pour diffuser, préférer la capture d'un **onglet** à celle du son système.
 - **Salle noire ou message « WebGL désactivé »** : activer l'accélération matérielle du navigateur. Le son fonctionne quand même.
 
@@ -210,7 +212,7 @@ public/
   pathfind.js          calcul du meilleur chemin (A*) pour le déplacement au clic
   dj.js                diffusion : capture d'onglet / son du PC / fichiers, prise de main
   voice.js             chat vocal de proximité (plein volume dans un même box), compresseur des voix reçues
-  noise.js             réduction de bruit du micro (RNNoise, GTCRN, navigateur, aucune)
+  noise.js             réduction de bruit du micro (RNNoise, GTCRN, navigateur, aucune, micro brut)
   stream.js            liaisons WebSocket avec le serveur (audio, partage d'écran)
   opus.js              compression / décompression Opus (WebCodecs)
   pcm-worklet.js       capture du son brut pour l'encodeur
